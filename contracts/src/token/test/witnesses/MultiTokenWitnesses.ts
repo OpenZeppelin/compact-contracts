@@ -5,6 +5,7 @@
 
 import { getRandomValues } from 'node:crypto';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type { PrivateStateAccess } from '@openzeppelin/compact-simulator';
 
 /**
  * @description Interface defining the witness methods for MultiToken operations.
@@ -78,5 +79,37 @@ export const MultiTokenWitnesses = <L>(): IMultiTokenWitnesses<
       context.privateState,
       Uint8Array.from(context.privateState.secretKey),
     ];
+  },
+});
+
+/**
+ * @description Members `defineSimulator`'s `extend` adds: `sim.privateState` helpers.
+ */
+export const MultiTokenHelpers = (
+  sim: PrivateStateAccess<MultiTokenPrivateState>,
+) => ({
+  privateState: {
+    /**
+     * @description Replaces the secret key in the private state. Used in tests to
+     * simulate switching between different user identities or injecting incorrect
+     * keys to test failure paths.
+     * @param newSK - The new secret key to set.
+     * @returns The updated private state.
+     */
+    injectSecretKey: (newSK: Uint8Array): Promise<MultiTokenPrivateState> =>
+      sim.updatePrivateState(MultiTokenPrivateState.withSecretKey(newSK)),
+
+    /**
+     * @description Returns the current secret key from the private state.
+     * @returns The secret key.
+     * @throws If the secret key is undefined.
+     */
+    getCurrentSecretKey: async (): Promise<Uint8Array> => {
+      const sk = (await sim.getPrivateState()).secretKey;
+      if (typeof sk === 'undefined') {
+        throw new Error('Missing secret key');
+      }
+      return Uint8Array.from(sk);
+    },
   },
 });

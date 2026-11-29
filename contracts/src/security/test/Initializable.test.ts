@@ -1,5 +1,10 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { InitializableSimulator } from './simulators/InitializableSimulator.js';
+import * as MockInitializable from './artifacts/MockInitializable/contract/index.js';
+
+class InitializableSimulator extends defineSimulator(MockInitializable, {
+  artifactName: 'MockInitializable',
+}) {}
 
 let initializable: InitializableSimulator;
 

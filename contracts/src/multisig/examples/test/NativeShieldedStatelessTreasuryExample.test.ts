@@ -1,4 +1,7 @@
-import { createSimulator } from '@openzeppelin/compact-simulator';
+import {
+  createSimulator,
+  defineSimulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type Signer,
@@ -18,12 +21,22 @@ import {
   Contract as Example,
   ledger,
 } from '../../../../artifacts/multisig/examples/NativeShieldedStatelessTreasuryExample/contract/index.js';
-import { NativeShieldedStatelessTreasury_2To3Simulator } from '../../presets/test/simulators/NativeShieldedStatelessTreasury_2To3Simulator.js';
+import * as MockNativeShieldedStatelessTreasury_2To3 from '../../presets/test/artifacts/MockNativeShieldedStatelessTreasury_2To3/contract/index.js';
 import { executeMsgHash } from '../../test/EcdsaTestUtils.js';
 import {
   EmptyPrivateState,
   emptyWitnesses,
 } from '../../test/EmptyWitnesses.js';
+
+class NativeShieldedStatelessTreasury_2To3Simulator extends defineSimulator(
+  MockNativeShieldedStatelessTreasury_2To3,
+  {
+    artifactName: 'MockNativeShieldedStatelessTreasury_2To3',
+  },
+) {
+  static calculateSignerId =
+    MockNativeShieldedStatelessTreasury_2To3.pureCircuits._calculateSignerId;
+}
 
 const RecipientKind = { ShieldedUser: 0, UnshieldedUser: 1, Contract: 2 };
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);

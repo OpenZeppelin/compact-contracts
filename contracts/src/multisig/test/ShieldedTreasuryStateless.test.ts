@@ -1,5 +1,8 @@
 import type { EncodedQualifiedShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import {
@@ -17,7 +20,14 @@ import {
   contractOwner,
   getQualifiedShieldedCoinInfo,
 } from '#test-utils/harness/NativeShieldedTokenTracker.js';
-import { MockShieldedTreasuryStatelessSimulator } from './simulators/MockShieldedTreasuryStatelessSimulator.js';
+import * as MockShieldedTreasuryStateless from './artifacts/MockShieldedTreasuryStateless/contract/index.js';
+
+class MockShieldedTreasuryStatelessSimulator extends defineSimulator(
+  MockShieldedTreasuryStateless,
+  {
+    artifactName: 'MockShieldedTreasuryStateless',
+  },
+) {}
 
 // Genesis-funded shielded color (`0x00…01`): on the live backend a `_deposit` /
 // `_send` can only draw a color the deployer wallet holds.

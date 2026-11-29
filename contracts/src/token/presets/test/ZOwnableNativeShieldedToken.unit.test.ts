@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
@@ -8,12 +11,25 @@ import type {
   ShieldedCoinInfo,
   ZswapCoinPublicKey,
 } from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
-import { ZOwnablePKPrivateState } from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
+import * as MockZOwnableNativeShieldedToken from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
 import {
   buildCommitmentFromId,
   createIdHash,
-  ZOwnableNativeShieldedTokenSimulator,
-} from './simulators/ZOwnableNativeShieldedTokenSimulator.js';
+  ZOwnablePKHelpers,
+  ZOwnablePKPrivateState,
+  ZOwnablePKWitnesses,
+} from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
+
+class ZOwnableNativeShieldedTokenSimulator extends defineSimulator(
+  MockZOwnableNativeShieldedToken,
+  {
+    witnesses: () =>
+      ZOwnablePKWitnesses<MockZOwnableNativeShieldedToken.Ledger>(),
+    privateState: () => ZOwnablePKPrivateState.generate(),
+    extend: ZOwnablePKHelpers,
+    artifactName: 'MockZOwnableNativeShieldedToken',
+  },
+) {}
 
 type Sim = ZOwnableNativeShieldedTokenSimulator;
 type Ledger = ReturnType<typeof ledger>;

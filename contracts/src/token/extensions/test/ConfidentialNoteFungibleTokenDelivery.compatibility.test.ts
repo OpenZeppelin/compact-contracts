@@ -16,6 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
@@ -30,16 +31,34 @@ import type {
   Ledger as ComposedLedger,
   ProvableCircuits as ComposedProvableCircuits,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+import * as MockConfidentialNoteFungibleTokenDelivery from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
 import {
   type Circuits,
+  type Delivery_Delivery as Delivery,
   pureCircuits as delivery,
   type Ledger,
   type ProvableCircuits,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenDeliverySimulator,
-  type Delivery,
-} from './simulators/ConfidentialNoteFungibleTokenDeliverySimulator.js';
+  ConfidentialNoteFungibleTokenDeliveryPrivateState,
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  prepareDelivery,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+
+class ConfidentialNoteFungibleTokenDeliverySimulator extends defineSimulator(
+  MockConfidentialNoteFungibleTokenDelivery,
+  {
+    witnesses: () =>
+      ConfidentialNoteFungibleTokenDeliveryWitnesses<MockConfidentialNoteFungibleTokenDelivery.Ledger>(
+        createDeliveryWallet(),
+      ),
+    privateState: () =>
+      ConfidentialNoteFungibleTokenDeliveryPrivateState.generate(),
+    prepare: prepareDelivery,
+    artifactName: 'MockConfidentialNoteFungibleTokenDelivery',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Fixtures

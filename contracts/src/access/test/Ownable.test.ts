@@ -3,13 +3,28 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import * as MockOwnable from './artifacts/MockOwnable/contract/index.js';
+import type { Caller } from './artifacts/MockOwnableCaller/contract/index.js';
+import * as MockOwnableCaller from './artifacts/MockOwnableCaller/contract/index.js';
 import {
-  type Caller,
-  OwnableCallerSimulator,
-} from './simulators/OwnableCallerSimulator.js';
-import { OwnableSimulator } from './simulators/OwnableSimulator.js';
+  OwnableHelpers,
+  OwnablePrivateState,
+  OwnableWitnesses,
+} from './witnesses/OwnableWitnesses.js';
+
+class OwnableCallerSimulator extends defineSimulator(MockOwnableCaller, {
+  artifactName: 'MockOwnableCaller',
+}) {}
+
+class OwnableSimulator extends defineSimulator(MockOwnable, {
+  witnesses: () => OwnableWitnesses(),
+  privateState: () => OwnablePrivateState.generate(),
+  extend: OwnableHelpers,
+  artifactName: 'MockOwnable',
+}) {}
 
 // Helpers
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {

@@ -1,5 +1,10 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { SignerSimulator } from './simulators/SignerSimulator.js';
+import * as MockSigner from './artifacts/MockSigner/contract/index.js';
+
+class SignerSimulator extends defineSimulator(MockSigner, {
+  artifactName: 'MockSigner',
+}) {}
 
 const THRESHOLD = 2n;
 const IS_INIT = true;

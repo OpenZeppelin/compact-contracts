@@ -16,10 +16,23 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AuthPrfPseudonymSimulator } from './simulators/AuthPrfPseudonymSimulator.js';
+import * as MockAuthPrfPseudonym from '../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
+import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './witnesses/AuthPrfPseudonymWitnesses.js';
+
+class AuthPrfPseudonymSimulator extends defineSimulator(MockAuthPrfPseudonym, {
+  witnesses: () => AuthPrfPseudonymWitnesses(),
+  privateState: () => AuthPrfPseudonymPrivateState.generate(),
+  artifactName: 'MockAuthPrfPseudonym',
+}) {}
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

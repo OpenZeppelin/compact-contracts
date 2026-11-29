@@ -17,11 +17,17 @@
 // (`_spendEscrow` does). Do not copy this seed behavior into a real wallet.
 
 import { getRandomValues } from 'node:crypto';
-import type {
-  JubjubPoint,
-  WitnessContext,
+import {
+  type AlignedValue,
+  type CircuitContext,
+  type CircuitResults,
+  CostModel,
+  ecMulGenerator,
+  type JubjubPoint,
+  type Transcript,
+  type WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import type { PrivateStateAccess } from '@openzeppelin/compact-simulator';
 
 /**
  * @description Default deterministic randomness seed for tests. `wit_RandomnessSeed`
@@ -288,3 +294,244 @@ export const ConfidentialFungibleTokenWitnesses = <
     return [context.privateState, context.privateState.randomnessSeed];
   },
 });
+
+/**
+ * @description Builds `defineSimulator`'s `extend` from the encryption-key derivation: `sim.privateState` helpers and `register` for the caller-argument mock.
+ */
+export const ConfidentialFungibleTokenCallerHelpers =
+  (derivePk: (ek: Uint8Array) => JubjubPoint) =>
+  <C>(
+    sim: PrivateStateAccess<ConfidentialFungibleTokenPrivateState> & {
+      registerWithKey(caller: C, pk: JubjubPoint): Promise<Uint8Array>;
+    },
+  ) => ({
+    privateState: {
+      /**
+       * @description Replaces the encryption key and clears the plaintext cache.
+       * @param ek - The new encryption key.
+       */
+      switchEncryptionKey: (
+        ek: Uint8Array,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState({
+          encryptionKey: ek,
+          plaintextCache: new Map<string, bigint>(),
+        }),
+
+      /**
+       * @description Records the plaintext of `ct` in the cache.
+       * @param ct - The ciphertext.
+       * @param plaintext - Its plaintext.
+       */
+      cachePlaintext: (
+        ct: Ciphertext,
+        plaintext: bigint,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState((current) =>
+          ConfidentialFungibleTokenPrivateState.cachePlaintext(
+            current,
+            ct,
+            plaintext,
+          ),
+        ),
+    },
+    /**
+     * @description Registers the caller under the key derived from the private
+     * state's encryption key.
+     * @param caller - The caller to act as.
+     * @returns The registered account id.
+     */
+    register: async (caller: C): Promise<Uint8Array> => {
+      const ek = (await sim.getPrivateState()).encryptionKey;
+      return sim.registerWithKey(caller, derivePk(ek));
+    },
+  });
+
+/**
+ * The dry backend internals `captureTranscript` reaches through.
+ * @dev Fragile: replace once the simulator exposes transcripts.
+ */
+type SimulatorInternals = {
+  _backend: {
+    sim: {
+      contract: {
+        impureCircuits: Record<
+          string,
+          (ctx: unknown, ...args: unknown[]) => Promise<CircuitResults>
+        >;
+      };
+      circuitContext: CircuitContext;
+    };
+  };
+};
+
+/**
+ * @description Builds `defineSimulator`'s `extend` from the encryption-key derivation: `sim.privateState` helpers, `register`, and the transcript capture and replay.
+ */
+export const ConfidentialFungibleTokenHelpers =
+  (derivePk: (ek: Uint8Array) => JubjubPoint) =>
+  (
+    sim: PrivateStateAccess<ConfidentialFungibleTokenPrivateState> & {
+      registerWithKey(pk: JubjubPoint): Promise<Uint8Array>;
+    },
+  ) => ({
+    privateState: {
+      /**
+       * @description Replaces SK in the private state. Used in tests to switch
+       * between different user identities or inject incorrect keys to test
+       * failure paths.
+       */
+      injectSecretKey: (
+        newSK: Uint8Array,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState({ secretKey: newSK }),
+
+      /**
+       * @description Replaces EK in the private state. Used in tests to inject
+       * a wrong EK and verify the decryption-consistency assertion catches it.
+       */
+      injectEncryptionKey: (
+        newEK: Uint8Array,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState({ encryptionKey: newEK }),
+
+      /**
+       * @description Replaces SK, EK, and clears the plaintext cache atomically.
+       * Used to switch between user identities mid-test (e.g., Alice -> Bob)
+       * without leaving Alice's cached plaintexts in Bob's state.
+       */
+      switchIdentity: (
+        newSK: Uint8Array,
+        newEK: Uint8Array,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState((current) => ({
+          secretKey: newSK,
+          encryptionKey: newEK,
+          plaintextCache: new Map<string, bigint>(),
+          randomnessSeed: current.randomnessSeed ?? DEFAULT_RANDOMNESS_SEED,
+        })),
+
+      /**
+       * @description Sets the randomness seed returned by `wit_RandomnessSeed`.
+       * Use to vary randomness between transactions (e.g. to avoid producing
+       * identical ciphertexts when repeating the same operation).
+       */
+      setRandomnessSeed: (
+        seed: Uint8Array,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState({ randomnessSeed: seed }),
+
+      /**
+       * @description Returns the current SK.
+       */
+      getCurrentSecretKey: async (): Promise<Uint8Array> => {
+        const sk = (await sim.getPrivateState()).secretKey;
+        if (typeof sk === 'undefined') {
+          throw new Error('Missing secret key');
+        }
+        return sk;
+      },
+
+      /**
+       * @description Records a known plaintext for a ciphertext in the wallet's
+       * cache. Tests call sim after any operation that changes a balance
+       * ciphertext, since the wallet would normally do sim automatically as
+       * part of constructing the transaction.
+       */
+      cachePlaintext: (
+        ct: Ciphertext,
+        plaintext: bigint,
+      ): Promise<ConfidentialFungibleTokenPrivateState> =>
+        sim.updatePrivateState((current) =>
+          ConfidentialFungibleTokenPrivateState.cachePlaintext(
+            current,
+            ct,
+            plaintext,
+          ),
+        ),
+
+      /**
+       * @description Looks up a cached plaintext by ciphertext. Returns
+       * undefined if not cached.
+       */
+      lookupPlaintext: async (ct: Ciphertext): Promise<bigint | undefined> => {
+        return ConfidentialFungibleTokenPrivateState.lookupPlaintext(
+          await sim.getPrivateState(),
+          ct,
+        );
+      },
+    },
+    /**
+     * @description Registers the active identity, deriving the key the circuit
+     * expects from the private state's EK, as a wallet would off-chain.
+     */
+    register: async (): Promise<Uint8Array> => {
+      const ek = (await sim.getPrivateState()).encryptionKey;
+      return sim.registerWithKey(derivePk(ek));
+    },
+    /**
+     * @description Builds a circuit call against the CURRENT state and returns the
+     * public transcript it would submit, WITHOUT committing it. Pair with
+     * `replayTranscript` to check what the node does when state moves underneath a
+     * built-but-unapplied tx: a pinned read that no longer matches is
+     * rejected at replay, which is a different mechanism from an in-circuit assert
+     * and is not otherwise reachable from a dry test.
+     */
+    captureTranscript: async (
+      circuit: string,
+      ...args: unknown[]
+    ): Promise<Transcript<AlignedValue>> => {
+      const dry = (sim as unknown as SimulatorInternals)._backend.sim;
+      const built = await dry.contract.impureCircuits[circuit](
+        dry.circuitContext,
+        ...args,
+      );
+      // The root call is the last entry of the trace; the transcript no longer
+      // rides on the result itself since compact-runtime 0.18
+      const trace = built.context.callProofDataTrace;
+      const call = trace[trace.length - 1];
+      const g = built.gasCost;
+      return {
+        program: call.publicTranscript,
+        effects: built.context.callContext.currentQueryContext.effects,
+        // A budget, not a measurement: replay costs differ slightly from the build,
+        // and an exact figure fails with "ran out of gas budget" before any read is
+        // compared, which would look like a rejection for the wrong reason
+        gas: {
+          readTime: g.readTime * 100n,
+          computeTime: g.computeTime * 100n,
+          bytesWritten: g.bytesWritten * 100n,
+          bytesDeleted: g.bytesDeleted * 100n,
+        },
+      };
+    },
+    /**
+     * @description Replays a captured transcript against the current state in
+     * verifying mode, exactly as a node does when applying a transaction. Throws
+     * if a pinned read no longer matches.
+     */
+    replayTranscript: (t: Transcript<AlignedValue>): void => {
+      const dry = (sim as unknown as SimulatorInternals)._backend.sim;
+      dry.circuitContext.callContext.currentQueryContext.runTranscript(
+        t,
+        CostModel.initialCostModel(),
+      );
+    },
+  });
+
+/**
+ * @description Builds `defineSimulator`'s `extend` from the encryption-key derivation: `register` for the registration mock.
+ */
+export const ConfidentialFungibleTokenRegisterHelpers =
+  (derivePk: (ek: Uint8Array) => JubjubPoint) =>
+  (
+    sim: PrivateStateAccess<ConfidentialFungibleTokenPrivateState> & {
+      registerWithKey(pk: JubjubPoint): Promise<Uint8Array>;
+    },
+  ) => ({
+    /** Registers the active identity with the key derived from its EK. */
+    register: async (): Promise<Uint8Array> => {
+      const ek = (await sim.getPrivateState()).encryptionKey;
+      return sim.registerWithKey(derivePk(ek));
+    },
+  });

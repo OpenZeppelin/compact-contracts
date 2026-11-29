@@ -34,6 +34,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
+  defineSimulator,
   isLiveBackend,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
@@ -58,6 +59,7 @@ import {
   publishedContains,
 } from '#test-utils/harness/publishedTx.js';
 import { Contract as ForwarderExample } from '../../../artifacts/multisig/examples/ForwarderPrivateExample/contract/index.js';
+import * as MockForwarderPrivate from './artifacts/MockForwarderPrivate/contract/index.js';
 import {
   Contract as MockForwarder,
   pureCircuits,
@@ -67,7 +69,13 @@ import {
   type ZswapCoinPublicKey,
 } from './artifacts/MockForwarderPrivate/contract/index.js';
 import { EmptyPrivateState, emptyWitnesses } from './EmptyWitnesses.js';
-import { MockForwarderPrivateSimulator } from './simulators/MockForwarderPrivateSimulator.js';
+
+class MockForwarderPrivateSimulator extends defineSimulator(
+  MockForwarderPrivate,
+  {
+    artifactName: 'MockForwarderPrivate',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Probe: the contract driven directly, so `proofData` survives the call

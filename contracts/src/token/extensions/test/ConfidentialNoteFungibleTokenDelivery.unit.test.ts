@@ -1,18 +1,56 @@
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
+import * as MockConfidentialNoteFungibleTokenDelivered from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
-import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
+import * as MockConfidentialNoteFungibleTokenDelivery from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
 import {
+  type Delivery_Delivery as Delivery,
+  pureCircuits as delivery,
+} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
+import {
+  ConfidentialNoteFungibleTokenPrivateState,
   createNoteWallet,
   INSTANCE_SALT,
   type Note,
 } from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 import {
-  ConfidentialNoteFungibleTokenDeliverySimulator,
-  type Delivery,
-} from './simulators/ConfidentialNoteFungibleTokenDeliverySimulator.js';
+  ConfidentialNoteFungibleTokenDeliveredWitnesses,
+  ConfidentialNoteFungibleTokenDeliveryPrivateState,
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  prepareDelivered,
+  prepareDelivery,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+
+class ConfidentialNoteFungibleTokenDeliveredSimulator extends defineSimulator(
+  MockConfidentialNoteFungibleTokenDelivered,
+  {
+    witnesses: () =>
+      ConfidentialNoteFungibleTokenDeliveredWitnesses(
+        createNoteWallet(),
+        createDeliveryWallet(),
+      ),
+    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+    prepare: prepareDelivered,
+    artifactName: 'MockConfidentialNoteFungibleTokenDelivered',
+  },
+) {}
+
+class ConfidentialNoteFungibleTokenDeliverySimulator extends defineSimulator(
+  MockConfidentialNoteFungibleTokenDelivery,
+  {
+    witnesses: () =>
+      ConfidentialNoteFungibleTokenDeliveryWitnesses<MockConfidentialNoteFungibleTokenDelivery.Ledger>(
+        createDeliveryWallet(),
+      ),
+    privateState: () =>
+      ConfidentialNoteFungibleTokenDeliveryPrivateState.generate(),
+    prepare: prepareDelivery,
+    artifactName: 'MockConfidentialNoteFungibleTokenDelivery',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Helpers

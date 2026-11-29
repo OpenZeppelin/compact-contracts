@@ -6,6 +6,7 @@ import type {
   MerkleTreePath,
   WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
+import type { SimulatorOptions } from '@openzeppelin/compact-simulator';
 
 /** A note as the circuits see it: value plus a field-typed nonce. */
 export type Note = { value: bigint; nonce: bigint };
@@ -117,3 +118,46 @@ export const ConfidentialNoteFungibleTokenWitnesses = <
     ];
   },
 });
+
+/** @description `create` options of a note-token simulator. */
+export type NoteTokenOptions = SimulatorOptions<
+  ConfidentialNoteFungibleTokenPrivateState,
+  ReturnType<typeof ConfidentialNoteFungibleTokenWitnesses>
+> & {
+  /** @description The wallet the witnesses read. Defaults to a fresh one. */
+  wallet?: NoteWallet;
+  /** @description Defaults to `INSTANCE_SALT`. */
+  instanceSalt?: Uint8Array;
+};
+
+/**
+ * @description `defineSimulator`'s `prepare` for a note-token mock: binds the
+ * wallet to the witnesses and exposes it as `sim.wallet`.
+ */
+export const prepareNoteToken = ({
+  wallet = createNoteWallet(),
+  instanceSalt = INSTANCE_SALT,
+  ...options
+}: NoteTokenOptions = {}) => ({
+  args: [instanceSalt] as const,
+  options: {
+    ...options,
+    witnesses:
+      options.witnesses ?? ConfidentialNoteFungibleTokenWitnesses(wallet),
+  },
+  fields: { wallet },
+});
+
+/**
+ * @description `prepare` for the constructor-mint mock: the genesis note and
+ * its owner by name, `twice` defaulting to `false`.
+ */
+export const prepareNoteTokenCtorMint = ({
+  note,
+  ownerPk,
+  twice = false,
+  ...rest
+}: NoteTokenOptions & { note: Note; ownerPk: bigint; twice?: boolean }) => {
+  const { args, ...prepared } = prepareNoteToken(rest);
+  return { ...prepared, args: [args[0], note, ownerPk, twice] as const };
+};

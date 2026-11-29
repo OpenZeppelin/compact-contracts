@@ -1,8 +1,25 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { NativeShieldedTokenFamilyPublicSupplySimulator } from '../simulators/NativeShieldedTokenFamilyPublicSupplySimulator.js';
-import { NativeShieldedTokenPublicSupplySimulator } from '../simulators/NativeShieldedTokenPublicSupplySimulator.js';
+import * as MockNativeShieldedTokenFamilyPublicSupply from '../../extensions/test/artifacts/MockNativeShieldedTokenFamilyPublicSupply/contract/index.js';
+import * as MockNativeShieldedTokenPublicSupply from '../../extensions/test/artifacts/MockNativeShieldedTokenPublicSupply/contract/index.js';
+
+class NativeShieldedTokenFamilyPublicSupplySimulator extends defineSimulator(
+  MockNativeShieldedTokenFamilyPublicSupply,
+  {
+    artifactName: 'MockNativeShieldedTokenFamilyPublicSupply',
+  },
+) {}
+
+class NativeShieldedTokenPublicSupplySimulator extends defineSimulator(
+  MockNativeShieldedTokenPublicSupply,
+  {
+    artifactName: 'MockNativeShieldedTokenPublicSupply',
+  },
+) {}
 
 // Property-based invariant fuzzing over random mint/burn op sequences for the
 // supply extension. Both flavors are covered in one file: the scalar

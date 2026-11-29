@@ -3,9 +3,14 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as contractUtils from '#test-utils/fixtures/address.js';
-import { UtilsSimulator } from './simulators/UtilsSimulator.js';
+import * as MockUtils from './artifacts/MockUtils/contract/index.js';
+
+class UtilsSimulator extends defineSimulator(MockUtils, {
+  artifactName: 'MockUtils',
+}) {}
 
 const Z_SOME_KEY = contractUtils.eitherUserFromCoinPublicKey(
   contractUtils.toHexPadded('SOME_KEY'),

@@ -39,6 +39,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
+  defineSimulator,
   isLiveBackend,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
@@ -47,19 +48,31 @@ import {
   awaitPublishedTxs,
   indexerHead,
 } from '#test-utils/harness/publishedTx.js';
+import * as MockConfidentialNoteFungibleToken from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
 import {
   pureCircuits as core,
   ledger,
   Contract as MockCore,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 import {
+  ConfidentialNoteFungibleTokenPrivateState,
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
   INSTANCE_SALT,
   type Note,
   type NoteWallet,
+  prepareNoteToken,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+
+class ConfidentialNoteFungibleTokenSimulator extends defineSimulator(
+  MockConfidentialNoteFungibleToken,
+  {
+    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+    prepare: prepareNoteToken,
+    artifactName: 'MockConfidentialNoteFungibleToken',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Probe: the contract driven directly, so `proofData` survives the call

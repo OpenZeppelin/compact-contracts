@@ -1,3 +1,4 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import {
   GENESIS_NATIVE_SHIELDED_TOKEN_COLORS,
@@ -8,7 +9,14 @@ import {
   contractOwner,
   getQualifiedShieldedCoinInfo,
 } from '#test-utils/harness/NativeShieldedTokenTracker.js';
-import { ForwarderPrivateSimulator } from './simulators/ForwarderPrivateSimulator.js';
+import * as ForwarderPrivateExample from '../../../../artifacts/multisig/examples/ForwarderPrivateExample/contract/index.js';
+
+class ForwarderPrivateSimulator extends defineSimulator(
+  ForwarderPrivateExample,
+  {
+    artifactName: 'ForwarderPrivateExample',
+  },
+) {}
 
 // The drain parent is a `ZswapCoinPublicKey` (`{ bytes }`); the commitment is
 // over its raw 32 bytes (`calculateParentCommitment(parent.bytes, opSecret)`).

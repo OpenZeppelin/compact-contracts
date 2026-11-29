@@ -20,8 +20,13 @@
  */
 
 import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PrfPseudonymSimulator } from './simulators/PrfPseudonymSimulator.js';
+import * as MockPrfPseudonym from '../../../../artifacts/crypto/prf/test/mocks/MockPrfPseudonym/contract/index.js';
+
+class PrfPseudonymSimulator extends defineSimulator(MockPrfPseudonym, {
+  artifactName: 'MockPrfPseudonym',
+}) {}
 
 // ---------------------------------------------------------------------------
 // Fixtures

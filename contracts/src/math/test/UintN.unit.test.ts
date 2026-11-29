@@ -1,6 +1,11 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { UintNSimulator } from './simulators/UintNSimulator.js';
+import * as MockUintN from './artifacts/MockUintN/contract/index.js';
+
+class UintNSimulator extends defineSimulator(MockUintN, {
+  artifactName: 'MockUintN',
+}) {}
 
 let uintNSimulator: UintNSimulator;
 

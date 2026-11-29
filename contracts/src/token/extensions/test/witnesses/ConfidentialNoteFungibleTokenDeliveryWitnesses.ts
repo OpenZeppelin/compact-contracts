@@ -3,7 +3,21 @@
 // tests.
 
 import { getRandomValues } from 'node:crypto';
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type {
+  JubjubPoint,
+  WitnessContext,
+} from '@midnight-ntwrk/compact-runtime';
+import {
+  composeWitnesses,
+  type SimulatorOptions,
+} from '@openzeppelin/compact-simulator';
+import {
+  ConfidentialNoteFungibleTokenWitnesses,
+  createNoteWallet,
+  INSTANCE_SALT,
+  type NoteTokenOptions,
+  type NoteWallet,
+} from '../../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
 
 /**
  * The delivery witness's private input. The extension has one witness and no
@@ -54,4 +68,71 @@ export const ConfidentialNoteFungibleTokenDeliveryWitnesses = <
       wallet.deliverySeed ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),
     ];
   },
+});
+
+/** @description The core and delivery witnesses over their two wallets. */
+export const ConfidentialNoteFungibleTokenDeliveredWitnesses = (
+  wallet: NoteWallet,
+  deliveryWallet: DeliveryWallet,
+) =>
+  composeWitnesses(
+    () => ConfidentialNoteFungibleTokenWitnesses(wallet),
+    () => ConfidentialNoteFungibleTokenDeliveryWitnesses(deliveryWallet),
+  )();
+
+/**
+ * @description `defineSimulator`'s `prepare` for the delivery mock: binds the
+ * wallet to the witnesses and exposes it as `sim.wallet`.
+ */
+export const prepareDelivery = ({
+  wallet = createDeliveryWallet(),
+  ...options
+}: SimulatorOptions<
+  ConfidentialNoteFungibleTokenDeliveryPrivateState,
+  IConfidentialNoteFungibleTokenDeliveryWitnesses<
+    unknown,
+    ConfidentialNoteFungibleTokenDeliveryPrivateState
+  >
+> & { wallet?: DeliveryWallet } = {}) => ({
+  args: [] as const,
+  options: {
+    ...options,
+    witnesses:
+      options.witnesses ??
+      ConfidentialNoteFungibleTokenDeliveryWitnesses(wallet),
+  },
+  fields: { wallet },
+});
+
+/**
+ * @description `prepare` for the core + delivery mock: the constructor's note
+ * by name, the core and delivery witnesses merged over two wallets, exposed as
+ * `sim.wallet` and `sim.deliveryWallet`.
+ */
+export const prepareDelivered = ({
+  ownerPk,
+  ownerEncPk,
+  value,
+  wallet = createNoteWallet(),
+  deliveryWallet = createDeliveryWallet(),
+  instanceSalt = INSTANCE_SALT,
+  ...options
+}: Omit<NoteTokenOptions, 'witnesses'> & {
+  witnesses?: ReturnType<
+    typeof ConfidentialNoteFungibleTokenDeliveredWitnesses
+  >;
+  ownerPk: bigint;
+  ownerEncPk: JubjubPoint;
+  value: bigint;
+  wallet?: NoteWallet;
+  deliveryWallet?: DeliveryWallet;
+}) => ({
+  args: [instanceSalt, ownerPk, ownerEncPk, value] as const,
+  options: {
+    ...options,
+    witnesses:
+      options.witnesses ??
+      ConfidentialNoteFungibleTokenDeliveredWitnesses(wallet, deliveryWallet),
+  },
+  fields: { wallet, deliveryWallet },
 });

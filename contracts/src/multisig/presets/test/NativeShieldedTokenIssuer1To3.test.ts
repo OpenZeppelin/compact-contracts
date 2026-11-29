@@ -1,3 +1,4 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type Signer,
@@ -5,15 +6,21 @@ import {
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
+import { mintMsgHash } from '../../test/EcdsaTestUtils.js';
 import type {
   ShieldedCoinInfo,
   ZswapCoinPublicKey,
 } from './artifacts/MockNativeShieldedTokenIssuer1To3/contract/index.js';
-import { mintMsgHash } from '../../test/EcdsaTestUtils.js';
-import {
-  calculateSignerId,
-  NativeShieldedTokenIssuer1To3Simulator,
-} from './simulators/NativeShieldedTokenIssuer1To3Simulator.js';
+import * as MockNativeShieldedTokenIssuer1To3 from './artifacts/MockNativeShieldedTokenIssuer1To3/contract/index.js';
+
+const calculateSignerId =
+  MockNativeShieldedTokenIssuer1To3.pureCircuits._calculateSignerId;
+class NativeShieldedTokenIssuer1To3Simulator extends defineSimulator(
+  MockNativeShieldedTokenIssuer1To3,
+  {
+    artifactName: 'MockNativeShieldedTokenIssuer1To3',
+  },
+) {}
 
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);
 const TOKEN_DOMAIN = new Uint8Array(32);

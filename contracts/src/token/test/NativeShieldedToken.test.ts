@@ -1,4 +1,7 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
@@ -11,10 +14,16 @@ import {
   contractOwner,
   getQualifiedShieldedCoinInfo,
 } from '#test-utils/harness/NativeShieldedTokenTracker.js';
-import {
-  NativeShieldedTokenSimulator,
-  type NativeShieldedTokenSimulator as Sim,
-} from './simulators/NativeShieldedTokenSimulator.js';
+import * as MockNativeShieldedToken from './artifacts/MockNativeShieldedToken/contract/index.js';
+
+type Sim = NativeShieldedTokenSimulator;
+
+class NativeShieldedTokenSimulator extends defineSimulator(
+  MockNativeShieldedToken,
+  {
+    artifactName: 'MockNativeShieldedToken',
+  },
+) {}
 
 // Helpers
 const b32 = (label: string): Uint8Array => {

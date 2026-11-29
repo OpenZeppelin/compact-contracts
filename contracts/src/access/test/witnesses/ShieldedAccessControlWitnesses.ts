@@ -8,6 +8,7 @@ import type {
   MerkleTreePath,
   WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
+import type { PrivateStateAccess } from '@openzeppelin/compact-simulator';
 
 /**
  * @description Interface defining the witness methods for ShieldedAccessControl operations.
@@ -157,5 +158,119 @@ export const ShieldedAccessControlWitnesses = <
         roleCommitment,
       ),
     ];
+  },
+});
+
+/**
+ * @description Witnesses of the caller-argument mock: the role-commitment path
+ * only, over an empty private state.
+ */
+export const ShieldedAccessControlCallerWitnesses = <L>() => ({
+  wit_getRoleCommitmentPath(
+    context: WitnessContext<L, Record<string, never>>,
+    roleCommitment: Uint8Array,
+  ): [Record<string, never>, MerkleTreePath<Uint8Array>] {
+    return [
+      context.privateState,
+      ShieldedAccessControlPrivateState.getRoleCommitmentPath(
+        context.ledger,
+        roleCommitment,
+      ),
+    ];
+  },
+});
+
+/** The ledger field the commitment-path helpers read. */
+type OperatorRolesLedger = {
+  ShieldedAccessControl__operatorRoles: {
+    findPathForLeaf(leaf: Uint8Array): MerkleTreePath<Uint8Array> | undefined;
+  };
+};
+
+/**
+ * @description Members `defineSimulator`'s `extend` adds: `sim.privateState` helpers.
+ */
+export const ShieldedAccessControlHelpers = <L extends OperatorRolesLedger>(
+  sim: PrivateStateAccess<ShieldedAccessControlPrivateState> & {
+    getPublicState(): Promise<L>;
+    readonly witnesses: IShieldedAccessControlWitnesses<
+      L,
+      ShieldedAccessControlPrivateState
+    >;
+  },
+) => ({
+  privateState: {
+    /**
+     * @description Replaces the secret key in the private state. Used in tests to
+     * simulate switching between different user identities or injecting incorrect
+     * keys to test failure paths.
+     * @param newSK - The new secret key to set.
+     * @returns The updated private state.
+     */
+    injectSecretKey: (
+      newSK: Buffer<ArrayBufferLike>,
+    ): Promise<ShieldedAccessControlPrivateState> =>
+      sim.updatePrivateState({ secretKey: newSK }),
+
+    /**
+     * @description Replaces the blinding factor in the private state. Used in tests
+     * to simulate a holder drawing a new blinding or supplying a wrong one.
+     * @param newBlinding - The new blinding factor to set.
+     * @returns The updated private state.
+     */
+    injectBlinding: (
+      newBlinding: Uint8Array,
+    ): Promise<ShieldedAccessControlPrivateState> =>
+      sim.updatePrivateState({ blinding: newBlinding }),
+
+    /**
+     * @description Returns the current secret key from the private state.
+     * @returns The secret key.
+     * @throws If the secret key is undefined.
+     */
+    getCurrentSecretKey: async (): Promise<Uint8Array> => {
+      const sk = (await sim.getPrivateState()).secretKey;
+      if (typeof sk === 'undefined') {
+        throw new Error('Missing secret key');
+      }
+      return sk;
+    },
+
+    /**
+     * @description Searches the `_operatorRoles` Merkle tree for a leaf matching
+     * the given role commitment using the ledger's `findPathForLeaf` method.
+     * Returns the path if found, undefined otherwise.
+     * @param roleCommitment - The role commitment to search for.
+     * @returns The Merkle tree path if the commitment exists, undefined otherwise.
+     */
+    getCommitmentPathWithFindForLeaf: async (
+      roleCommitment: Uint8Array,
+    ): Promise<MerkleTreePath<Uint8Array> | undefined> => {
+      return (
+        await sim.getPublicState()
+      ).ShieldedAccessControl__operatorRoles.findPathForLeaf(roleCommitment);
+    },
+
+    /**
+     * @description Returns the Merkle tree path for a given role commitment using
+     * the witness implementation. Used to verify that the witness produces the
+     * expected path, or to compare against `getCommitmentPathWithFindForLeaf`
+     * to detect witness overrides or mismatches.
+     * @param roleCommitment - The role commitment to find a path for.
+     * @returns The Merkle tree path as returned by the witness.
+     */
+    getCommitmentPathWithWitnessImpl: async (
+      roleCommitment: Uint8Array,
+    ): Promise<MerkleTreePath<Uint8Array>> => {
+      const context: WitnessContext<L, ShieldedAccessControlPrivateState> = {
+        ledger: await sim.getPublicState(),
+        privateState: await sim.getPrivateState(),
+        contractAddress: '',
+      };
+      return sim.witnesses.wit_getRoleCommitmentPath(
+        context,
+        roleCommitment,
+      )[1];
+    },
   },
 });

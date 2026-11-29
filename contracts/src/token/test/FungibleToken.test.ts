@@ -3,15 +3,35 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import * as MockFungibleToken from './artifacts/MockFungibleToken/contract/index.js';
+import type {
+  Caller,
+  ContractAddress,
+  Either,
+} from './artifacts/MockFungibleTokenCaller/contract/index.js';
+import * as MockFungibleTokenCaller from './artifacts/MockFungibleTokenCaller/contract/index.js';
 import {
-  type Caller,
-  type ContractAddress,
-  type Either,
-  FungibleTokenCallerSimulator,
-} from './simulators/FungibleTokenCallerSimulator.js';
-import { FungibleTokenSimulator } from './simulators/FungibleTokenSimulator.js';
+  FungibleTokenHelpers,
+  FungibleTokenPrivateState,
+  FungibleTokenWitnesses,
+} from './witnesses/FungibleTokenWitnesses.js';
+
+class FungibleTokenCallerSimulator extends defineSimulator(
+  MockFungibleTokenCaller,
+  {
+    artifactName: 'MockFungibleTokenCaller',
+  },
+) {}
+
+class FungibleTokenSimulator extends defineSimulator(MockFungibleToken, {
+  witnesses: () => FungibleTokenWitnesses(),
+  privateState: () => FungibleTokenPrivateState.generate(),
+  extend: FungibleTokenHelpers,
+  artifactName: 'MockFungibleToken',
+}) {}
 
 // Helpers
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {

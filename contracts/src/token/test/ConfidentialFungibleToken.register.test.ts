@@ -1,7 +1,22 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
-import { ConfidentialFungibleTokenRegisterSimulator } from './simulators/ConfidentialFungibleTokenRegisterSimulator.js';
-import { ConfidentialFungibleTokenPrivateState } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+import * as MockConfidentialFungibleTokenRegister from './artifacts/MockConfidentialFungibleTokenRegister/contract/index.js';
+import {
+  ConfidentialFungibleTokenPrivateState,
+  ConfidentialFungibleTokenRegisterHelpers,
+  ConfidentialFungibleTokenWitnesses,
+} from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+
+class ConfidentialFungibleTokenRegisterSimulator extends defineSimulator(
+  MockConfidentialFungibleTokenRegister,
+  {
+    witnesses: () => ConfidentialFungibleTokenWitnesses(),
+    privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+    extend: ConfidentialFungibleTokenRegisterHelpers(deriveEncryptionPk),
+    artifactName: 'MockConfidentialFungibleTokenRegister',
+  },
+) {}
 
 // Runs on both backends. On the dry backend it duplicates the base suite's
 // registration tests on the reduced mock; on the live backend it is the

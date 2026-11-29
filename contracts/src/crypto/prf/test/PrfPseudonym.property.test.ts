@@ -11,11 +11,22 @@
  * each call is a transaction on live, and the properties run twice there.
  */
 
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PrfPseudonymSimulator } from './simulators/PrfPseudonymSimulator.js';
-import { PrfSimulator } from './simulators/PrfSimulator.js';
+import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
+import * as MockPrfPseudonym from '../../../../artifacts/crypto/prf/test/mocks/MockPrfPseudonym/contract/index.js';
+
+class PrfPseudonymSimulator extends defineSimulator(MockPrfPseudonym, {
+  artifactName: 'MockPrfPseudonym',
+}) {}
+
+class PrfSimulator extends defineSimulator(MockPrf, {
+  artifactName: 'MockPrf',
+}) {}
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

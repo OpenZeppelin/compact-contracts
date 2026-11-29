@@ -2,8 +2,13 @@ import {
   constructJubjubPoint,
   ecMulGenerator,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CurveOpsSimulator } from './simulators/CurveOpsSimulator.js';
+import * as MockCurveOps from '../../../artifacts/crypto/test/mocks/MockCurveOps/contract/index.js';
+
+class CurveOpsSimulator extends defineSimulator(MockCurveOps, {
+  artifactName: 'MockCurveOps',
+}) {}
 
 // ---------------------------------------------------------------------------
 // RUNTIME-INVARIANTS REGRESSION TEST.

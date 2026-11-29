@@ -1,5 +1,17 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NativeShieldedTokenDerivedNonceSimulator } from '../simulators/NativeShieldedTokenDerivedNonceSimulator.js';
+import * as MockNativeShieldedTokenDerivedNonce from '../../extensions/test/artifacts/MockNativeShieldedTokenDerivedNonce/contract/index.js';
+
+class NativeShieldedTokenDerivedNonceSimulator extends defineSimulator(
+  MockNativeShieldedTokenDerivedNonce,
+  {
+    extend: (sim) => ({
+      nonceCounter: async (): Promise<bigint> =>
+        (await sim.getPublicState()).NativeShieldedTokenDerivedNonce__counter,
+    }),
+    artifactName: 'MockNativeShieldedTokenDerivedNonce',
+  },
+) {}
 
 const toHex = (u: Uint8Array): string => Buffer.from(u).toString('hex');
 

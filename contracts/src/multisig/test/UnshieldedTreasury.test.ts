@@ -1,7 +1,17 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import { UnshieldedTreasurySimulator } from './simulators/UnshieldedTreasurySimulator.js';
+import * as MockUnshieldedTreasury from './artifacts/MockUnshieldedTreasury/contract/index.js';
+
+class UnshieldedTreasurySimulator extends defineSimulator(
+  MockUnshieldedTreasury,
+  {
+    artifactName: 'MockUnshieldedTreasury',
+  },
+) {}
 
 // On live the deployer wallet only holds the native unshielded token
 // (`0x00…00`), so a deposit must draw that; on dry any color mints freely.

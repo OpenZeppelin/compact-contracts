@@ -1,20 +1,44 @@
 import { dummyContractAddress } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
+  defineSimulator,
   isLiveBackend,
 } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
+import * as MockConfidentialNoteFungibleToken from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
 import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
+import * as MockConfidentialNoteFungibleTokenCtorMint from './artifacts/MockConfidentialNoteFungibleTokenCtorMint/contract/index.js';
 import { Contract as MockInit } from './artifacts/MockConfidentialNoteFungibleTokenInit/contract/index.js';
-import { ConfidentialNoteFungibleTokenCtorMintSimulator } from './simulators/ConfidentialNoteFungibleTokenCtorMintSimulator.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 import {
+  ConfidentialNoteFungibleTokenPrivateState,
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
   INSTANCE_SALT,
   type Note,
+  prepareNoteToken,
+  prepareNoteTokenCtorMint,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+
+class ConfidentialNoteFungibleTokenCtorMintSimulator extends defineSimulator(
+  MockConfidentialNoteFungibleTokenCtorMint,
+  {
+    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+    prepare: prepareNoteTokenCtorMint,
+    artifactName: 'MockConfidentialNoteFungibleTokenCtorMint',
+  },
+) {}
+
+class ConfidentialNoteFungibleTokenSimulator extends defineSimulator(
+  MockConfidentialNoteFungibleToken,
+  {
+    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+    prepare: prepareNoteToken,
+    artifactName: 'MockConfidentialNoteFungibleToken',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Helpers

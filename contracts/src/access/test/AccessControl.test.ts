@@ -4,13 +4,31 @@ import {
   convertBigintToBytes,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import * as MockAccessControl from './artifacts/MockAccessControl/contract/index.js';
+import type { Caller } from './artifacts/MockAccessControlCaller/contract/index.js';
+import * as MockAccessControlCaller from './artifacts/MockAccessControlCaller/contract/index.js';
 import {
-  AccessControlCallerSimulator,
-  type Caller,
-} from './simulators/AccessControlCallerSimulator.js';
-import { AccessControlSimulator } from './simulators/AccessControlSimulator.js';
+  AccessControlHelpers,
+  AccessControlPrivateState,
+  AccessControlWitnesses,
+} from './witnesses/AccessControlWitnesses.js';
+
+class AccessControlCallerSimulator extends defineSimulator(
+  MockAccessControlCaller,
+  {
+    artifactName: 'MockAccessControlCaller',
+  },
+) {}
+
+class AccessControlSimulator extends defineSimulator(MockAccessControl, {
+  witnesses: () => AccessControlWitnesses(),
+  privateState: () => AccessControlPrivateState.generate(),
+  extend: AccessControlHelpers,
+  artifactName: 'MockAccessControl',
+}) {}
 
 // Helpers
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {

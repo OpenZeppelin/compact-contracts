@@ -20,20 +20,44 @@ import {
   ecMulGenerator,
   type JubjubPoint,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulator,
+  isLiveBackend,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
+import * as MockConfidentialNoteFungibleTokenDelivered from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
   pureCircuits as composed,
   type Delivery_Delivery as Delivery,
   type Ledger,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
+  ConfidentialNoteFungibleTokenPrivateState,
+  createNoteWallet,
   INSTANCE_SALT,
   type Note,
 } from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+import {
+  ConfidentialNoteFungibleTokenDeliveredWitnesses,
+  createDeliveryWallet,
+  prepareDelivered,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+
+class ConfidentialNoteFungibleTokenDeliveredSimulator extends defineSimulator(
+  MockConfidentialNoteFungibleTokenDelivered,
+  {
+    witnesses: () =>
+      ConfidentialNoteFungibleTokenDeliveredWitnesses(
+        createNoteWallet(),
+        createDeliveryWallet(),
+      ),
+    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+    prepare: prepareDelivered,
+    artifactName: 'MockConfidentialNoteFungibleTokenDelivered',
+  },
+) {}
 
 // ---------------------------------------------------------------------------
 // Parties

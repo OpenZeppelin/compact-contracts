@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { IdentifierCommitmentSimulator } from './simulators/IdentifierCommitmentSimulator.js';
+import * as MockIdentifierCommitment from './artifacts/MockIdentifierCommitment/contract/index.js';
+
+class IdentifierCommitmentSimulator extends defineSimulator(
+  MockIdentifierCommitment,
+  {
+    artifactName: 'MockIdentifierCommitment',
+  },
+) {}
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

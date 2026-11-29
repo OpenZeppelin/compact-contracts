@@ -1,3 +1,4 @@
+import { defineSimulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   highSTwin,
@@ -5,12 +6,54 @@ import {
   sign,
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
-import { Secp256k1EcdsaMultisig1To1Simulator } from './simulators/Secp256k1EcdsaMultisig1To1Simulator.js';
-import { Secp256k1EcdsaMultisig1To3Simulator } from './simulators/Secp256k1EcdsaMultisig1To3Simulator.js';
-import { Secp256k1EcdsaMultisig2To1Simulator } from './simulators/Secp256k1EcdsaMultisig2To1Simulator.js';
-import { Secp256k1EcdsaMultisig2To3And3To3Simulator } from './simulators/Secp256k1EcdsaMultisig2To3And3To3Simulator.js';
-import { Secp256k1EcdsaMultisig2To3Simulator } from './simulators/Secp256k1EcdsaMultisig2To3Simulator.js';
-import { Secp256k1EcdsaMultisig3To3Simulator } from './simulators/Secp256k1EcdsaMultisig3To3Simulator.js';
+import * as MockSecp256k1EcdsaMultisig1To1 from './artifacts/MockSecp256k1EcdsaMultisig1To1/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig1To3 from './artifacts/MockSecp256k1EcdsaMultisig1To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To1 from './artifacts/MockSecp256k1EcdsaMultisig2To1/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To3 from './artifacts/MockSecp256k1EcdsaMultisig2To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To3And3To3 from './artifacts/MockSecp256k1EcdsaMultisig2To3And3To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig3To3 from './artifacts/MockSecp256k1EcdsaMultisig3To3/contract/index.js';
+
+class Secp256k1EcdsaMultisig1To1Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig1To1,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig1To1',
+  },
+) {}
+
+class Secp256k1EcdsaMultisig1To3Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig1To3,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig1To3',
+  },
+) {}
+
+class Secp256k1EcdsaMultisig2To1Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig2To1,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig2To1',
+  },
+) {}
+
+class Secp256k1EcdsaMultisig2To3And3To3Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig2To3And3To3,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig2To3And3To3',
+  },
+) {}
+
+class Secp256k1EcdsaMultisig2To3Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig2To3,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig2To3',
+  },
+) {}
+
+class Secp256k1EcdsaMultisig3To3Simulator extends defineSimulator(
+  MockSecp256k1EcdsaMultisig3To3,
+  {
+    artifactName: 'MockSecp256k1EcdsaMultisig3To3',
+  },
+) {}
 
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);
 const OTHER_SALT = new Uint8Array(32).fill(0xbb);
@@ -45,6 +88,7 @@ const freshMultisig = () =>
     INSTANCE_SALT,
     SIGNER_COMMITMENTS,
     true,
+    false,
   );
 
 // Each signer signs the digest it is submitted against.
@@ -107,6 +151,7 @@ describe('Secp256k1EcdsaMultisig', () => {
           new Uint8Array(32),
           SIGNER_COMMITMENTS,
           true,
+          false,
         ),
       ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid salt');
     });
@@ -124,6 +169,7 @@ describe('Secp256k1EcdsaMultisig', () => {
           salt,
           commitments,
           true,
+          false,
         );
         expect(await m.getSignerCount()).toEqual(3n);
         await approve(m, DIGEST, [S1, S2]);
@@ -142,6 +188,7 @@ describe('Secp256k1EcdsaMultisig', () => {
       const uninitialized = await Secp256k1EcdsaMultisig2To3Simulator.create(
         INSTANCE_SALT,
         SIGNER_COMMITMENTS,
+        false,
         false,
       );
       expect(await uninitialized.getSignerCount()).toEqual(0n);
