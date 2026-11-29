@@ -7,7 +7,7 @@ import {
   type Either,
   ledger,
   Contract as MockBlocklist,
-} from '../../../../artifacts/security/test/mocks/MockBlocklist/contract/index.js';
+} from '../artifacts/MockBlocklist/contract/index.js';
 import {
   BlocklistPrivateState,
   BlocklistWitnesses,

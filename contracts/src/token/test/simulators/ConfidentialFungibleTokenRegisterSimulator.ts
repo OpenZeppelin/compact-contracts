@@ -7,7 +7,7 @@ import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
   ledger,
   Contract as MockCFTRegister,
-} from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleTokenRegister/contract/index.js';
+} from '../artifacts/MockConfidentialFungibleTokenRegister/contract/index.js';
 import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,

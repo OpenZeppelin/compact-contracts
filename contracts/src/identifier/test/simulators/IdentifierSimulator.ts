@@ -5,7 +5,7 @@ import {
 import {
   ledger,
   Contract as MockIdentifier,
-} from '../../../../artifacts/identifier/test/mocks/MockIdentifier/contract/index.js';
+} from '../artifacts/MockIdentifier/contract/index.js';
 
 /** `ContractAddress` as the runtime passes it. */
 export type ContractAddress = { bytes: Uint8Array };

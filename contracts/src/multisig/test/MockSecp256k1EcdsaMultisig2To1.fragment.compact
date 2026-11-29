@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+
+/**
+ * @description The deploy must fail because width 2 exceeds the signer count
+ * of 1.
+ */
+constructor(instanceSalt: Bytes<32>, signerCommitment: Bytes<32>) {
+  Secp256k1EcdsaMultisig_initialize<1>(instanceSalt, [signerCommitment]);
+}

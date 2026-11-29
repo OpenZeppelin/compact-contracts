@@ -21,6 +21,10 @@ proof_server = "http://127.0.0.1:6300"
 signing_key_file = "deploy/local.signingkey"
 private_state_id = "{name}-ps"
 
+[contracts."**/test/artifacts/*"]
+signing_key_file = "deploy/local.signingkey"
+private_state_id = "{name}-ps"
+
 [contracts."src/multisig/examples/*"]
 signing_key_file = "deploy/local.signingkey"
 private_state_id = "{name}-ps"
@@ -39,15 +43,6 @@ artifact         = "integration/{name}"
 # Artifacts mirror the source tree (`compact-compiler --hierarchical`), so each
 # mocks directory names its own. Merged with `**/test/mocks/*` above.
 
-[contracts."src/access/test/mocks/*"]
-artifact = "access/test/mocks/{name}"
-
-[contracts."src/identifier/test/mocks/*"]
-artifact = "identifier/test/mocks/{name}"
-
-[contracts."src/identifier/extensions/test/mocks/*"]
-artifact = "identifier/extensions/test/mocks/{name}"
-
 [contracts."src/archive/test/mocks/*"]
 artifact = "archive/test/mocks/{name}"
 
@@ -63,34 +58,235 @@ artifact = "crypto/prf/test/mocks/{name}"
 [contracts."src/crypto/randomness/test/mocks/*"]
 artifact = "crypto/randomness/test/mocks/{name}"
 
-[contracts."src/math/test/mocks/*"]
-artifact = "math/test/mocks/{name}"
-
-[contracts."src/multisig/test/mocks/*"]
-artifact = "multisig/test/mocks/{name}"
-
-[contracts."src/multisig/presets/test/mocks/*"]
-artifact = "multisig/presets/test/mocks/{name}"
-
-[contracts."src/security/test/mocks/*"]
-artifact = "security/test/mocks/{name}"
-
 [contracts."src/token/test/mocks/*"]
 artifact = "token/test/mocks/{name}"
 
 [contracts."src/token/presets/test/mocks/*"]
 artifact = "token/presets/test/mocks/{name}"
+
 [contracts."src/token/extensions/test/mocks/*"]
 artifact = "token/extensions/test/mocks/{name}"
 
 [contracts."src/utils/test/mocks/*"]
 artifact = "utils/test/mocks/{name}"
 
+# Generated mocks compile beside their source, so each `test/artifacts`
+# directory names its own, relative to `artifacts_dir`. Merged with
+# `**/test/artifacts/*` above.
+
+[contracts."src/access/test/artifacts/*"]
+artifact = "../src/access/test/artifacts/{name}"
+
+[contracts."src/identifier/test/artifacts/*"]
+artifact = "../src/identifier/test/artifacts/{name}"
+
+[contracts."src/identifier/extensions/test/artifacts/*"]
+artifact = "../src/identifier/extensions/test/artifacts/{name}"
+
+[contracts."src/crypto/test/artifacts/*"]
+artifact = "../src/crypto/test/artifacts/{name}"
+
+[contracts."src/math/test/artifacts/*"]
+artifact = "../src/math/test/artifacts/{name}"
+
+[contracts."src/multisig/test/artifacts/*"]
+artifact = "../src/multisig/test/artifacts/{name}"
+
+[contracts."src/multisig/presets/test/artifacts/*"]
+artifact = "../src/multisig/presets/test/artifacts/{name}"
+
+[contracts."src/security/test/artifacts/*"]
+artifact = "../src/security/test/artifacts/{name}"
+
+[contracts."src/token/test/artifacts/*"]
+artifact = "../src/token/test/artifacts/{name}"
+
+[contracts."src/token/extensions/test/artifacts/*"]
+artifact = "../src/token/extensions/test/artifacts/{name}"
+
+[contracts."src/utils/test/artifacts/*"]
+artifact = "../src/utils/test/artifacts/{name}"
+
+# Unit-test mocks for `compact-mock`, which `compact-compiler` runs before its own
+# compile. Each module's mocks land in its ignored `test/artifacts/`; a
+# `test/Mock*.fragment.compact` holds a mock's hand-written rest.
+
+[mock]
+src = "contracts/src"
+spdx = "MIT"
+caller_type = { name = "Caller", module = "identifier/Identifier" }
+exclude = [
+  "archive/**",                                              # not in the unit project
+  "crypto/prf/*",                                            # every mock circuit is reference logic
+  "crypto/authentication/AuthPrfPseudonym",                  # spec names the artifact by a path string
+  "crypto/randomness/RandBlinding",                          # same
+  "token/extensions/ConfidentialNoteFungibleTokenDelivery",  # path strings and a mock-source read
+  "token/presets/ZOwnableNativeShieldedToken",               # path string
+  "token/extensions/NativeShieldedTokenPublicSupplyCore",    # no mock today
+]
+
+[mock.auth.prf]
+module = "crypto/authentication/AuthPrfPseudonym"
+call = 'authenticate(pad(32, "{salt}"))'
+
+[mock.inject.blinding]
+module = "crypto/randomness/RandBlinding"
+type = { name = "Blinding", module = "crypto/randomness/RandBlinding" }
+call = "read()"
+
+[[mock.rules]]
+modules = ["**"]
+auth = ["prf", "caller"]
+
+[[mock.rules]]
+modules = ["access/Ownable", "access/ShieldedAccessControl"]
+prf.init = { flag = "isInit" }
+
+[[mock.rules]]
+modules = ["token/FungibleToken", "token/NonFungibleToken"]
+prf.init = { flag = "init" }
+
+[[mock.rules]]
+modules = ["access/ShieldedAccessControl"]
+salt = { ledger = "_instanceSalt" }
+inject = ["blinding"]
+
+[[mock.rules]]
+modules = ["access/ZOwnablePK", "multisig/Forwarder*"]
+init = { flag = "isInit" }
+
+[[mock.rules]]
+modules = ["token/NativeShieldedToken", "token/NativeShieldedTokenCore", "token/NativeShieldedTokenFamily"]
+init = { flag = "init" }
+
+[[mock.rules]]
+modules = ["crypto/EcdhMask", "crypto/Ecdsa", "crypto/Eip712", "crypto/ElGamal", "identifier/**", "utils/EvmAbi"]
+guard = true
+
+[[mock.rules]]
+modules = ["crypto/ElGamal"]
+exclude = ["secretToScalar", "derivePk", "expandRandomness", "encryptZero"]  # in the fragment, they read _anchor
+
+[[mock.rules]]
+modules = ["math/UintN"]
+merge = true
+guard = true
+instances = [
+  { suffix = "0", prefix = "U0_", module_args = ["0"] },
+  { suffix = "1", prefix = "U1_", module_args = ["1"] },
+  { suffix = "7", prefix = "U7_", module_args = ["7"] },
+  { suffix = "8", prefix = "U8_", module_args = ["8"] },
+  { suffix = "64", prefix = "U64_", module_args = ["64"] },
+  { suffix = "247", prefix = "U247_", module_args = ["247"] },
+  { suffix = "248", prefix = "U248_", module_args = ["248"] },
+]
+
+[[mock.rules]]
+modules = ["multisig/ForwarderPrivate"]
+rename = { _deposit = "deposit", _drain = "drain", _calculateParentCommitment = "calculateParentCommitment" }
+
+[[mock.rules]]
+modules = ["multisig/ForwarderShielded", "multisig/ForwarderUnshielded"]
+prefix = "Forwarder_"
+rename = { _deposit = "deposit" }
+
+[[mock.rules]]
+modules = ["multisig/*Treasury*"]
+prefix = "Treasury_"
+
+[[mock.rules]]
+modules = ["multisig/ProposalManager"]
+prefix = "Proposal_"
+
+[[mock.rules]]
+modules = ["multisig/Secp256k1EcdsaMultisig"]
+instances = [
+  { suffix = "1To1", module_args = ["1"], init = "none", exclude = ["initialize"] },
+  { suffix = "1To3", module_args = ["1"], circuit_args = { initialize = ["3"] } },
+  { suffix = "2To1", module_args = ["2"], init = "none", exclude = ["initialize"] },
+  { suffix = "2To3", module_args = ["2"], init = "none", exclude = ["initialize"] },
+  { suffix = "3To3", module_args = ["3"], circuit_args = { initialize = ["3"] } },
+  { suffix = "2", group = "2To3And3To3", prefix = "Two_", module_args = ["2"],
+    circuit_args = { initialize = ["3"] }, rename = { assertApprovals = "assertApprovals2Approvals" } },
+  { suffix = "3", group = "2To3And3To3", prefix = "Three_", module_args = ["3"],
+    circuit_args = { initialize = ["3"] }, init = { flag = "initializeThree" },
+    rename = { assertApprovals = "assertApprovals3Approvals" } },
+]
+
+[[mock.rules]]
+modules = ["multisig/Signer"]
+module_args = ["Bytes<32>"]
+ledger_names = "plain"
+
+[[mock.rules]]
+modules = ["multisig/presets/NativeShieldedStatelessTreasury"]
+ledger_names = "plain"
+instances = [
+  { suffix = "_1To3", module_args = ["1"], circuit_args = { initialize = ["3"] } },
+  { suffix = "_2To3", module_args = ["2"], circuit_args = { initialize = ["3"] }, init = { flag = "isInit" } },
+]
+
+[[mock.rules]]
+modules = ["multisig/presets/NativeShieldedTokenIssuer"]
+ledger_names = "plain"
+instances = [
+  { suffix = "1To3", module_args = ["1"], circuit_args = { initialize = ["3"] } },
+  { suffix = "2To3", module_args = ["2"], circuit_args = { initialize = ["3"] }, init = { flag = "isInit" } },
+]
+
+[[mock.rules]]
+modules = ["security/Allowlist"]
+rename = { _allow = "allow", _disallow = "disallow" }
+
+[[mock.rules]]
+modules = ["security/Blocklist"]
+rename = { _block = "block", _unblock = "unblock" }
+
+[[mock.rules]]
+modules = ["security/Pausable"]
+rename = { _pause = "pause", _unpause = "unpause" }
+
+[[mock.rules]]
+modules = ["security/Initializable"]
+init = "none"
+
+[[mock.rules]]
+modules = ["token/ConfidentialFungibleToken"]
+prefix = "CFT_"
+instances = [{ suffix = "Register", salt = "MockCFTRegister" }]  # the unsuffixed mock stays hand-written
+
+[[mock.rules]]
+modules = ["token/ConfidentialNoteFungibleToken"]
+prefix = "Core_"
+module_args = ["32"]
+init = "none"
+exclude = ["initialize"]
+disclose = ["_spenderPk", "_inputNote", "_consumeNote"]  # as the hand-written base mock does
+instances = [{ suffix = "CtorMint" }, { suffix = "Init" }]
+
+[[mock.rules]]
+modules = ["token/MultiToken"]
+prf.init = "none"  # MockMultiToken's Maybe-gated constructor is in its fragment; initialize stays exposed
+
+[[mock.rules]]
+modules = ["token/NativeShieldedTokenCore", "token/extensions/*PublicSupply"]
+ledger_names = "plain"
+
+[[mock.rules]]
+modules = ["utils/Utils"]
+circuit_args = { canonicalize = ["ZswapCoinPublicKey", "ContractAddress"] }
+rename = { canonicalize = "canonicalizeKeyOrAddress" }
+
+# Specs of these modules pin an empty public ledger.
+[[mock.rules]]
+modules = ["access/AccessControl", "access/Ownable", "token/FungibleToken", "token/NonFungibleToken"]
+ledger = false
+
 # Doc-comment lint for `compact-linter`. compact-deploy ignores this table.
 
 [lint]
 include = ["contracts/src/**/*.compact"]
-exclude = ["**/test/mocks/**", "**/archive/**"]
+exclude = ["**/test/mocks/**", "**/test/artifacts/**", "**/*.fragment.compact", "**/archive/**"]
 
 [lint.constraints]
 compiler = "0.36.0"

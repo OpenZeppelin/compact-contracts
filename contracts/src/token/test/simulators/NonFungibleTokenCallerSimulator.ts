@@ -8,7 +8,7 @@ import {
   type Either,
   ledger,
   Contract as MockNonFungibleTokenCaller,
-} from '../../../../artifacts/token/test/mocks/MockNonFungibleTokenCaller/contract/index.js';
+} from '../artifacts/MockNonFungibleTokenCaller/contract/index.js';
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.

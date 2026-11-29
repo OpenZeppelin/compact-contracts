@@ -7,7 +7,7 @@ import {
   type Either,
   ledger,
   Contract as MockAllowlist,
-} from '../../../../artifacts/security/test/mocks/MockAllowlist/contract/index.js';
+} from '../artifacts/MockAllowlist/contract/index.js';
 import {
   AllowlistPrivateState,
   AllowlistWitnesses,

@@ -9,7 +9,7 @@ import {
   ledger,
   Contract as MockNativeShieldedStatelessTreasury_2To3,
   pureCircuits,
-} from '../../../../../artifacts/multisig/presets/test/mocks/MockNativeShieldedStatelessTreasury_2To3/contract/index.js';
+} from '../artifacts/MockNativeShieldedStatelessTreasury_2To3/contract/index.js';
 import {
   EmptyPrivateState,
   emptyWitnesses,

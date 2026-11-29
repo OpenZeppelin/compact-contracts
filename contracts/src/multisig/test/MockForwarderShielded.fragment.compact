@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+
+export circuit initialize(parent: ZswapCoinPublicKey): [] {
+  return Forwarder_initialize(parent);
+}
+
+export circuit getParent(): Either<ZswapCoinPublicKey, ContractAddress> {
+  return Forwarder__parent;
+}

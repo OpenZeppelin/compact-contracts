@@ -1,32 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-// WARNING: FOR TESTING PURPOSES ONLY.
-// This contract exposes internal circuits and bypasses safety checks that the
-// corresponding production contract relies on. DO NOT deploy or use this
-// contract in any production application.
-
-pragma language_version >= 0.28.0;
-
-import CompactStandardLibrary;
-
-import "../../UnshieldedTreasury" prefix Treasury_;
-
-export circuit _deposit(color: Bytes<32>, amount: Uint<128>): [] {
-  return Treasury__deposit(color, amount);
-}
-
-export circuit _send(
-    recipient: Either<ContractAddress, UserAddress>,
-    color: Bytes<32>,
-    amount: Uint<128>
-  ): [] {
-  return Treasury__send(recipient, color, amount);
-}
-
-export circuit getTokenBalance(color: Bytes<32>): Uint<128> {
-  return Treasury_getTokenBalance(color);
-}
-
 /**
  * @description Receive then spend in a SINGLE circuit, so both treasury calls
  * land in one transaction. Guarding on the protocol balance rejects this,

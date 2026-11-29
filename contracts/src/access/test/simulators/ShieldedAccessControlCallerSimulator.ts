@@ -13,7 +13,7 @@ import {
   type Ledger,
   ledger,
   Contract as MockShieldedAccessControlCaller,
-} from '../../../../artifacts/access/test/mocks/MockShieldedAccessControlCaller/contract/index.js';
+} from '../artifacts/MockShieldedAccessControlCaller/contract/index.js';
 import { ShieldedAccessControlPrivateState } from '../witnesses/ShieldedAccessControlWitnesses.js';
 
 // The mock's only witness is the module's Merkle path lookup, which reads the

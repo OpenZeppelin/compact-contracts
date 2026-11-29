@@ -6,8 +6,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 /**
  * The deployer finds an artifact only through its `compact.toml` entry, while
  * `compact-compiler --hierarchical` mirrors the source tree under
- * `contracts/artifacts`. A deployable source whose entry names any other path
- * fails its live deploy on a missing module.
+ * `contracts/artifacts` and `compact-mock build` compiles each generated mock
+ * beside its source in `test/artifacts`. A deployable source whose entry names
+ * any other path fails its live deploy on a missing module.
  */
 
 const CONTRACTS = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -20,11 +21,15 @@ const compactFiles = (dir: string): string[] =>
     .filter((f) => f.endsWith('.compact'))
     .map((f) => f.slice(0, -'.compact'.length));
 
-/** `[contract name, artifact path]` for every source a live spec can deploy. */
+/** `[contract name, artifact path]` for every source a live spec can deploy.
+ * Generated mocks exist only after a compile. */
 const DEPLOYABLE: [string, string][] = [
   ...compactFiles(SRC)
     .filter((f) => /\/test\/mocks\/[^/]+$|^[^/]+\/examples\/[^/]+$/.test(f))
     .map((f): [string, string] => [path.basename(f), f]),
+  ...compactFiles(SRC)
+    .filter((f) => /\/test\/artifacts\/[^/]+$/.test(f))
+    .map((f): [string, string] => [path.basename(f), `../src/${f}`]),
   ...compactFiles(INTEGRATION_MOCKS)
     .filter((f) => !f.includes('/'))
     .map((f): [string, string] => [f, `integration/${f}`]),
@@ -42,7 +47,7 @@ describe('compact.toml', () => {
   it('covers the mocks, examples and integration mocks', () => {
     expect(DEPLOYABLE.map(([name]) => name)).toEqual(
       expect.arrayContaining([
-        'MockOwnable',
+        'MockConfidentialFungibleToken',
         'ForwarderPrivateExample',
         'ComposedTokens',
       ]),

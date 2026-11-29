@@ -5,7 +5,7 @@ import {
 import {
   ledger,
   Contract as MockIdentifierCommitment,
-} from '../../../../../artifacts/identifier/extensions/test/mocks/MockIdentifierCommitment/contract/index.js';
+} from '../artifacts/MockIdentifierCommitment/contract/index.js';
 
 // The IdentifierCommitment module is stateless and declares no witnesses, so the
 // private state and witness set are both empty.

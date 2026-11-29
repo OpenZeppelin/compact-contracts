@@ -8,7 +8,7 @@ import {
   type Either,
   ledger,
   Contract as MockAccessControlCaller,
-} from '../../../../artifacts/access/test/mocks/MockAccessControlCaller/contract/index.js';
+} from '../artifacts/MockAccessControlCaller/contract/index.js';
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
