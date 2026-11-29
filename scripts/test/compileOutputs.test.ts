@@ -7,7 +7,8 @@ import { REPO_ROOT } from '../live/paths.ts';
  * Each `compile:*` task owns one artifact subtree: its turbo `outputs` name
  * it, and its script clears it, then compiles into it. Two tasks sharing a
  * path race over it through the cache, and an orphan left in the tree is
- * packed into the cache with the rest.
+ * packed into the cache with the rest. A source category's task also outputs
+ * the mocks `compact-mock` generates under it, which the tool prunes itself.
  */
 
 const TURBO = JSON.parse(
@@ -22,12 +23,14 @@ const SCRIPTS = (
 
 const TASKS = Object.keys(TURBO.tasks).filter((t) => t.startsWith('compile:'));
 
-/** The subtree a task's outputs name, when they are one `artifacts/<slice>/**`. */
+/** The subtree a task's outputs name: one `artifacts/<slice>/**`, optionally
+ * followed by the generated mocks under `src/<slice>`. */
 const slice = (task: string): string | undefined => {
-  const outputs = TURBO.tasks[task].outputs ?? [];
-  return outputs.length === 1
-    ? /^artifacts\/([^/*]+)\/\*\*$/.exec(outputs[0])?.[1]
-    : undefined;
+  const [subtree = '', ...rest] = TURBO.tasks[task].outputs ?? [];
+  const into = /^artifacts\/([^/*]+)\/\*\*$/.exec(subtree)?.[1];
+  const mocks =
+    rest.length === 0 || rest.join() === `src/${into}/**/test/artifacts/**`;
+  return mocks ? into : undefined;
 };
 
 const flag = (argv: string[], name: string): string | undefined => {

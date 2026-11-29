@@ -85,9 +85,10 @@ export default defineConfig({
       reporter: ['text', 'html'],
       include: [
         'src/**/witnesses/**/*.ts',
-        'src/**/test/simulators/**/*.ts',
-        // compactc-generated JS for every compiled contract.
+        // compactc-generated JS for every compiled contract, generated mocks
+        // included.
         'artifacts/**/contract/index.js',
+        'src/**/test/artifacts/**/contract/index.js',
       ],
       exclude: [
         ...(configDefaults.coverage?.exclude ?? []),

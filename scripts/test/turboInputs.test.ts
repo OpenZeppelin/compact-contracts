@@ -24,8 +24,12 @@ function directImports(category: string): string[] {
   for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.compact')) continue;
     const abs = path.join(dir, file);
+    // A fragment's imports resolve from its mock, in the sibling `artifacts/`.
+    const from = file.endsWith('.fragment.compact')
+      ? path.join(path.dirname(abs), 'artifacts')
+      : path.dirname(abs);
     for (const [, spec] of readFileSync(abs, 'utf8').matchAll(IMPORT)) {
-      const rel = path.relative(SRC, path.resolve(path.dirname(abs), spec));
+      const rel = path.relative(SRC, path.resolve(from, spec));
       if (!rel.startsWith('..')) found.add(rel.split(path.sep)[0]);
     }
   }

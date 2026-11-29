@@ -10,20 +10,26 @@ import {
   SRC,
 } from './live/paths.ts';
 
+/** Where `compact-mock` writes the mocks it generates, and compiles them in
+ * place: `<dir>/test/artifacts/<Mock>.compact` builds `<dir>/test/artifacts/<Mock>/`. */
+const GENERATED_MOCKS = `${path.sep}test${path.sep}artifacts`;
+
 /** The artifact directory of every `.compact` under each root's source tree,
- * i.e. every directory the current sources can legitimately produce. */
+ * i.e. every directory the current sources can legitimately produce. A mock
+ * fragment is compiled only inside its mock, so it has none of its own. */
 function contractArtifactDirs(roots: readonly ArtifactRoot[]): string[] {
   const dirs: string[] = [];
   const walk = (root: ArtifactRoot, dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, entry.name);
+      const stem = p.slice(0, -'.compact'.length);
       if (entry.isDirectory()) walk(root, p);
+      else if (entry.name.endsWith('.fragment.compact')) continue;
       else if (entry.name.endsWith('.compact'))
         dirs.push(
-          path.join(
-            root.artifacts,
-            path.relative(root.src, p.slice(0, -'.compact'.length)),
-          ),
+          dir.endsWith(GENERATED_MOCKS)
+            ? stem
+            : path.join(root.artifacts, path.relative(root.src, stem)),
         );
     }
   };

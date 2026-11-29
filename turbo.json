@@ -11,16 +11,28 @@
     "compile:identifier": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/identifier/**/*.compact"],
+      "inputs": [
+        "src/identifier/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
+      ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/identifier/**"]
+      "outputs": [
+        "artifacts/identifier/**",
+        "src/identifier/**/test/artifacts/**"
+      ]
     },
     "compile:crypto": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/crypto/**/*.compact", "src/identifier/**/*.compact"],
+      "inputs": [
+        "src/crypto/**/*.compact",
+        "src/identifier/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
+      ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/crypto/**"]
+      "outputs": ["artifacts/crypto/**", "src/crypto/**/test/artifacts/**"]
     },
     "compile:security": {
       "dependsOn": ["^build"],
@@ -28,24 +40,34 @@
       "inputs": [
         "src/security/**/*.compact",
         "src/identifier/**/*.compact",
-        "src/utils/**/*.compact"
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
       ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/security/**"]
+      "outputs": ["artifacts/security/**", "src/security/**/test/artifacts/**"]
     },
     "compile:utils": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/utils/**/*.compact"],
+      "inputs": [
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
+      ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/utils/**"]
+      "outputs": ["artifacts/utils/**", "src/utils/**/test/artifacts/**"]
     },
     "compile:math": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/math/**/*.compact"],
+      "inputs": [
+        "src/math/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
+      ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/math/**"]
+      "outputs": ["artifacts/math/**", "src/math/**/test/artifacts/**"]
     },
     "compile:access": {
       "dependsOn": ["^build", "compile:utils"],
@@ -54,17 +76,24 @@
         "src/access/**/*.compact",
         "src/identifier/**/*.compact",
         "src/crypto/**/*.compact",
-        "src/utils/**/*.compact"
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
       ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/access/**"]
+      "outputs": ["artifacts/access/**", "src/access/**/test/artifacts/**"]
     },
     "compile:archive": {
       "dependsOn": ["^build", "compile:utils"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/archive/**/*.compact", "src/utils/**/*.compact"],
+      "inputs": [
+        "src/archive/**/*.compact",
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
+      ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/archive/**"]
+      "outputs": ["artifacts/archive/**", "src/archive/**/test/artifacts/**"]
     },
     "compile:multisig": {
       "dependsOn": ["^build", "compile:utils", "compile:crypto"],
@@ -76,10 +105,12 @@
         "src/crypto/**/*.compact",
         "src/math/**/*.compact",
         "src/token/**/*.compact",
-        "src/utils/**/*.compact"
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
       ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/multisig/**"]
+      "outputs": ["artifacts/multisig/**", "src/multisig/**/test/artifacts/**"]
     },
     "compile:token": {
       "dependsOn": [
@@ -95,10 +126,12 @@
         "src/identifier/**/*.compact",
         "src/crypto/**/*.compact",
         "src/math/**/*.compact",
-        "src/utils/**/*.compact"
+        "src/utils/**/*.compact",
+        "!src/**/test/artifacts/**",
+        "$TURBO_ROOT$/compact.toml"
       ],
       "outputLogs": "new-only",
-      "outputs": ["artifacts/token/**"]
+      "outputs": ["artifacts/token/**", "src/token/**/test/artifacts/**"]
     },
     "compile:integration": {
       "dependsOn": ["^build"],
@@ -164,6 +197,7 @@
         "src/**/*.ts",
         "!src/**/*.test.ts",
         "src/**/*.compact",
+        "!src/**/test/artifacts/**",
         "tsconfig.json",
         "tsconfig.build.json",
         ".env"

@@ -38,10 +38,11 @@ export type ZswapLocalState = {
 /**
  * @description Reads the accumulated Zswap local state out of a simulator.
  *
- * The state accumulates across circuit calls in a session (it is only reset
- * when a per-call caller override is used), so callers that want the effect of
- * a single circuit invocation should snapshot lengths before the call and slice
- * off the newly appended entries (see {@link zswapDelta}).
+ * The state accumulates across the default caller's circuit calls in a
+ * session. A call through `as()` runs on that caller's own state, which this
+ * does not read. Callers that want the effect of a single circuit invocation
+ * should snapshot lengths before the call and slice off the newly appended
+ * entries (see {@link zswapDelta}).
  *
  * @param sim - A simulator produced by `createSimulator`.
  * @returns The current `{ inputs, outputs }`.
