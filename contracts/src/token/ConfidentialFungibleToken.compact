@@ -1047,9 +1047,10 @@ module ConfidentialFungibleToken {
    *
    * @notice Returns the caller's (approver's) `accountId` for caller-side gating.
    *
-   * @notice `approve(spender, 0)` revokes: a zero-valued entry replaces the
-   * refunded one. The entry is not deleted and stays callable at value 0, which
-   * transfers nothing but still appends a memo (see "Residual griefing").
+   * @notice `approve(spender, 0)` refunds any prior escrow and stores a
+   * zero-valued entry. The spender can still call `transferFrom` at value 0,
+   * which moves nothing but appends a memo, as any registered account can
+   * with `transfer(to, 0)` (see "Residual griefing").
    *
    * @dev Also stores an owner-readable `ownerMemo` (ECDH one-time pad; see
    * `crypto/EcdhMask`) in the escrow entry, carrying the current remaining
