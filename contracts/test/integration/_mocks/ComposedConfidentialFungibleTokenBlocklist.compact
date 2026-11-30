@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes ungated `mint`, `block` and `unblock`. DO NOT deploy or
+// use it in any production application; a production deployment gates all three
+// behind its access-control module.
+
+// Top-level contract composing the production `ConfidentialFungibleToken`
+// module with `Blocklist` as a caller gate on `sweep` and `clearMemos`. The
+// `blocklistGate` spec drives it.
+pragma language_version >= 0.26.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/token/ConfidentialFungibleToken" prefix Token_;
+import "../../../src/security/Blocklist" prefix Blocklist_;
+
+export {
+  Token__balances,
+  Token__pending,
+  Token__memos,
+  Token__creditEpochs,
+  Blocklist__blocked
+};
+
+constructor(
+    name_: Opaque<"string">,
+    symbol_: Opaque<"string">,
+    decimals_: Uint<8>,
+) {
+  Token_initialize(name_, symbol_, decimals_);
+}
+
+export circuit register(): Bytes<32> {
+  return Token_register();
+}
+
+export circuit mint(account: Bytes<32>, value: Uint<128>): [] {
+  Token__mint(account, value);
+}
+
+// Both gated circuits check the id the token module returned. An id derived
+// here would come from a second witness call, which need not match the secret
+// the module authenticated.
+export circuit sweep(): Bytes<32> {
+  const accountId = Token_sweep();
+  Blocklist_assertNotBlocked(accountId);
+  return accountId;
+}
+
+export circuit clearMemos(expectedEpoch: Uint<64>): Bytes<32> {
+  const accountId = Token_clearMemos(expectedEpoch);
+  Blocklist_assertNotBlocked(accountId);
+  return accountId;
+}
+
+export circuit block(account: Bytes<32>): [] {
+  Blocklist__block(account);
+}
+
+export circuit unblock(account: Bytes<32>): [] {
+  Blocklist__unblock(account);
+}
+
+export circuit isBlocked(account: Bytes<32>): Boolean {
+  return Blocklist_isBlocked(account);
+}
