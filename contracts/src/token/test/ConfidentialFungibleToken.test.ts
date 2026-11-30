@@ -419,6 +419,21 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
     await cft._burn(30n);
   });
 
+  it('leaves a fully spent balance distinct from the identity ciphertext', async () => {
+    await fundAlice(100n);
+
+    await cft.transfer(BOB.accountId, 100n);
+
+    const balance = await cft.balanceOf(ALICE.accountId);
+    const identity = identityPoint();
+    expect(balance.c1).not.toEqual(identity);
+    expect(balance.c2).not.toEqual(identity);
+
+    // The debit accepts only the true plaintext, so this proves the balance is 0.
+    await cft.privateState.cachePlaintext(balance, 0n);
+    await cft._burn(0n);
+  });
+
   it('rejects a self-transfer', async () => {
     await fundAlice(100n);
     await expect(cft.transfer(ALICE.accountId, 10n)).rejects.toThrow(
