@@ -2,6 +2,7 @@ import {
   CompactTypeBytes,
   CompactTypeVector,
   degradeToTransient,
+  ecMulGenerator,
   type JubjubPoint,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
@@ -308,6 +309,14 @@ describe('ElGamal', () => {
         await contract.encryptZero(),
       );
     });
+
+    it('has the curve identity in both components', async () => {
+      const identity = ecMulGenerator(0n);
+      expect(await contract.encryptZero()).toStrictEqual({
+        c1: identity,
+        c2: identity,
+      });
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -466,6 +475,13 @@ describe('ElGamal', () => {
         await contract.encrypt(pkA, 8n, R2),
       );
       await contract.assertDecryptsTo(diff, pkA, EK_A, 42n);
+    });
+
+    it('subtracting a ciphertext from itself yields the identity ciphertext', async () => {
+      const ct = await contract.encrypt(pkA, 50n, R1);
+      expect(await contract.sub(ct, ct)).toStrictEqual(
+        await contract.encryptZero(),
+      );
     });
 
     it('subtracting an equal-value ciphertext decrypts to 0', async () => {
