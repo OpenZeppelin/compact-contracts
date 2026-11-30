@@ -53,8 +53,9 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
  *   handover to a wrong id, ends minting for good.
- * - A note sent to a contract address cannot be spent: no circuit here
- *   authenticates a contract. `mint` and `transfer` reject such a recipient.
+ * - `mint` and `transfer` reject a contract or zero recipient: no circuit
+ *   here could spend its note.
+ * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts are `sealed`.
  *
  * @dev Performance:
@@ -75,6 +76,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import "../../access/Ownable" prefix Ownable_;
   import "../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
   import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
+  import "../../utils/Utils" prefix Utils_;
 
   // The composed modules' state and the note type, re-exported so an
   // implementing contract can surface every ledger field under its own key.
@@ -131,13 +133,13 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Mints a note of `value` to `recipientPk` and returns it.
    *
-   * @constraints k=15, rows=21565
+   * @constraints k=15, rows=21583
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - The caller is the issuer.
-   * - `recipientPk` is not a ContractAddress.
+   * - `recipientPk` is not a ContractAddress and not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
    * account under `_noteSalt`.
@@ -151,21 +153,26 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt));
     assert(recipientPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
-    return Core__mint(recipientPk, value);
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    return Core__mint(
+      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
+      value
+    );
   }
 
   /**
    * @description Spends the caller's `note` and creates a recipient
    * note of `value` plus a change note back to the caller.
    *
-   * @constraints k=16, rows=54191
+   * @constraints k=16, rows=54209
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `recipientPk` is not a ContractAddress.
+   * - `recipientPk` is not a ContractAddress and not zero.
    * - `value <= note.value`.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
@@ -185,10 +192,18 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    ): [Core_Note, Core_Note] {
     assert(recipientPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-    return Core__transfer(caller.identifier, recipientPk, value, note, path);
+    return Core__transfer(
+      caller.identifier,
+      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
+      value,
+      note,
+      path
+    );
   }
 
   /**
@@ -275,14 +290,18 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description The note's `commitOf`, for viewers recomputing a commitment.
    *
    * @param {Core_Note} note - The note to commit to.
-   * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key.
+   * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key,
+   * canonicalized before hashing.
    * @return {Bytes<32>} - The commitment stored in the tree.
    */
   export pure circuit commitOf(
                         note: Core_Note,
                         pk: Identifier
                         ): Bytes<32> {
-    return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(note, pk);
+    return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(
+      note,
+      Utils_canonicalize<Bytes<32>, ContractAddress>(pk)
+    );
   }
 
   /**

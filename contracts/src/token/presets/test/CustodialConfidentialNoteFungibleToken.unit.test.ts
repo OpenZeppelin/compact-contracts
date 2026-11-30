@@ -54,6 +54,14 @@ const ZERO_ACCOUNT: Identifier = {
   right: { bytes: ZERO },
 };
 
+const JUNK = secretKey('JUNK');
+
+/** `account` with data planted in its unused arm. */
+const nonCanonical = (account: Identifier): Identifier =>
+  account.is_left
+    ? { ...account, right: { bytes: JUNK } }
+    : { ...account, left: JUNK };
+
 /** Any 32 entries: the calls under test fail before the path is read. */
 const UNUSED_PATH = Array.from({ length: 32 }, () => ({
   sibling: { field: 0n },
@@ -68,6 +76,7 @@ const ERR = {
   equalSalts: 'CustodialConfidentialNoteFungibleToken: salts must differ',
   contractRecipient:
     'CustodialConfidentialNoteFungibleToken: contract recipient',
+  invalidRecipient: 'CustodialConfidentialNoteFungibleToken: invalid recipient',
   notInitialized:
     'CustodialConfidentialNoteFungibleToken: contract not initialized',
   ownableNotInitialized: 'Ownable: contract not initialized',
@@ -78,6 +87,15 @@ const ERR = {
   notOwner: 'Ownable: caller is not the owner',
   rootNotRecognized: 'ConfidentialNoteFungibleToken: input root not recognized',
 } as const;
+
+/** The recipients no secret derives: a zero key, whatever the unused arm holds. */
+const ZERO_RECIPIENTS = [
+  { label: 'the zero recipient', recipient: ZERO_ACCOUNT },
+  {
+    label: 'a zero key with data in the unused arm',
+    recipient: nonCanonical(ZERO_ACCOUNT),
+  },
+];
 
 let token: CustodialConfidentialNoteFungibleTokenSimulator;
 
@@ -398,6 +416,26 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
 
     await expectRejection(token.mint(CONTRACT, 100n), ERR.notOwner);
   });
+
+  it('should let the owner spend a note minted to a non-canonical form of its key', async () => {
+    const note = await token.mint(nonCanonical(ALICE), 100n);
+
+    expect(await isCommitted(note, ALICE)).toBe(true);
+    expect((await cells()).commitments).toBe(1n);
+    actAs(ALICE_SK);
+    await token.burn(100n, note, await token.pathOf(note, ALICE));
+    expect(await isSpent(note)).toBe(true);
+  });
+
+  it.each(ZERO_RECIPIENTS)(
+    'should not mint to $label and leave the ledger unchanged',
+    async ({ recipient }) => {
+      const before = await cells();
+
+      await expectRejection(token.mint(recipient, 100n), ERR.invalidRecipient);
+      expect(await cells()).toStrictEqual(before);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -482,6 +520,35 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
     );
     expect(await cells()).toStrictEqual(before);
   });
+
+  it('should let the recipient spend a note transferred to a non-canonical form of its key', async () => {
+    const [out] = await token.transfer(
+      nonCanonical(BOB),
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+    );
+
+    expect(await isCommitted(out, BOB)).toBe(true);
+    actAs(BOB_SK);
+    await token.burn(30n, out, await token.pathOf(out, BOB));
+    expect(await isSpent(out)).toBe(true);
+  });
+
+  it.each(ZERO_RECIPIENTS)(
+    'should not transfer to $label and leave the note unspent',
+    async ({ recipient }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        token.transfer(recipient, 30n, note, path),
+        ERR.invalidRecipient,
+      );
+      expect(await cells()).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -637,6 +704,20 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
       ),
     ).toBeDefined();
   });
+
+  it.each([
+    { label: 'a key', pk: ALICE },
+    { label: 'a contract address', pk: CONTRACT },
+  ])(
+    'should commit $label with data in its unused arm to the digest of its canonical form',
+    async ({ pk }) => {
+      const note: Note = { value: 100n, nonce: 7n };
+
+      expect(await token.commitOf(note, nonCanonical(pk))).toStrictEqual(
+        preset.commitOf(note, pk),
+      );
+    },
+  );
 
   it('should nullify to the value a spend publishes', async () => {
     const note = await token.mint(ALICE, 100n);

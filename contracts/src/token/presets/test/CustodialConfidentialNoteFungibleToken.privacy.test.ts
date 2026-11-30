@@ -643,13 +643,15 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(7);
+      expect(calls).toHaveLength(9);
       expect(messages).toStrictEqual([
         'CustodialConfidentialNoteFungibleToken: issuer salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: note salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: salts must differ',
         'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
       ]);
