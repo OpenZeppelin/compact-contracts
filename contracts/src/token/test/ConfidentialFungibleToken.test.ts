@@ -214,6 +214,22 @@ describe.skipIf(isLiveBackend())(
         expect(balance.c2).toEqual(identity);
       });
 
+      it('seeds pending with the identity ciphertext', async () => {
+        await cft.privateState.switchIdentity(
+          ALICE.secretKey,
+          ALICE.encryptionKey,
+        );
+        await cft.register();
+
+        const ledger = await cft.getPublicState();
+        const identity = identityPoint();
+
+        expect(ledger.CFT__pending.lookup(ALICE.accountId)).toStrictEqual({
+          c1: identity,
+          c2: identity,
+        });
+      });
+
       it('should fail to transfer from an unregistered account', async () => {
         // Registration is a prerequisite for transfer. _debit asserts the
         // sender is registered.
