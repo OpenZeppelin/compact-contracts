@@ -94,6 +94,32 @@ describe('NativeShieldedStatelessTreasuryExample', () => {
     });
   });
 
+  describe('_calculateSignerId', () => {
+    it('returns the commitment the constructor registered', async () => {
+      for (const signer of [S1, S2, S3]) {
+        const signerCommitment = await example.circuits.pure._calculateSignerId(
+          signer.publicKey,
+          INSTANCE_SALT,
+        );
+        expect(signerCommitment).toStrictEqual(commitmentOf(signer));
+        expect(await example.circuits.impure.isSigner(signerCommitment)).toBe(
+          true,
+        );
+      }
+    });
+
+    it('returns a different commitment under another salt', async () => {
+      const signerCommitment = await example.circuits.pure._calculateSignerId(
+        S1.publicKey,
+        new Uint8Array(32).fill(0xcc),
+      );
+      expect(signerCommitment).not.toStrictEqual(commitmentOf(S1));
+      expect(await example.circuits.impure.isSigner(signerCommitment)).toBe(
+        false,
+      );
+    });
+  });
+
   describe('execute', () => {
     it('spends a deposited coin with two registered signers', async () => {
       const c = example.circuits.impure;
