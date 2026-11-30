@@ -7,8 +7,9 @@ import {
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
@@ -32,33 +33,36 @@ import {
   ConfidentialFungibleTokenWitnesses,
 } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
 
-class EcdhMaskSimulator extends defineSimulator(MockEcdhMask, {
-  artifactName: 'MockEcdhMask',
-}) {}
-
-class ElGamalSimulator extends defineSimulator(MockElGamal, {
-  artifactName: 'MockElGamal',
-}) {}
-
-class ConfidentialFungibleTokenCallerSimulator extends defineSimulator(
-  MockConfidentialFungibleTokenCaller,
-  {
-    witnesses: () => ConfidentialFungibleTokenWitnesses(),
-    privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
-    extend: ConfidentialFungibleTokenCallerHelpers(deriveEncryptionPk),
-    artifactName: 'MockConfidentialFungibleTokenCaller',
-  },
-) {}
-
-class ConfidentialFungibleTokenSimulator extends defineSimulator(
-  MockConfidentialFungibleToken,
-  {
+const {
+  MockEcdhMask: EcdhMaskSimulator,
+  MockElGamal: ElGamalSimulator,
+  MockConfidentialFungibleTokenCaller: ConfidentialFungibleTokenCallerSimulator,
+  MockConfidentialFungibleToken: ConfidentialFungibleTokenSimulator,
+} = defineSimulators({
+  MockEcdhMask: simulator(MockEcdhMask),
+  MockElGamal: simulator(MockElGamal),
+  MockConfidentialFungibleTokenCaller: simulator(
+    MockConfidentialFungibleTokenCaller,
+    {
+      witnesses: () => ConfidentialFungibleTokenWitnesses(),
+      privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+      extend: ConfidentialFungibleTokenCallerHelpers(deriveEncryptionPk),
+    },
+  ),
+  MockConfidentialFungibleToken: simulator(MockConfidentialFungibleToken, {
     witnesses: () => ConfidentialFungibleTokenWitnesses(),
     privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
     extend: ConfidentialFungibleTokenHelpers(deriveEncryptionPk),
-    artifactName: 'MockConfidentialFungibleToken',
-  },
-) {}
+  }),
+});
+type EcdhMaskSimulator = InstanceType<typeof EcdhMaskSimulator>;
+type ElGamalSimulator = InstanceType<typeof ElGamalSimulator>;
+type ConfidentialFungibleTokenCallerSimulator = InstanceType<
+  typeof ConfidentialFungibleTokenCallerSimulator
+>;
+type ConfidentialFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Helpers

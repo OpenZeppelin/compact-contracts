@@ -4,7 +4,7 @@ import {
   convertBigintToBytes,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
@@ -16,12 +16,14 @@ import {
   ZOwnablePKWitnesses,
 } from './witnesses/ZOwnablePKWitnesses.js';
 
-class ZOwnablePKSimulator extends defineSimulator(MockZOwnablePK, {
-  witnesses: () => ZOwnablePKWitnesses<MockZOwnablePK.Ledger>(),
-  privateState: () => ZOwnablePKPrivateState.generate(),
-  extend: ZOwnablePKHelpers,
-  artifactName: 'MockZOwnablePK',
-}) {}
+const { MockZOwnablePK: ZOwnablePKSimulator } = defineSimulators({
+  MockZOwnablePK: simulator(MockZOwnablePK, {
+    witnesses: () => ZOwnablePKWitnesses<MockZOwnablePK.Ledger>(),
+    privateState: () => ZOwnablePKPrivateState.generate(),
+    extend: ZOwnablePKHelpers,
+  }),
+});
+type ZOwnablePKSimulator = InstanceType<typeof ZOwnablePKSimulator>;
 
 // The three owner identities this spec authorizes by. ZOwnablePK is the one
 // access contract that authorizes by the caller's REAL coin public key:

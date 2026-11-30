@@ -22,13 +22,14 @@
  */
 
 import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
 
-class PrfSimulator extends defineSimulator(MockPrf, {
-  artifactName: 'MockPrf',
-}) {}
+const { MockPrf: PrfSimulator } = defineSimulators({
+  MockPrf: simulator(MockPrf),
+});
+type PrfSimulator = InstanceType<typeof PrfSimulator>;
 
 // ---------------------------------------------------------------------------
 // Fixtures

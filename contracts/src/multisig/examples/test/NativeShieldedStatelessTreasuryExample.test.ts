@@ -1,6 +1,7 @@
 import {
   createSimulator,
-  defineSimulator,
+  defineSimulators,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -28,12 +29,16 @@ import {
   emptyWitnesses,
 } from '../../test/EmptyWitnesses.js';
 
-class NativeShieldedStatelessTreasury_2To3Simulator extends defineSimulator(
-  MockNativeShieldedStatelessTreasury_2To3,
-  {
-    artifactName: 'MockNativeShieldedStatelessTreasury_2To3',
-  },
-) {
+const {
+  MockNativeShieldedStatelessTreasury_2To3:
+    NativeShieldedStatelessTreasury_2To3Base,
+} = defineSimulators({
+  MockNativeShieldedStatelessTreasury_2To3: simulator(
+    MockNativeShieldedStatelessTreasury_2To3,
+  ),
+});
+
+class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShieldedStatelessTreasury_2To3Base {
   static calculateSignerId =
     MockNativeShieldedStatelessTreasury_2To3.pureCircuits._calculateSignerId;
 }

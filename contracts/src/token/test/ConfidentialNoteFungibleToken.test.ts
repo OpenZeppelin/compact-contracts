@@ -1,8 +1,9 @@
 import { dummyContractAddress } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
@@ -20,25 +21,36 @@ import {
   prepareNoteTokenCtorMint,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
 
-class ConfidentialNoteFungibleTokenCtorMintSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleTokenCtorMint,
-  {
-    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareNoteTokenCtorMint,
-    artifactName: 'MockConfidentialNoteFungibleTokenCtorMint',
-  },
-) {}
-
-class ConfidentialNoteFungibleTokenSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleToken,
-  {
-    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareNoteToken,
-    artifactName: 'MockConfidentialNoteFungibleToken',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleTokenCtorMint:
+    ConfidentialNoteFungibleTokenCtorMintSimulator,
+  MockConfidentialNoteFungibleToken: ConfidentialNoteFungibleTokenSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenCtorMint: simulator(
+    MockConfidentialNoteFungibleTokenCtorMint,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareNoteTokenCtorMint,
+    },
+  ),
+  MockConfidentialNoteFungibleToken: simulator(
+    MockConfidentialNoteFungibleToken,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareNoteToken,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenCtorMintSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenCtorMintSimulator
+>;
+type ConfidentialNoteFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Helpers

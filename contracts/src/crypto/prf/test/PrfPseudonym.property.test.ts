@@ -12,21 +12,22 @@
  */
 
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
 import * as MockPrfPseudonym from '../../../../artifacts/crypto/prf/test/mocks/MockPrfPseudonym/contract/index.js';
 
-class PrfPseudonymSimulator extends defineSimulator(MockPrfPseudonym, {
-  artifactName: 'MockPrfPseudonym',
-}) {}
-
-class PrfSimulator extends defineSimulator(MockPrf, {
-  artifactName: 'MockPrf',
-}) {}
+const { MockPrfPseudonym: PrfPseudonymSimulator, MockPrf: PrfSimulator } =
+  defineSimulators({
+    MockPrfPseudonym: simulator(MockPrfPseudonym),
+    MockPrf: simulator(MockPrf),
+  });
+type PrfPseudonymSimulator = InstanceType<typeof PrfPseudonymSimulator>;
+type PrfSimulator = InstanceType<typeof PrfSimulator>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

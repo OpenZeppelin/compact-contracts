@@ -1,17 +1,16 @@
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import * as MockForwarderUnshielded from './artifacts/MockForwarderUnshielded/contract/index.js';
 
-class MockForwarderUnshieldedSimulator extends defineSimulator(
-  MockForwarderUnshielded,
-  {
-    artifactName: 'MockForwarderUnshielded',
-  },
-) {}
+const { MockForwarderUnshielded: MockForwarderUnshieldedSimulator } =
+  defineSimulators({
+    MockForwarderUnshielded: simulator(MockForwarderUnshielded),
+  });
 
 // The constructor takes the narrow, supported arm only: a `UserAddress`. A
 // contract-address parent is intentionally not expressible today — an atomic

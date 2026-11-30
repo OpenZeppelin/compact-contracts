@@ -34,8 +34,9 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -66,19 +67,23 @@ import {
   prepareDelivered,
 } from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
 
-class ConfidentialNoteFungibleTokenDeliveredSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleTokenDelivered,
-  {
-    witnesses: () =>
-      ConfidentialNoteFungibleTokenDeliveredWitnesses(
-        createNoteWallet(),
-        createDeliveryWallet(),
-      ),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareDelivered,
-    artifactName: 'MockConfidentialNoteFungibleTokenDelivered',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleTokenDelivered:
+    ConfidentialNoteFungibleTokenDeliveredSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenDelivered: simulator(
+    MockConfidentialNoteFungibleTokenDelivered,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenDeliveredWitnesses(
+          createNoteWallet(),
+          createDeliveryWallet(),
+        ),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareDelivered,
+    },
+  ),
+});
 
 // ---------------------------------------------------------------------------
 // Probe: the composed contract driven directly, so `proofData` survives

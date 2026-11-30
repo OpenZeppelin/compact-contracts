@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Doc comments are checked in CI with `@openzeppelin/compact-linter` (`yarn lint:compact`): `@return` is now `@returns`, every exported circuit that is not pure carries a measured `@constraints k, rows` line, and every source is formatted with `compact format`. The five `ProposalManager` recipient helpers are declared `pure circuit`, as the compiler already treated them. The compiled circuits are unchanged. (#1290)
-- Upgrade `@openzeppelin/compact-cli` `^0.2.0` → `^0.4.0`. `compact-compiler` first generates the unit-test mocks that the `[mock]` table in `compact.toml` describes, with `@openzeppelin/compact-mocker`, and specs define their simulators from the compiled artifacts with `defineSimulator` from `@openzeppelin/compact-simulator` `^0.7.0`. The compiler now writes `circuit-info.json` to `<artifacts>/<Contract>/`, and `compact-deploy` runs `@openzeppelin/compact-deployer` 0.5.
+- Upgrade `@openzeppelin/compact-cli` `^0.2.0` → `^0.4.0`. `compact-compiler` first generates the unit-test mocks that the `[mock]` table in `compact.toml` describes, with `@openzeppelin/compact-mocker`, and specs define their simulators from the compiled artifacts with `defineSimulators` from `@openzeppelin/compact-simulator` `^0.7.0`. The compiler now writes `circuit-info.json` to `<artifacts>/<Contract>/`, and `compact-deploy` runs `@openzeppelin/compact-deployer` 0.5.
 
 ### Removed
 

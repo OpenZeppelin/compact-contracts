@@ -1,6 +1,7 @@
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sign, signerFromLabel } from '#test-utils/fixtures/ecdsa.js';
@@ -11,12 +12,16 @@ import {
 import { executeMsgHash } from '../../test/EcdsaTestUtils.js';
 import * as MockNativeShieldedStatelessTreasury_1To3 from './artifacts/MockNativeShieldedStatelessTreasury_1To3/contract/index.js';
 
-class NativeShieldedStatelessTreasury_1To3Simulator extends defineSimulator(
-  MockNativeShieldedStatelessTreasury_1To3,
-  {
-    artifactName: 'MockNativeShieldedStatelessTreasury_1To3',
-  },
-) {
+const {
+  MockNativeShieldedStatelessTreasury_1To3:
+    NativeShieldedStatelessTreasury_1To3Base,
+} = defineSimulators({
+  MockNativeShieldedStatelessTreasury_1To3: simulator(
+    MockNativeShieldedStatelessTreasury_1To3,
+  ),
+});
+
+class NativeShieldedStatelessTreasury_1To3Simulator extends NativeShieldedStatelessTreasury_1To3Base {
   static calculateSignerId =
     MockNativeShieldedStatelessTreasury_1To3.pureCircuits._calculateSignerId;
 }

@@ -1,7 +1,8 @@
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -9,13 +10,12 @@ import { pureCircuits as ecdh } from './artifacts/MockEcdh/contract/index.js';
 import * as MockEcdhMask from './artifacts/MockEcdhMask/contract/index.js';
 import * as MockElGamal from './artifacts/MockElGamal/contract/index.js';
 
-class EcdhMaskSimulator extends defineSimulator(MockEcdhMask, {
-  artifactName: 'MockEcdhMask',
-}) {}
-
-class ElGamalSimulator extends defineSimulator(MockElGamal, {
-  artifactName: 'MockElGamal',
-}) {}
+const { MockEcdhMask: EcdhMaskSimulator, MockElGamal: ElGamalSimulator } =
+  defineSimulators({
+    MockEcdhMask: simulator(MockEcdhMask),
+    MockElGamal: simulator(MockElGamal),
+  });
+type EcdhMaskSimulator = InstanceType<typeof EcdhMaskSimulator>;
 
 // Jubjub prime-order subgroup order. Valid scalars are [1, L-1]; the runtime
 // faults ecMul on scalars >= L (see crypto/ElGamal), so L-1 is the largest

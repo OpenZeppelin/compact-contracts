@@ -7,9 +7,10 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   type ContractAddress,
-  defineSimulator,
+  defineSimulators,
   type Either,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -24,11 +25,13 @@ import {
 } from './witnesses/AuthPrfPseudonymWitnesses.js';
 
 type Identifier = Either<Uint8Array, ContractAddress>;
-class AuthPrfPseudonymSimulator extends defineSimulator(MockAuthPrfPseudonym, {
-  witnesses: () => AuthPrfPseudonymWitnesses(),
-  privateState: () => AuthPrfPseudonymPrivateState.generate(),
-  artifactName: 'MockAuthPrfPseudonym',
-}) {}
+const { MockAuthPrfPseudonym: AuthPrfPseudonymSimulator } = defineSimulators({
+  MockAuthPrfPseudonym: simulator(MockAuthPrfPseudonym, {
+    witnesses: () => AuthPrfPseudonymWitnesses(),
+    privateState: () => AuthPrfPseudonymPrivateState.generate(),
+  }),
+});
+type AuthPrfPseudonymSimulator = InstanceType<typeof AuthPrfPseudonymSimulator>;
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

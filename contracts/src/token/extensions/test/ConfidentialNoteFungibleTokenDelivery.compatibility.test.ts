@@ -16,7 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
@@ -46,19 +46,26 @@ import {
   prepareDelivery,
 } from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
 
-class ConfidentialNoteFungibleTokenDeliverySimulator extends defineSimulator(
-  MockConfidentialNoteFungibleTokenDelivery,
-  {
-    witnesses: () =>
-      ConfidentialNoteFungibleTokenDeliveryWitnesses<MockConfidentialNoteFungibleTokenDelivery.Ledger>(
-        createDeliveryWallet(),
-      ),
-    privateState: () =>
-      ConfidentialNoteFungibleTokenDeliveryPrivateState.generate(),
-    prepare: prepareDelivery,
-    artifactName: 'MockConfidentialNoteFungibleTokenDelivery',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleTokenDelivery:
+    ConfidentialNoteFungibleTokenDeliverySimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenDelivery: simulator(
+    MockConfidentialNoteFungibleTokenDelivery,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenDeliveryWitnesses<MockConfidentialNoteFungibleTokenDelivery.Ledger>(
+          createDeliveryWallet(),
+        ),
+      privateState: () =>
+        ConfidentialNoteFungibleTokenDeliveryPrivateState.generate(),
+      prepare: prepareDelivery,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenDeliverySimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenDeliverySimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Fixtures

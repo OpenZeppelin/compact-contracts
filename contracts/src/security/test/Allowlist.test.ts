@@ -1,10 +1,11 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as MockAllowlist from './artifacts/MockAllowlist/contract/index.js';
 
-class AllowlistSimulator extends defineSimulator(MockAllowlist, {
-  artifactName: 'MockAllowlist',
-}) {}
+const { MockAllowlist: AllowlistSimulator } = defineSimulators({
+  MockAllowlist: simulator(MockAllowlist),
+});
+type AllowlistSimulator = InstanceType<typeof AllowlistSimulator>;
 
 // Deterministic key identifier seeded from a label.
 const account = (label: string) => {

@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
 import * as MockPrfPseudonym from '../../../../artifacts/crypto/prf/test/mocks/MockPrfPseudonym/contract/index.js';
 
-class PrfPseudonymSimulator extends defineSimulator(MockPrfPseudonym, {
-  artifactName: 'MockPrfPseudonym',
-}) {}
-
-class PrfSimulator extends defineSimulator(MockPrf, {
-  artifactName: 'MockPrf',
-}) {}
+const { MockPrfPseudonym: PrfPseudonymSimulator, MockPrf: PrfSimulator } =
+  defineSimulators({
+    MockPrfPseudonym: simulator(MockPrfPseudonym),
+    MockPrf: simulator(MockPrf),
+  });
+type PrfPseudonymSimulator = InstanceType<typeof PrfPseudonymSimulator>;
+type PrfSimulator = InstanceType<typeof PrfSimulator>;
 
 /** Deterministic 32 bytes from a label. */
 const bytes32 = (label: string): Uint8Array => {

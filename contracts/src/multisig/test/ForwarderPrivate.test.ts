@@ -1,7 +1,8 @@
 import type { EncodedQualifiedShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -23,12 +24,13 @@ import {
 } from '#test-utils/harness/NativeShieldedTokenTracker.js';
 import * as MockForwarderPrivate from './artifacts/MockForwarderPrivate/contract/index.js';
 
-class MockForwarderPrivateSimulator extends defineSimulator(
-  MockForwarderPrivate,
-  {
-    artifactName: 'MockForwarderPrivate',
-  },
-) {}
+const { MockForwarderPrivate: MockForwarderPrivateSimulator } =
+  defineSimulators({
+    MockForwarderPrivate: simulator(MockForwarderPrivate),
+  });
+type MockForwarderPrivateSimulator = InstanceType<
+  typeof MockForwarderPrivateSimulator
+>;
 
 // The drain parent is a `ZswapCoinPublicKey` (coin public key only). A contract
 // recipient is intentionally unsupported: a shielded send to a contract

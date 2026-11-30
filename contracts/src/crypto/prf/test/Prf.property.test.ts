@@ -12,16 +12,18 @@
 
 import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
 
-class PrfSimulator extends defineSimulator(MockPrf, {
-  artifactName: 'MockPrf',
-}) {}
+const { MockPrf: PrfSimulator } = defineSimulators({
+  MockPrf: simulator(MockPrf),
+});
+type PrfSimulator = InstanceType<typeof PrfSimulator>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

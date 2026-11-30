@@ -1,13 +1,17 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as MockNativeShieldedTokenPublicSupply from '../../extensions/test/artifacts/MockNativeShieldedTokenPublicSupply/contract/index.js';
 
-class NativeShieldedTokenPublicSupplySimulator extends defineSimulator(
-  MockNativeShieldedTokenPublicSupply,
-  {
-    artifactName: 'MockNativeShieldedTokenPublicSupply',
-  },
-) {}
+const {
+  MockNativeShieldedTokenPublicSupply: NativeShieldedTokenPublicSupplySimulator,
+} = defineSimulators({
+  MockNativeShieldedTokenPublicSupply: simulator(
+    MockNativeShieldedTokenPublicSupply,
+  ),
+});
+type NativeShieldedTokenPublicSupplySimulator = InstanceType<
+  typeof NativeShieldedTokenPublicSupplySimulator
+>;
 
 // The supply extension imports no token module, so it is unit-tested by driving
 // its accounting blocks (`_addMinted` / `_addBurned`) and getters directly.

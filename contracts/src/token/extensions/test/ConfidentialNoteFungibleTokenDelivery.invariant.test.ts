@@ -21,8 +21,9 @@ import {
   type JubjubPoint,
 } from '@midnight-ntwrk/compact-runtime';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -45,19 +46,26 @@ import {
   prepareDelivered,
 } from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
 
-class ConfidentialNoteFungibleTokenDeliveredSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleTokenDelivered,
-  {
-    witnesses: () =>
-      ConfidentialNoteFungibleTokenDeliveredWitnesses(
-        createNoteWallet(),
-        createDeliveryWallet(),
-      ),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareDelivered,
-    artifactName: 'MockConfidentialNoteFungibleTokenDelivered',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleTokenDelivered:
+    ConfidentialNoteFungibleTokenDeliveredSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenDelivered: simulator(
+    MockConfidentialNoteFungibleTokenDelivered,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenDeliveredWitnesses(
+          createNoteWallet(),
+          createDeliveryWallet(),
+        ),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareDelivered,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenDeliveredSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenDeliveredSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Parties

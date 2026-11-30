@@ -1,4 +1,4 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   highSTwin,
@@ -13,47 +13,36 @@ import * as MockSecp256k1EcdsaMultisig2To3 from './artifacts/MockSecp256k1EcdsaM
 import * as MockSecp256k1EcdsaMultisig2To3And3To3 from './artifacts/MockSecp256k1EcdsaMultisig2To3And3To3/contract/index.js';
 import * as MockSecp256k1EcdsaMultisig3To3 from './artifacts/MockSecp256k1EcdsaMultisig3To3/contract/index.js';
 
-class Secp256k1EcdsaMultisig1To1Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig1To1,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig1To1',
-  },
-) {}
-
-class Secp256k1EcdsaMultisig1To3Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig1To3,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig1To3',
-  },
-) {}
-
-class Secp256k1EcdsaMultisig2To1Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig2To1,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig2To1',
-  },
-) {}
-
-class Secp256k1EcdsaMultisig2To3And3To3Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig2To3And3To3,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig2To3And3To3',
-  },
-) {}
-
-class Secp256k1EcdsaMultisig2To3Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig2To3,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig2To3',
-  },
-) {}
-
-class Secp256k1EcdsaMultisig3To3Simulator extends defineSimulator(
-  MockSecp256k1EcdsaMultisig3To3,
-  {
-    artifactName: 'MockSecp256k1EcdsaMultisig3To3',
-  },
-) {}
+const {
+  MockSecp256k1EcdsaMultisig1To1: Secp256k1EcdsaMultisig1To1Simulator,
+  MockSecp256k1EcdsaMultisig1To3: Secp256k1EcdsaMultisig1To3Simulator,
+  MockSecp256k1EcdsaMultisig2To1: Secp256k1EcdsaMultisig2To1Simulator,
+  MockSecp256k1EcdsaMultisig2To3And3To3:
+    Secp256k1EcdsaMultisig2To3And3To3Simulator,
+  MockSecp256k1EcdsaMultisig2To3: Secp256k1EcdsaMultisig2To3Simulator,
+  MockSecp256k1EcdsaMultisig3To3: Secp256k1EcdsaMultisig3To3Simulator,
+} = defineSimulators({
+  MockSecp256k1EcdsaMultisig1To1: simulator(MockSecp256k1EcdsaMultisig1To1),
+  MockSecp256k1EcdsaMultisig1To3: simulator(MockSecp256k1EcdsaMultisig1To3),
+  MockSecp256k1EcdsaMultisig2To1: simulator(MockSecp256k1EcdsaMultisig2To1),
+  MockSecp256k1EcdsaMultisig2To3And3To3: simulator(
+    MockSecp256k1EcdsaMultisig2To3And3To3,
+  ),
+  MockSecp256k1EcdsaMultisig2To3: simulator(MockSecp256k1EcdsaMultisig2To3),
+  MockSecp256k1EcdsaMultisig3To3: simulator(MockSecp256k1EcdsaMultisig3To3),
+});
+type Secp256k1EcdsaMultisig1To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig1To3Simulator
+>;
+type Secp256k1EcdsaMultisig2To3And3To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig2To3And3To3Simulator
+>;
+type Secp256k1EcdsaMultisig2To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig2To3Simulator
+>;
+type Secp256k1EcdsaMultisig3To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig3To3Simulator
+>;
 
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);
 const OTHER_SALT = new Uint8Array(32).fill(0xbb);

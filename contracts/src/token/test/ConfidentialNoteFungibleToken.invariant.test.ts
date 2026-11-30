@@ -16,8 +16,9 @@
  */
 
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -33,15 +34,22 @@ import {
   prepareNoteToken,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
 
-class ConfidentialNoteFungibleTokenSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleToken,
-  {
-    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareNoteToken,
-    artifactName: 'MockConfidentialNoteFungibleToken',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleToken: ConfidentialNoteFungibleTokenSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleToken: simulator(
+    MockConfidentialNoteFungibleToken,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareNoteToken,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Identities

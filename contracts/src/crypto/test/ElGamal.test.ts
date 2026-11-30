@@ -5,14 +5,15 @@ import {
   type JubjubPoint,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ElGamal_Ciphertext as Ciphertext } from './artifacts/MockElGamal/contract/index.js';
 import * as MockElGamal from './artifacts/MockElGamal/contract/index.js';
 
-class ElGamalSimulator extends defineSimulator(MockElGamal, {
-  artifactName: 'MockElGamal',
-}) {}
+const { MockElGamal: ElGamalSimulator } = defineSimulators({
+  MockElGamal: simulator(MockElGamal),
+});
+type ElGamalSimulator = InstanceType<typeof ElGamalSimulator>;
 
 // ---------------------------------------------------------------------------
 // Helpers

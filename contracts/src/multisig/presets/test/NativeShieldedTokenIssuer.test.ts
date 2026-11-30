@@ -1,8 +1,9 @@
 import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -38,12 +39,16 @@ import * as MockNativeShieldedTokenIssuer2To3 from './artifacts/MockNativeShield
 
 const calculateSignerId =
   MockNativeShieldedTokenIssuer2To3.pureCircuits._calculateSignerId;
-class NativeShieldedTokenIssuer2To3Simulator extends defineSimulator(
-  MockNativeShieldedTokenIssuer2To3,
-  {
-    artifactName: 'MockNativeShieldedTokenIssuer2To3',
-  },
-) {}
+const {
+  MockNativeShieldedTokenIssuer2To3: NativeShieldedTokenIssuer2To3Simulator,
+} = defineSimulators({
+  MockNativeShieldedTokenIssuer2To3: simulator(
+    MockNativeShieldedTokenIssuer2To3,
+  ),
+});
+type NativeShieldedTokenIssuer2To3Simulator = InstanceType<
+  typeof NativeShieldedTokenIssuer2To3Simulator
+>;
 
 // ─── Fixtures ─────────────────────────────────────────────────────
 

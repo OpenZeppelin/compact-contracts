@@ -1,15 +1,17 @@
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockUintN from './artifacts/MockUintN/contract/index.js';
 import { pureCircuits } from './artifacts/MockUintN/contract/index.js';
 
-class UintNSimulator extends defineSimulator(MockUintN, {
-  artifactName: 'MockUintN',
-}) {}
+const { MockUintN: UintNSimulator } = defineSimulators({
+  MockUintN: simulator(MockUintN),
+});
+type UintNSimulator = InstanceType<typeof UintNSimulator>;
 
 // Every run is a transaction on the live backend.
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 100;

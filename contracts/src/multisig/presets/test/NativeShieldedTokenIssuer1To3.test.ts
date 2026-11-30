@@ -1,4 +1,4 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type Signer,
@@ -15,12 +15,16 @@ import * as MockNativeShieldedTokenIssuer1To3 from './artifacts/MockNativeShield
 
 const calculateSignerId =
   MockNativeShieldedTokenIssuer1To3.pureCircuits._calculateSignerId;
-class NativeShieldedTokenIssuer1To3Simulator extends defineSimulator(
-  MockNativeShieldedTokenIssuer1To3,
-  {
-    artifactName: 'MockNativeShieldedTokenIssuer1To3',
-  },
-) {}
+const {
+  MockNativeShieldedTokenIssuer1To3: NativeShieldedTokenIssuer1To3Simulator,
+} = defineSimulators({
+  MockNativeShieldedTokenIssuer1To3: simulator(
+    MockNativeShieldedTokenIssuer1To3,
+  ),
+});
+type NativeShieldedTokenIssuer1To3Simulator = InstanceType<
+  typeof NativeShieldedTokenIssuer1To3Simulator
+>;
 
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);
 const TOKEN_DOMAIN = new Uint8Array(32);

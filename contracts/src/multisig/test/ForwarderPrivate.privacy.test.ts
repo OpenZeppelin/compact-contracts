@@ -34,8 +34,9 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -70,12 +71,10 @@ import {
 } from './artifacts/MockForwarderPrivate/contract/index.js';
 import { EmptyPrivateState, emptyWitnesses } from './EmptyWitnesses.js';
 
-class MockForwarderPrivateSimulator extends defineSimulator(
-  MockForwarderPrivate,
-  {
-    artifactName: 'MockForwarderPrivate',
-  },
-) {}
+const { MockForwarderPrivate: MockForwarderPrivateSimulator } =
+  defineSimulators({
+    MockForwarderPrivate: simulator(MockForwarderPrivate),
+  });
 
 // ---------------------------------------------------------------------------
 // Probe: the contract driven directly, so `proofData` survives the call

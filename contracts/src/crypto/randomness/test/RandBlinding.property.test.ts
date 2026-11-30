@@ -10,8 +10,9 @@
  */
 
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -21,11 +22,13 @@ import {
   RandBlindingWitnesses,
 } from './witnesses/RandBlindingWitnesses.js';
 
-class RandBlindingSimulator extends defineSimulator(MockRandBlinding, {
-  witnesses: () => RandBlindingWitnesses(),
-  privateState: () => RandBlindingPrivateState.generate(),
-  artifactName: 'MockRandBlinding',
-}) {}
+const { MockRandBlinding: RandBlindingSimulator } = defineSimulators({
+  MockRandBlinding: simulator(MockRandBlinding, {
+    witnesses: () => RandBlindingWitnesses(),
+    privateState: () => RandBlindingPrivateState.generate(),
+  }),
+});
+type RandBlindingSimulator = InstanceType<typeof RandBlindingSimulator>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

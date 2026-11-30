@@ -7,8 +7,9 @@
  */
 
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -30,16 +31,19 @@ import {
   ZOwnablePKWitnesses,
 } from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
 
-class ZOwnableNativeShieldedTokenSimulator extends defineSimulator(
-  MockZOwnableNativeShieldedToken,
-  {
+const {
+  MockZOwnableNativeShieldedToken: ZOwnableNativeShieldedTokenSimulator,
+} = defineSimulators({
+  MockZOwnableNativeShieldedToken: simulator(MockZOwnableNativeShieldedToken, {
     witnesses: () =>
       ZOwnablePKWitnesses<MockZOwnableNativeShieldedToken.Ledger>(),
     privateState: () => ZOwnablePKPrivateState.generate(),
     extend: ZOwnablePKHelpers,
-    artifactName: 'MockZOwnableNativeShieldedToken',
-  },
-) {}
+  }),
+});
+type ZOwnableNativeShieldedTokenSimulator = InstanceType<
+  typeof ZOwnableNativeShieldedTokenSimulator
+>;
 
 type Sim = ZOwnableNativeShieldedTokenSimulator;
 

@@ -1,13 +1,18 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as MockConfidentialFungibleTokenPublicSupply from '../../extensions/test/artifacts/MockConfidentialFungibleTokenPublicSupply/contract/index.js';
 
-class ConfidentialFungibleTokenPublicSupplySimulator extends defineSimulator(
-  MockConfidentialFungibleTokenPublicSupply,
-  {
-    artifactName: 'MockConfidentialFungibleTokenPublicSupply',
-  },
-) {}
+const {
+  MockConfidentialFungibleTokenPublicSupply:
+    ConfidentialFungibleTokenPublicSupplySimulator,
+} = defineSimulators({
+  MockConfidentialFungibleTokenPublicSupply: simulator(
+    MockConfidentialFungibleTokenPublicSupply,
+  ),
+});
+type ConfidentialFungibleTokenPublicSupplySimulator = InstanceType<
+  typeof ConfidentialFungibleTokenPublicSupplySimulator
+>;
 
 // The supply extension imports no token module, so it is unit-tested by driving
 // its accounting blocks (`_addSupply` / `_subSupply`) and the `totalSupply`

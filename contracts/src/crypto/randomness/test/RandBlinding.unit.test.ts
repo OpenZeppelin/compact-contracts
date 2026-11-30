@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   circuitSurface,
@@ -11,11 +11,13 @@ import {
   RandBlindingWitnesses,
 } from './witnesses/RandBlindingWitnesses.js';
 
-class RandBlindingSimulator extends defineSimulator(MockRandBlinding, {
-  witnesses: () => RandBlindingWitnesses(),
-  privateState: () => RandBlindingPrivateState.generate(),
-  artifactName: 'MockRandBlinding',
-}) {}
+const { MockRandBlinding: RandBlindingSimulator } = defineSimulators({
+  MockRandBlinding: simulator(MockRandBlinding, {
+    witnesses: () => RandBlindingWitnesses(),
+    privateState: () => RandBlindingPrivateState.generate(),
+  }),
+});
+type RandBlindingSimulator = InstanceType<typeof RandBlindingSimulator>;
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

@@ -1,4 +1,4 @@
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import * as MockConfidentialFungibleTokenRegister from './artifacts/MockConfidentialFungibleTokenRegister/contract/index.js';
@@ -8,15 +8,22 @@ import {
   ConfidentialFungibleTokenWitnesses,
 } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
 
-class ConfidentialFungibleTokenRegisterSimulator extends defineSimulator(
-  MockConfidentialFungibleTokenRegister,
-  {
-    witnesses: () => ConfidentialFungibleTokenWitnesses(),
-    privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
-    extend: ConfidentialFungibleTokenRegisterHelpers(deriveEncryptionPk),
-    artifactName: 'MockConfidentialFungibleTokenRegister',
-  },
-) {}
+const {
+  MockConfidentialFungibleTokenRegister:
+    ConfidentialFungibleTokenRegisterSimulator,
+} = defineSimulators({
+  MockConfidentialFungibleTokenRegister: simulator(
+    MockConfidentialFungibleTokenRegister,
+    {
+      witnesses: () => ConfidentialFungibleTokenWitnesses(),
+      privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+      extend: ConfidentialFungibleTokenRegisterHelpers(deriveEncryptionPk),
+    },
+  ),
+});
+type ConfidentialFungibleTokenRegisterSimulator = InstanceType<
+  typeof ConfidentialFungibleTokenRegisterSimulator
+>;
 
 // Runs on both backends. On the dry backend it duplicates the base suite's
 // registration tests on the reduced mock; on the live backend it is the

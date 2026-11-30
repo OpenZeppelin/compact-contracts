@@ -1,6 +1,7 @@
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
@@ -18,12 +19,13 @@ import * as MockNativeShieldedToken from './artifacts/MockNativeShieldedToken/co
 
 type Sim = NativeShieldedTokenSimulator;
 
-class NativeShieldedTokenSimulator extends defineSimulator(
-  MockNativeShieldedToken,
-  {
-    artifactName: 'MockNativeShieldedToken',
-  },
-) {}
+const { MockNativeShieldedToken: NativeShieldedTokenSimulator } =
+  defineSimulators({
+    MockNativeShieldedToken: simulator(MockNativeShieldedToken),
+  });
+type NativeShieldedTokenSimulator = InstanceType<
+  typeof NativeShieldedTokenSimulator
+>;
 
 // Helpers
 const b32 = (label: string): Uint8Array => {

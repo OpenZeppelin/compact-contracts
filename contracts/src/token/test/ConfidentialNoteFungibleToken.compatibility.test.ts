@@ -39,7 +39,7 @@ import {
   degradeToTransient,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
@@ -65,15 +65,22 @@ import {
   prepareNoteToken,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
 
-class ConfidentialNoteFungibleTokenSimulator extends defineSimulator(
-  MockConfidentialNoteFungibleToken,
-  {
-    witnesses: () => ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
-    privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
-    prepare: prepareNoteToken,
-    artifactName: 'MockConfidentialNoteFungibleToken',
-  },
-) {}
+const {
+  MockConfidentialNoteFungibleToken: ConfidentialNoteFungibleTokenSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleToken: simulator(
+    MockConfidentialNoteFungibleToken,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareNoteToken,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Fixtures

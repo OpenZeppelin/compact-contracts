@@ -3,7 +3,7 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import type { Maybe } from './artifacts/MockMultiToken/contract/index.js';
@@ -20,16 +20,19 @@ import {
   MultiTokenWitnesses,
 } from './witnesses/MultiTokenWitnesses.js';
 
-class MultiTokenCallerSimulator extends defineSimulator(MockMultiTokenCaller, {
-  artifactName: 'MockMultiTokenCaller',
-}) {}
-
-class MultiTokenSimulator extends defineSimulator(MockMultiToken, {
-  witnesses: () => MultiTokenWitnesses(),
-  privateState: () => MultiTokenPrivateState.generate(),
-  extend: MultiTokenHelpers,
-  artifactName: 'MockMultiToken',
-}) {}
+const {
+  MockMultiTokenCaller: MultiTokenCallerSimulator,
+  MockMultiToken: MultiTokenSimulator,
+} = defineSimulators({
+  MockMultiTokenCaller: simulator(MockMultiTokenCaller),
+  MockMultiToken: simulator(MockMultiToken, {
+    witnesses: () => MultiTokenWitnesses(),
+    privateState: () => MultiTokenPrivateState.generate(),
+    extend: MultiTokenHelpers,
+  }),
+});
+type MultiTokenCallerSimulator = InstanceType<typeof MultiTokenCallerSimulator>;
+type MultiTokenSimulator = InstanceType<typeof MultiTokenSimulator>;
 
 // Helpers
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {

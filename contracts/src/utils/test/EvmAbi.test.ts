@@ -6,16 +6,18 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import {
-  defineSimulator,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockEvmAbi from './artifacts/MockEvmAbi/contract/index.js';
 
-class EvmAbiSimulator extends defineSimulator(MockEvmAbi, {
-  artifactName: 'MockEvmAbi',
-}) {}
+const { MockEvmAbi: EvmAbiSimulator } = defineSimulators({
+  MockEvmAbi: simulator(MockEvmAbi),
+});
+type EvmAbiSimulator = InstanceType<typeof EvmAbiSimulator>;
 
 // ---------------------------------------------------------------------------
 // Oracles

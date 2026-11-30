@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as MockIdentifier from './artifacts/MockIdentifier/contract/index.js';
 
@@ -10,9 +10,10 @@ type Identifier = {
   right: ContractAddress;
 };
 const IdentifierKind = { Key: 0, Contract: 1 } as const;
-class IdentifierSimulator extends defineSimulator(MockIdentifier, {
-  artifactName: 'MockIdentifier',
-}) {}
+const { MockIdentifier: IdentifierSimulator } = defineSimulators({
+  MockIdentifier: simulator(MockIdentifier),
+});
+type IdentifierSimulator = InstanceType<typeof IdentifierSimulator>;
 
 /** Deterministic 32 bytes from a label. */
 const bytes32 = (label: string): Uint8Array => {

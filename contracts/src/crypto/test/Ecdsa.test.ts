@@ -1,5 +1,5 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { defineSimulator } from '@openzeppelin/compact-simulator';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   type EcdsaSignature,
@@ -10,9 +10,10 @@ import {
 } from '#test-utils/fixtures/ecdsa.js';
 import * as MockEcdsa from './artifacts/MockEcdsa/contract/index.js';
 
-class EcdsaSimulator extends defineSimulator(MockEcdsa, {
-  artifactName: 'MockEcdsa',
-}) {}
+const { MockEcdsa: EcdsaSimulator } = defineSimulators({
+  MockEcdsa: simulator(MockEcdsa),
+});
+type EcdsaSimulator = InstanceType<typeof EcdsaSimulator>;
 
 // ---------------------------------------------------------------------------
 // Helpers
