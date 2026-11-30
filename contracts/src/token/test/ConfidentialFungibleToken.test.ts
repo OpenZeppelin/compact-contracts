@@ -266,6 +266,22 @@ describe.skipIf(isLiveBackend())(
         expect(balance.c2).toEqual(identity);
       });
 
+      it('seeds pending with the identity ciphertext', async () => {
+        await cft.privateState.switchIdentity(
+          ALICE.secretKey,
+          ALICE.encryptionKey,
+        );
+        await cft.register();
+
+        const ledger = await cft.getPublicState();
+        const identity = identityPoint();
+
+        expect(ledger.CFT__pending.lookup(ALICE.accountId)).toStrictEqual({
+          c1: identity,
+          c2: identity,
+        });
+      });
+
       it('should fail to transfer from an unregistered account', async () => {
         // Registration is a prerequisite for transfer. _debit asserts the
         // sender is registered.
@@ -471,6 +487,21 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
       30n,
     );
     await cft._burn(30n);
+  });
+
+  it('leaves a fully spent balance distinct from the identity ciphertext', async () => {
+    await fundAlice(100n);
+
+    await cft.transfer(BOB.accountId, 100n);
+
+    const balance = await cft.balanceOf(ALICE.accountId);
+    const identity = identityPoint();
+    expect(balance.c1).not.toEqual(identity);
+    expect(balance.c2).not.toEqual(identity);
+
+    // The debit accepts only the true plaintext, so this proves the balance is 0.
+    await cft.privateState.cachePlaintext(balance, 0n);
+    await cft._burn(0n);
   });
 
   it('rejects a self-transfer', async () => {
