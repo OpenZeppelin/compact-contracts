@@ -21,7 +21,7 @@ import type {
   QualifiedShieldedCoinInfo,
   ShieldedCoinInfo,
   ZswapCoinPublicKey,
-} from '../../../../artifacts/MockNativeShieldedTokenIssuer2To3/contract/index.js';
+} from '../../../../artifacts/multisig/presets/test/mocks/MockNativeShieldedTokenIssuer2To3/contract/index.js';
 import {
   burnFromSelfMsgHash,
   burnMsgHash,
@@ -280,6 +280,20 @@ describe('NativeShieldedTokenIssuer', () => {
           true,
         ),
       ).rejects.toThrow('Signer: signer already active');
+    });
+
+    it('should fail when the instance salt is zero', async () => {
+      await expect(
+        NativeShieldedTokenIssuer2To3Simulator.create(
+          new Uint8Array(32),
+          TOKEN_DOMAIN,
+          TOKEN_NAME,
+          TOKEN_SYMBOL,
+          TOKEN_DECIMALS,
+          SIGNER_COMMITMENTS,
+          true,
+        ),
+      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid salt');
     });
 
     it('stores the token metadata', async () => {
@@ -1526,7 +1540,7 @@ describe('NativeShieldedTokenIssuer', () => {
         multisig = await freshMultisig();
       });
 
-      it('should reject a ShieldedMultiSigV2 execute signature', async () => {
+      it('should reject a NativeShieldedStatelessTreasury execute signature', async () => {
         const digest = executeMsgHash({
           contractAddress: addrBytes(multisig),
           instanceSalt: INSTANCE_SALT,

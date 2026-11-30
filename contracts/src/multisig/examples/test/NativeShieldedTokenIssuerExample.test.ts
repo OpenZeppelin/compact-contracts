@@ -14,7 +14,7 @@ import {
 import {
   Contract as Ex,
   ledger,
-} from '../../../../artifacts/NativeShieldedTokenIssuerExample/contract/index.js';
+} from '../../../../artifacts/multisig/examples/NativeShieldedTokenIssuerExample/contract/index.js';
 import { calculateSignerId } from '../../presets/test/simulators/NativeShieldedTokenIssuer2To3Simulator.js';
 import {
   burnFromSelfMsgHash,
@@ -98,6 +98,19 @@ describe('NativeShieldedTokenIssuerExample', () => {
     const c = ex.circuits.impure;
     expect(await c.getSignerCount()).toEqual(3n);
     expect(await c.getThreshold()).toEqual(2n);
+  });
+
+  it('rejects a zero instance salt', async () => {
+    await expect(
+      ExampleSimulator.create([
+        new Uint8Array(32),
+        TOKEN_DOMAIN,
+        TOKEN_NAME,
+        TOKEN_SYMBOL,
+        TOKEN_DECIMALS,
+        COMMITMENTS,
+      ]),
+    ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid salt');
   });
 
   it('surfaces the preset state in ledger()', async () => {

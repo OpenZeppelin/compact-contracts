@@ -51,7 +51,7 @@ import {
   pureCircuits as core,
   ledger,
   Contract as MockCore,
-} from '../../../artifacts/MockConfidentialNoteFungibleToken/contract/index.js';
+} from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
 import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 import {
   ConfidentialNoteFungibleTokenWitnesses,
@@ -259,7 +259,7 @@ const digestsIn = (trace: Trace): string[] =>
  * still compared exactly.
  */
 const widthOf = (bytes: string): number =>
-  bytes.length >= DIGEST_MIN_HEX ? DIGEST_MIN_HEX : bytes.length;
+  Math.min(bytes.length, DIGEST_MIN_HEX);
 
 const CORE_SOURCE = readFileSync(
   new URL('../ConfidentialNoteFungibleToken.compact', import.meta.url),
@@ -398,6 +398,8 @@ describe.skipIf(isLiveBackend())(
 
 describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleToken privacy: indistinguishability',
+  // Generated-input cases run many circuits, so they get their own timeout.
+  { timeout: 60_000 },
   () => {
     /** A transfer of `value` to `recipientPk`, from an identical starting note. */
     const transferTrace = async (

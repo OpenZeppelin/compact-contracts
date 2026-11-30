@@ -1,6 +1,6 @@
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
-import type { Ledger } from '../../../../artifacts/MockMultiToken/contract/index.js';
+import type { Ledger } from '../../../../artifacts/token/test/mocks/MockMultiToken/contract/index.js';
 import {
   MultiTokenPrivateState,
   MultiTokenWitnesses,
@@ -70,12 +70,12 @@ describe('MultiTokenWitnesses', () => {
     return { privateState } as WitnessContext<Ledger, MultiTokenPrivateState>;
   }
 
-  describe('wit_MultiTokenSK', () => {
+  describe('wit_AuthPrfPseudonymSK', () => {
     it('should return a tuple of [privateState, secretKey]', () => {
       const state = MultiTokenPrivateState.withSecretKey(SECRET_KEY);
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_MultiTokenSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(SECRET_KEY);
@@ -85,7 +85,7 @@ describe('MultiTokenWitnesses', () => {
       const state = MultiTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState] = witnesses.wit_MultiTokenSK(ctx);
+      const [returnedState] = witnesses.wit_AuthPrfPseudonymSK(ctx);
       expect(returnedState).toBe(state);
     });
 
@@ -93,7 +93,7 @@ describe('MultiTokenWitnesses', () => {
       const state = MultiTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [, returnedSK] = witnesses.wit_MultiTokenSK(ctx);
+      const [, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
       expect(returnedSK).toBeInstanceOf(Uint8Array);
       expect(returnedSK.length).toBe(32);
     });
@@ -102,7 +102,7 @@ describe('MultiTokenWitnesses', () => {
       const state = MultiTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_MultiTokenSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(state.secretKey);
@@ -126,8 +126,8 @@ describe('MultiTokenWitnesses factory', () => {
       MultiTokenPrivateState
     >;
 
-    const [stateA, skA] = a.wit_MultiTokenSK(ctx);
-    const [stateB, skB] = b.wit_MultiTokenSK(ctx);
+    const [stateA, skA] = a.wit_AuthPrfPseudonymSK(ctx);
+    const [stateB, skB] = b.wit_AuthPrfPseudonymSK(ctx);
 
     expect(stateA).toBe(stateB);
     expect(skA).toEqual(skB);

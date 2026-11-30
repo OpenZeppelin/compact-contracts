@@ -3,18 +3,20 @@ import {
   type CircuitContext,
   type CircuitResults,
   CostModel,
+  type JubjubPoint,
   type Transcript,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   createSimulator,
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
+import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
   type CFT_EscrowEntry,
   type ElGamal_Ciphertext,
   ledger,
   Contract as MockCFT,
-} from '../../../../artifacts/MockConfidentialFungibleToken/contract/index.js';
+} from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
 import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,
@@ -210,22 +212,21 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
     return this.circuits.impure.clearMemos(expectedEpoch);
   }
 
-  public register(): Promise<Uint8Array> {
-    return this.circuits.impure.register();
+  /**
+   * @description Registers the active identity, deriving the key the circuit
+   * expects from the private state's EK, as a wallet would off-chain.
+   */
+  public async register(): Promise<Uint8Array> {
+    const ek = (await this.getPrivateState()).encryptionKey;
+    return this.registerWithKey(deriveEncryptionPk(ek));
+  }
+
+  public registerWithKey(pk: JubjubPoint): Promise<Uint8Array> {
+    return this.circuits.impure.registerWithKey(pk);
   }
 
   public isRegistered(account: Uint8Array): Promise<boolean> {
     return this.circuits.impure.isRegistered(account);
-  }
-
-  /**
-   * @description Computes an account identifier without on-chain state, allowing a user to derive
-   * their identity commitment before submitting it in a grant or revoke operation.
-   * @param {Bytes<32>} secretKey - A 32-byte cryptographically secure random value.
-   * @returns {Bytes<32>} accountId - The computed account identifier.
-   */
-  public computeAccountId(secretKey: Uint8Array): Promise<Uint8Array> {
-    return this.circuits.pure.computeAccountId(secretKey);
   }
 
   /**
@@ -391,17 +392,5 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
      */
     clearCache: (): Promise<ConfidentialFungibleTokenPrivateState> =>
       this.updatePrivateState({ plaintextCache: new Map<string, bigint>() }),
-
-    /**
-     * @description Returns the accountId derived from the current SK. Wraps
-     * the contract's pure `computeAccountId` for convenience in tests.
-     */
-    getCurrentAccountId: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return this.circuits.pure.computeAccountId(sk);
-    },
   };
 }
