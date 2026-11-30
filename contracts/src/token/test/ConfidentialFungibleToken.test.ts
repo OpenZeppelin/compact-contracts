@@ -1104,6 +1104,42 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
+    it('keeps a revoked allowance spendable at value 0, appending a memo', async () => {
+      await approveBob(100n, 40n);
+
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        escrow.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, 100n);
+      await cft.approve(BOB.accountId, 0n);
+
+      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await cft.privateState.cachePlaintext(
+        (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
+        0n,
+      );
+      expect(
+        (await cft.getPublicState()).CFT__memos.member(CHARLIE.accountId),
+      ).toBe(false);
+
+      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 0n);
+
+      const charlieMemos = [
+        ...(await cft.getPublicState()).CFT__memos.lookup(CHARLIE.accountId),
+      ];
+      expect(charlieMemos.length).toBe(1);
+      const charlieEk = await elgamal.secretToScalar(CHARLIE.encryptionKey);
+      expect(
+        await ecdhMask.decrypt(
+          charlieMemos[0],
+          charlieEk,
+          padTag('OZ_CFT_ecdh_memo_v1'),
+        ),
+      ).toBe(0n);
+    });
+
     it('revokes an allowance via approve(spender, 0)', async () => {
       await approveBob(100n, 40n);
 
