@@ -9,10 +9,26 @@
  * call is a transaction on live, and the properties run twice there.
  */
 
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { RandBlindingSimulator } from './simulators/RandBlindingSimulator.js';
+import * as MockRandBlinding from '../../../../artifacts/crypto/randomness/test/mocks/MockRandBlinding/contract/index.js';
+import {
+  RandBlindingPrivateState,
+  RandBlindingWitnesses,
+} from './witnesses/RandBlindingWitnesses.js';
+
+const { MockRandBlinding: RandBlindingSimulator } = defineSimulators({
+  MockRandBlinding: simulator(MockRandBlinding, {
+    witnesses: () => RandBlindingWitnesses(),
+    privateState: () => RandBlindingPrivateState.generate(),
+  }),
+});
+type RandBlindingSimulator = InstanceType<typeof RandBlindingSimulator>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

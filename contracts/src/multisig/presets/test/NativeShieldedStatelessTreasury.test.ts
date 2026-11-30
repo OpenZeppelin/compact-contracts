@@ -1,4 +1,8 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -17,7 +21,21 @@ import {
   hexOf,
   mintMsgHash,
 } from '../../test/EcdsaTestUtils.js';
-import { NativeShieldedStatelessTreasury_2To3Simulator } from './simulators/NativeShieldedStatelessTreasury_2To3Simulator.js';
+import * as MockNativeShieldedStatelessTreasury_2To3 from './artifacts/MockNativeShieldedStatelessTreasury_2To3/contract/index.js';
+
+const {
+  MockNativeShieldedStatelessTreasury_2To3:
+    NativeShieldedStatelessTreasury_2To3Base,
+} = defineSimulators({
+  MockNativeShieldedStatelessTreasury_2To3: simulator(
+    MockNativeShieldedStatelessTreasury_2To3,
+  ),
+});
+
+class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShieldedStatelessTreasury_2To3Base {
+  static calculateSignerId =
+    MockNativeShieldedStatelessTreasury_2To3.pureCircuits._calculateSignerId;
+}
 
 const RecipientKind = { ShieldedUser: 0, UnshieldedUser: 1, Contract: 2 };
 

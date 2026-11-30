@@ -3,15 +3,37 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import * as MockNonFungibleToken from './artifacts/MockNonFungibleToken/contract/index.js';
+import type {
+  Caller,
+  ContractAddress,
+  Either,
+} from './artifacts/MockNonFungibleTokenCaller/contract/index.js';
+import * as MockNonFungibleTokenCaller from './artifacts/MockNonFungibleTokenCaller/contract/index.js';
 import {
-  type Caller,
-  type ContractAddress,
-  type Either,
-  NonFungibleTokenCallerSimulator,
-} from './simulators/NonFungibleTokenCallerSimulator.js';
-import { NonFungibleTokenSimulator } from './simulators/NonFungibleTokenSimulator.js';
+  NonFungibleTokenHelpers,
+  NonFungibleTokenPrivateState,
+  NonFungibleTokenWitnesses,
+} from './witnesses/NonFungibleTokenWitnesses.js';
+
+const {
+  MockNonFungibleTokenCaller: NonFungibleTokenCallerSimulator,
+  MockNonFungibleToken: NonFungibleTokenSimulator,
+} = defineSimulators({
+  MockNonFungibleTokenCaller: simulator(MockNonFungibleTokenCaller),
+  MockNonFungibleToken: simulator(MockNonFungibleToken, {
+    witnesses: () => NonFungibleTokenWitnesses(),
+    privateState: () => NonFungibleTokenPrivateState.generate(),
+    extend: NonFungibleTokenHelpers,
+  }),
+});
+type NonFungibleTokenCallerSimulator = InstanceType<
+  typeof NonFungibleTokenCallerSimulator
+>;
+type NonFungibleTokenSimulator = InstanceType<typeof NonFungibleTokenSimulator>;
 
 // Helpers
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {

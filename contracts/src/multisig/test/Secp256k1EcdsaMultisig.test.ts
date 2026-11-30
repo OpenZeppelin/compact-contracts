@@ -1,3 +1,4 @@
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   highSTwin,
@@ -5,12 +6,43 @@ import {
   sign,
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
-import { Secp256k1EcdsaMultisig1To1Simulator } from './simulators/Secp256k1EcdsaMultisig1To1Simulator.js';
-import { Secp256k1EcdsaMultisig1To3Simulator } from './simulators/Secp256k1EcdsaMultisig1To3Simulator.js';
-import { Secp256k1EcdsaMultisig2To1Simulator } from './simulators/Secp256k1EcdsaMultisig2To1Simulator.js';
-import { Secp256k1EcdsaMultisig2To3And3To3Simulator } from './simulators/Secp256k1EcdsaMultisig2To3And3To3Simulator.js';
-import { Secp256k1EcdsaMultisig2To3Simulator } from './simulators/Secp256k1EcdsaMultisig2To3Simulator.js';
-import { Secp256k1EcdsaMultisig3To3Simulator } from './simulators/Secp256k1EcdsaMultisig3To3Simulator.js';
+import * as MockSecp256k1EcdsaMultisig1To1 from './artifacts/MockSecp256k1EcdsaMultisig1To1/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig1To3 from './artifacts/MockSecp256k1EcdsaMultisig1To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To1 from './artifacts/MockSecp256k1EcdsaMultisig2To1/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To3 from './artifacts/MockSecp256k1EcdsaMultisig2To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig2To3And3To3 from './artifacts/MockSecp256k1EcdsaMultisig2To3And3To3/contract/index.js';
+import * as MockSecp256k1EcdsaMultisig3To3 from './artifacts/MockSecp256k1EcdsaMultisig3To3/contract/index.js';
+
+const {
+  MockSecp256k1EcdsaMultisig1To1: Secp256k1EcdsaMultisig1To1Simulator,
+  MockSecp256k1EcdsaMultisig1To3: Secp256k1EcdsaMultisig1To3Simulator,
+  MockSecp256k1EcdsaMultisig2To1: Secp256k1EcdsaMultisig2To1Simulator,
+  MockSecp256k1EcdsaMultisig2To3And3To3:
+    Secp256k1EcdsaMultisig2To3And3To3Simulator,
+  MockSecp256k1EcdsaMultisig2To3: Secp256k1EcdsaMultisig2To3Simulator,
+  MockSecp256k1EcdsaMultisig3To3: Secp256k1EcdsaMultisig3To3Simulator,
+} = defineSimulators({
+  MockSecp256k1EcdsaMultisig1To1: simulator(MockSecp256k1EcdsaMultisig1To1),
+  MockSecp256k1EcdsaMultisig1To3: simulator(MockSecp256k1EcdsaMultisig1To3),
+  MockSecp256k1EcdsaMultisig2To1: simulator(MockSecp256k1EcdsaMultisig2To1),
+  MockSecp256k1EcdsaMultisig2To3And3To3: simulator(
+    MockSecp256k1EcdsaMultisig2To3And3To3,
+  ),
+  MockSecp256k1EcdsaMultisig2To3: simulator(MockSecp256k1EcdsaMultisig2To3),
+  MockSecp256k1EcdsaMultisig3To3: simulator(MockSecp256k1EcdsaMultisig3To3),
+});
+type Secp256k1EcdsaMultisig1To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig1To3Simulator
+>;
+type Secp256k1EcdsaMultisig2To3And3To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig2To3And3To3Simulator
+>;
+type Secp256k1EcdsaMultisig2To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig2To3Simulator
+>;
+type Secp256k1EcdsaMultisig3To3Simulator = InstanceType<
+  typeof Secp256k1EcdsaMultisig3To3Simulator
+>;
 
 const INSTANCE_SALT = new Uint8Array(32).fill(0xaa);
 const OTHER_SALT = new Uint8Array(32).fill(0xbb);
@@ -45,6 +77,7 @@ const freshMultisig = () =>
     INSTANCE_SALT,
     SIGNER_COMMITMENTS,
     true,
+    false,
   );
 
 // Each signer signs the digest it is submitted against.
@@ -107,6 +140,7 @@ describe('Secp256k1EcdsaMultisig', () => {
           new Uint8Array(32),
           SIGNER_COMMITMENTS,
           true,
+          false,
         ),
       ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid salt');
     });
@@ -124,6 +158,7 @@ describe('Secp256k1EcdsaMultisig', () => {
           salt,
           commitments,
           true,
+          false,
         );
         expect(await m.getSignerCount()).toEqual(3n);
         await approve(m, DIGEST, [S1, S2]);
@@ -142,6 +177,7 @@ describe('Secp256k1EcdsaMultisig', () => {
       const uninitialized = await Secp256k1EcdsaMultisig2To3Simulator.create(
         INSTANCE_SALT,
         SIGNER_COMMITMENTS,
+        false,
         false,
       );
       expect(await uninitialized.getSignerCount()).toEqual(0n);

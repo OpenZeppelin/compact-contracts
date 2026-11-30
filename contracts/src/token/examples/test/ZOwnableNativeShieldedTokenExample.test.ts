@@ -10,13 +10,11 @@ import {
   ledger,
 } from '../../../../artifacts/token/examples/ZOwnableNativeShieldedTokenExample/contract/index.js';
 import {
+  buildCommitmentFromId,
+  createIdHash,
   ZOwnablePKPrivateState,
   ZOwnablePKWitnesses,
 } from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
-import {
-  buildCommitmentFromId,
-  createIdHash,
-} from '../../presets/test/simulators/ZOwnableNativeShieldedTokenSimulator.js';
 
 type Ledger = ReturnType<typeof ledger>;
 

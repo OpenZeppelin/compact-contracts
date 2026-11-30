@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+
+/**
+ * @description `isInit` false skips `initialize`. `reinitialize` true calls it
+ * a second time to exercise the once-only guard.
+ */
+constructor(
+  instanceSalt: Bytes<32>,
+  signerCommitments: Vector<3, Bytes<32>>,
+  isInit: Boolean,
+  reinitialize: Boolean
+) {
+  if (disclose(isInit)) {
+    Secp256k1EcdsaMultisig_initialize<3>(instanceSalt, signerCommitments);
+    if (disclose(reinitialize)) {
+      Secp256k1EcdsaMultisig_initialize<3>(instanceSalt, signerCommitments);
+    }
+  }
+}

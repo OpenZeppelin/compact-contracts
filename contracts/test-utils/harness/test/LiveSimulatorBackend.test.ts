@@ -110,7 +110,7 @@ const WITNESSES = { witness: true };
 
 const REQUEST = {
   config: {
-    artifactName: 'MockOwnable',
+    artifactName: 'MockCurveOps',
     witnessesFactory: () => WITNESSES,
     defaultPrivateState: () => 'ps0',
     contractArgs: (...a: unknown[]) => a,
@@ -161,7 +161,7 @@ describe('LiveSimulatorBackend', () => {
 
       expect(prepareSpy).toHaveBeenCalledTimes(1);
       expect(prepareSpy).toHaveBeenCalledWith({
-        contract: 'MockOwnable',
+        contract: 'MockCurveOps',
         args: ['arg0'],
         initialPrivateState: 'ps0',
         witnesses: WITNESSES,
@@ -176,7 +176,7 @@ describe('LiveSimulatorBackend', () => {
       expect(createContextSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           contractAddress: 'abc123',
-          privateStateId: 'MockOwnable-ps',
+          privateStateId: 'MockCurveOps-ps',
         }),
       );
       expect(ctx).toStrictEqual({ liveContext: true });
@@ -188,7 +188,7 @@ describe('LiveSimulatorBackend', () => {
       expect(loadContract).toHaveBeenCalledWith(
         path.join(
           REPO_ROOT,
-          'contracts/artifacts/access/test/mocks/MockOwnable',
+          'contracts/artifacts/crypto/test/mocks/MockCurveOps',
         ),
       );
     });

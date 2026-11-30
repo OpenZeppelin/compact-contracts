@@ -15,14 +15,45 @@
  */
 
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
+import * as MockConfidentialNoteFungibleTokenDelivery from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenDeliverySimulator,
-  type Delivery,
-} from './simulators/ConfidentialNoteFungibleTokenDeliverySimulator.js';
+  type Delivery_Delivery as Delivery,
+  pureCircuits as delivery,
+} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
+import {
+  ConfidentialNoteFungibleTokenDeliveryPrivateState,
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  prepareDelivery,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+
+const {
+  MockConfidentialNoteFungibleTokenDelivery:
+    ConfidentialNoteFungibleTokenDeliverySimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenDelivery: simulator(
+    MockConfidentialNoteFungibleTokenDelivery,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenDeliveryWitnesses<MockConfidentialNoteFungibleTokenDelivery.Ledger>(
+          createDeliveryWallet(),
+        ),
+      privateState: () =>
+        ConfidentialNoteFungibleTokenDeliveryPrivateState.generate(),
+      prepare: prepareDelivery,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenDeliverySimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenDeliverySimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

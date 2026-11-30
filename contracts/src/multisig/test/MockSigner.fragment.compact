@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+
+/**
+ * @description `isInit` is a param for testing.
+ *
+ * If `isInit` is false, the constructor leaves the registry empty so the
+ * custom setup flow (`_addSigner` / `_setThreshold` post-deploy) can be
+ * exercised.
+*/
+constructor(signers: Vector<3, Bytes<32>>, thresh: Uint<8>, isInit: Boolean) {
+  if (disclose(isInit)) {
+    for (const signer of signers) {
+      Signer__addSigner(signer);
+    }
+    Signer__changeThreshold(thresh);
+  }
+}

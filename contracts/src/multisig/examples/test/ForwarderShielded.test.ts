@@ -1,3 +1,4 @@
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import {
@@ -5,7 +6,12 @@ import {
   encodeShieldedCoinInfo as makeCoin,
 } from '#test-utils/fixtures/nativeShieldedToken.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
-import { ForwarderShieldedSimulator } from './simulators/ForwarderShieldedSimulator.js';
+import * as ForwarderShieldedExample from '../../../../artifacts/multisig/examples/ForwarderShieldedExample/contract/index.js';
+
+const { ForwarderShieldedExample: ForwarderShieldedSimulator } =
+  defineSimulators({
+    ForwarderShieldedExample: simulator(ForwarderShieldedExample),
+  });
 
 // The constructor takes a `ZswapCoinPublicKey` (the supported arm). The
 // `_parent` ledger field stays a generic `Either`; `initialize` stores the key

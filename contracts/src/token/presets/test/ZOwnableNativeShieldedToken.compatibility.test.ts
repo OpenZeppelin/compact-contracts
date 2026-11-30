@@ -10,7 +10,11 @@
  * format change deliberately and regenerate every value in the same commit.
  */
 
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   type CircuitInfo,
@@ -29,13 +33,29 @@ import type {
   ProvableCircuits,
   PureCircuits,
 } from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
+import * as MockZOwnableNativeShieldedToken from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
 import { pureCircuits } from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
-import { ZOwnablePKPrivateState } from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
 import {
   buildCommitmentFromId,
   createIdHash,
-  ZOwnableNativeShieldedTokenSimulator,
-} from './simulators/ZOwnableNativeShieldedTokenSimulator.js';
+  ZOwnablePKHelpers,
+  ZOwnablePKPrivateState,
+  ZOwnablePKWitnesses,
+} from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
+
+const {
+  MockZOwnableNativeShieldedToken: ZOwnableNativeShieldedTokenSimulator,
+} = defineSimulators({
+  MockZOwnableNativeShieldedToken: simulator(MockZOwnableNativeShieldedToken, {
+    witnesses: () =>
+      ZOwnablePKWitnesses<MockZOwnableNativeShieldedToken.Ledger>(),
+    privateState: () => ZOwnablePKPrivateState.generate(),
+    extend: ZOwnablePKHelpers,
+  }),
+});
+type ZOwnableNativeShieldedTokenSimulator = InstanceType<
+  typeof ZOwnableNativeShieldedTokenSimulator
+>;
 
 type Sim = ZOwnableNativeShieldedTokenSimulator;
 

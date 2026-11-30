@@ -1,5 +1,11 @@
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PausableSimulator } from './simulators/PausableSimulator.js';
+import * as MockPausable from './artifacts/MockPausable/contract/index.js';
+
+const { MockPausable: PausableSimulator } = defineSimulators({
+  MockPausable: simulator(MockPausable),
+});
+type PausableSimulator = InstanceType<typeof PausableSimulator>;
 
 let pausable: PausableSimulator;
 

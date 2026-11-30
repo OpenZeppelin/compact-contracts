@@ -5,18 +5,33 @@ import {
   persistentHash,
   sampleContractAddress,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  type ContractAddress,
+  defineSimulators,
+  type Either,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   circuitSurface,
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
+import * as MockAuthPrfPseudonym from '../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
 import { pureCircuits } from '../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
 import {
-  AuthPrfPseudonymSimulator,
-  type Identifier,
-} from './simulators/AuthPrfPseudonymSimulator.js';
-import { AuthPrfPseudonymPrivateState } from './witnesses/AuthPrfPseudonymWitnesses.js';
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './witnesses/AuthPrfPseudonymWitnesses.js';
+
+type Identifier = Either<Uint8Array, ContractAddress>;
+const { MockAuthPrfPseudonym: AuthPrfPseudonymSimulator } = defineSimulators({
+  MockAuthPrfPseudonym: simulator(MockAuthPrfPseudonym, {
+    witnesses: () => AuthPrfPseudonymWitnesses(),
+    privateState: () => AuthPrfPseudonymPrivateState.generate(),
+  }),
+});
+type AuthPrfPseudonymSimulator = InstanceType<typeof AuthPrfPseudonymSimulator>;
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

@@ -1,5 +1,11 @@
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BlocklistSimulator } from './simulators/BlocklistSimulator.js';
+import * as MockBlocklist from './artifacts/MockBlocklist/contract/index.js';
+
+const { MockBlocklist: BlocklistSimulator } = defineSimulators({
+  MockBlocklist: simulator(MockBlocklist),
+});
+type BlocklistSimulator = InstanceType<typeof BlocklistSimulator>;
 
 // Deterministic key identifier seeded from a label.
 const account = (label: string) => {

@@ -22,8 +22,17 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { IdentifierCommitmentSimulator } from './simulators/IdentifierCommitmentSimulator.js';
+import * as MockIdentifierCommitment from './artifacts/MockIdentifierCommitment/contract/index.js';
+
+const { MockIdentifierCommitment: IdentifierCommitmentSimulator } =
+  defineSimulators({
+    MockIdentifierCommitment: simulator(MockIdentifierCommitment),
+  });
+type IdentifierCommitmentSimulator = InstanceType<
+  typeof IdentifierCommitmentSimulator
+>;
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

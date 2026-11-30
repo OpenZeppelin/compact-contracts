@@ -39,6 +39,7 @@ import {
   degradeToTransient,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
@@ -53,12 +54,33 @@ import type {
   Ledger,
   ProvableCircuits,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
+import * as MockConfidentialNoteFungibleToken from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
 import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 import {
+  ConfidentialNoteFungibleTokenPrivateState,
+  ConfidentialNoteFungibleTokenWitnesses,
+  createNoteWallet,
   INSTANCE_SALT,
   type Note,
+  prepareNoteToken,
 } from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+
+const {
+  MockConfidentialNoteFungibleToken: ConfidentialNoteFungibleTokenSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleToken: simulator(
+    MockConfidentialNoteFungibleToken,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenWitnesses(createNoteWallet()),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareNoteToken,
+    },
+  ),
+});
+type ConfidentialNoteFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialNoteFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Fixtures

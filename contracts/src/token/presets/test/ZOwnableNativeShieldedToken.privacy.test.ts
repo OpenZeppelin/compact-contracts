@@ -31,7 +31,9 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -42,6 +44,7 @@ import {
   indexerHead,
   publishedContains,
 } from '#test-utils/harness/publishedTx.js';
+import * as MockZOwnableNativeShieldedToken from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
 import {
   type Maybe,
   Contract as MockToken,
@@ -49,14 +52,23 @@ import {
   type ZswapCoinPublicKey,
 } from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
 import {
-  type ZOwnablePKPrivateState,
-  ZOwnablePKWitnesses,
-} from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
-import {
   buildCommitmentFromId,
   createIdHash,
-  ZOwnableNativeShieldedTokenSimulator,
-} from './simulators/ZOwnableNativeShieldedTokenSimulator.js';
+  ZOwnablePKHelpers,
+  ZOwnablePKPrivateState,
+  ZOwnablePKWitnesses,
+} from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
+
+const {
+  MockZOwnableNativeShieldedToken: ZOwnableNativeShieldedTokenSimulator,
+} = defineSimulators({
+  MockZOwnableNativeShieldedToken: simulator(MockZOwnableNativeShieldedToken, {
+    witnesses: () =>
+      ZOwnablePKWitnesses<MockZOwnableNativeShieldedToken.Ledger>(),
+    privateState: () => ZOwnablePKPrivateState.generate(),
+    extend: ZOwnablePKHelpers,
+  }),
+});
 
 // ---------------------------------------------------------------------------
 // Probe: the contract driven directly, so `proofData` survives the call

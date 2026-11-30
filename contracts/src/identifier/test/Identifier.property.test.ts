@@ -10,13 +10,20 @@
  * run twice there.
  */
 
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  IdentifierKind,
-  IdentifierSimulator,
-} from './simulators/IdentifierSimulator.js';
+import * as MockIdentifier from './artifacts/MockIdentifier/contract/index.js';
+
+const IdentifierKind = { Key: 0, Contract: 1 } as const;
+const { MockIdentifier: IdentifierSimulator } = defineSimulators({
+  MockIdentifier: simulator(MockIdentifier),
+});
+type IdentifierSimulator = InstanceType<typeof IdentifierSimulator>;
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type

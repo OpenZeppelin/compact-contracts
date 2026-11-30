@@ -1,10 +1,19 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { keccak256, TypedDataEncoder, toUtf8Bytes } from 'ethers';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { signerFromLabel } from '#test-utils/fixtures/ecdsa.js';
-import { Eip712Simulator } from './simulators/Eip712Simulator.js';
+import * as MockEip712 from './artifacts/MockEip712/contract/index.js';
+
+const { MockEip712: Eip712Simulator } = defineSimulators({
+  MockEip712: simulator(MockEip712),
+});
+type Eip712Simulator = InstanceType<typeof Eip712Simulator>;
 
 // ---------------------------------------------------------------------------
 // Oracle

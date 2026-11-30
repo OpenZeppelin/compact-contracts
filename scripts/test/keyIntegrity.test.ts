@@ -118,6 +118,32 @@ describe('missingKeyArtifacts', () => {
     ]);
   });
 
+  it('skips a mock fragment, which compiles only inside its mock', () => {
+    artifact(TOKEN, {
+      'contract/index.js': 'export {};',
+      'compiler/contract-info.json': contractInfo([]),
+    });
+    mkdirSync(path.join(src, 'token', 'test'));
+    writeFileSync(
+      path.join(src, 'token', 'test', 'MockToken.fragment.compact'),
+      '',
+    );
+
+    expect(missingKeyArtifacts(root)).toStrictEqual([]);
+  });
+
+  it('expects a generated mock compiled beside its source', () => {
+    artifact(TOKEN, {
+      'contract/index.js': 'export {};',
+      'compiler/contract-info.json': contractInfo([]),
+    });
+    const generated = path.join(src, 'token', 'test', 'artifacts', 'MockGen');
+    mkdirSync(path.dirname(generated), { recursive: true });
+    writeFileSync(`${generated}.compact`, '');
+
+    expect(missingKeyArtifacts(root)).toStrictEqual([generated]);
+  });
+
   it('ignores artifacts of contracts outside the source roots', () => {
     artifact(TOKEN, {
       'contract/index.js': 'export {};',

@@ -1,6 +1,10 @@
 import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
@@ -16,12 +20,6 @@ import {
   contractOwner,
   getQualifiedShieldedCoinInfo,
 } from '#test-utils/harness/NativeShieldedTokenTracker.js';
-import type {
-  Maybe,
-  QualifiedShieldedCoinInfo,
-  ShieldedCoinInfo,
-  ZswapCoinPublicKey,
-} from '../../../../artifacts/multisig/presets/test/mocks/MockNativeShieldedTokenIssuer2To3/contract/index.js';
 import {
   burnFromSelfMsgHash,
   burnMsgHash,
@@ -31,10 +29,26 @@ import {
   mintMsgHash,
   mintToSelfMsgHash,
 } from '../../test/EcdsaTestUtils.js';
-import {
-  calculateSignerId,
-  NativeShieldedTokenIssuer2To3Simulator,
-} from './simulators/NativeShieldedTokenIssuer2To3Simulator.js';
+import type {
+  Maybe,
+  QualifiedShieldedCoinInfo,
+  ShieldedCoinInfo,
+  ZswapCoinPublicKey,
+} from './artifacts/MockNativeShieldedTokenIssuer2To3/contract/index.js';
+import * as MockNativeShieldedTokenIssuer2To3 from './artifacts/MockNativeShieldedTokenIssuer2To3/contract/index.js';
+
+const calculateSignerId =
+  MockNativeShieldedTokenIssuer2To3.pureCircuits._calculateSignerId;
+const {
+  MockNativeShieldedTokenIssuer2To3: NativeShieldedTokenIssuer2To3Simulator,
+} = defineSimulators({
+  MockNativeShieldedTokenIssuer2To3: simulator(
+    MockNativeShieldedTokenIssuer2To3,
+  ),
+});
+type NativeShieldedTokenIssuer2To3Simulator = InstanceType<
+  typeof NativeShieldedTokenIssuer2To3Simulator
+>;
 
 // ─── Fixtures ─────────────────────────────────────────────────────
 

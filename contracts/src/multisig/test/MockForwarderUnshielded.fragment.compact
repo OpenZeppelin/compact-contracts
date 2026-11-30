@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: MIT
+
+export circuit getParent(): Either<ContractAddress, UserAddress> {
+  return Forwarder__parent;
+}

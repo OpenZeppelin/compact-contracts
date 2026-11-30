@@ -58,7 +58,7 @@
     "@biomejs/biome": "^2.6.8",
     "@midnight-ntwrk/zswap": "^4.0.0",
     "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
-    "@openzeppelin/compact-linter": "^0.2.1",
+    "@openzeppelin/compact-linter": "^0.3.0",
     "@types/node": "26.6.6",
     "ts-node": "^10.9.2",
     "turbo": "^2.11.13",

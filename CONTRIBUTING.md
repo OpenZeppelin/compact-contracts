@@ -32,7 +32,7 @@ The design rationale and constraints live in [`ARCHITECTURE.md`](ARCHITECTURE.md
 Read both before opening a PR.
 The items below are the hard gates your contribution must clear:
 
-- **Test coverage**: minimum 95% per-file coverage on TypeScript sources (witnesses and simulators),
+- **Test coverage**: minimum 95% per-file coverage on TypeScript sources (witnesses),
   checked with `yarn test:coverage`.
   Compact coverage is reported but not gated.
 - **Formatting and linting**: all code must pass the formatter and strict linting

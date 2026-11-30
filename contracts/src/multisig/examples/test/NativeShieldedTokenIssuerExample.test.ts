@@ -15,7 +15,7 @@ import {
   Contract as Ex,
   ledger,
 } from '../../../../artifacts/multisig/examples/NativeShieldedTokenIssuerExample/contract/index.js';
-import { calculateSignerId } from '../../presets/test/simulators/NativeShieldedTokenIssuer2To3Simulator.js';
+import * as MockNativeShieldedTokenIssuer2To3 from '../../presets/test/artifacts/MockNativeShieldedTokenIssuer2To3/contract/index.js';
 import {
   burnFromSelfMsgHash,
   burnMsgHash,
@@ -29,6 +29,8 @@ import {
   emptyWitnesses,
 } from '../../test/EmptyWitnesses.js';
 
+const calculateSignerId =
+  MockNativeShieldedTokenIssuer2To3.pureCircuits._calculateSignerId;
 const INSTANCE_SALT = new Uint8Array(32).fill(7);
 const TOKEN_DOMAIN = new Uint8Array(32);
 Buffer.from('smt:token:').copy(TOKEN_DOMAIN);

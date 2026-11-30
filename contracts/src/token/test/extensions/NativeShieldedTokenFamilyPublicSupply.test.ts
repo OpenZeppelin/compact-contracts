@@ -1,5 +1,18 @@
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NativeShieldedTokenFamilyPublicSupplySimulator } from '../simulators/NativeShieldedTokenFamilyPublicSupplySimulator.js';
+import * as MockNativeShieldedTokenFamilyPublicSupply from '../../extensions/test/artifacts/MockNativeShieldedTokenFamilyPublicSupply/contract/index.js';
+
+const {
+  MockNativeShieldedTokenFamilyPublicSupply:
+    NativeShieldedTokenFamilyPublicSupplySimulator,
+} = defineSimulators({
+  MockNativeShieldedTokenFamilyPublicSupply: simulator(
+    MockNativeShieldedTokenFamilyPublicSupply,
+  ),
+});
+type NativeShieldedTokenFamilyPublicSupplySimulator = InstanceType<
+  typeof NativeShieldedTokenFamilyPublicSupplySimulator
+>;
 
 const b32 = (label: string): Uint8Array => {
   const u = new Uint8Array(32);

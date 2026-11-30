@@ -6,18 +6,48 @@ import {
   persistentHash,
   type WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Ledger } from '../../../artifacts/access/test/mocks/MockShieldedAccessControl/contract/index.js';
+import type { Ledger } from './artifacts/MockShieldedAccessControl/contract/index.js';
+import * as MockShieldedAccessControl from './artifacts/MockShieldedAccessControl/contract/index.js';
+import type { Caller } from './artifacts/MockShieldedAccessControlCaller/contract/index.js';
+import * as MockShieldedAccessControlCaller from './artifacts/MockShieldedAccessControlCaller/contract/index.js';
 import {
-  type Caller,
-  ShieldedAccessControlCallerSimulator,
-} from './simulators/ShieldedAccessControlCallerSimulator.js';
-import { ShieldedAccessControlSimulator } from './simulators/ShieldedAccessControlSimulator.js';
-import {
+  ShieldedAccessControlCallerWitnesses,
+  ShieldedAccessControlHelpers,
   ShieldedAccessControlPrivateState,
+  ShieldedAccessControlWitnesses,
   TEST_BLINDING,
 } from './witnesses/ShieldedAccessControlWitnesses.js';
+
+const {
+  MockShieldedAccessControlCaller: ShieldedAccessControlCallerSimulator,
+  MockShieldedAccessControl: ShieldedAccessControlSimulator,
+} = defineSimulators({
+  MockShieldedAccessControlCaller: simulator(MockShieldedAccessControlCaller, {
+    witnesses: () =>
+      ShieldedAccessControlCallerWitnesses<MockShieldedAccessControlCaller.Ledger>(),
+  }),
+  MockShieldedAccessControl: simulator(MockShieldedAccessControl, {
+    witnesses: () =>
+      ShieldedAccessControlWitnesses<MockShieldedAccessControl.Ledger>(),
+    privateState: (): ShieldedAccessControlPrivateState => ({
+      ...ShieldedAccessControlPrivateState.generate(),
+      blinding: TEST_BLINDING,
+    }),
+    extend: ShieldedAccessControlHelpers,
+  }),
+});
+type ShieldedAccessControlCallerSimulator = InstanceType<
+  typeof ShieldedAccessControlCallerSimulator
+>;
+type ShieldedAccessControlSimulator = InstanceType<
+  typeof ShieldedAccessControlSimulator
+>;
 
 /**
  * Witnesses bind at deploy on a live node, so a spec that swaps one mid-test

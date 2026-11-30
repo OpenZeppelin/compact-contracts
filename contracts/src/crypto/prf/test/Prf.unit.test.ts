@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PrfSimulator } from './simulators/PrfSimulator.js';
+import * as MockPrf from '../../../../artifacts/crypto/prf/test/mocks/MockPrf/contract/index.js';
+
+const { MockPrf: PrfSimulator } = defineSimulators({
+  MockPrf: simulator(MockPrf),
+});
+type PrfSimulator = InstanceType<typeof PrfSimulator>;
 
 /** Deterministic 32 bytes from a label. */
 const bytes32 = (label: string): Uint8Array => {

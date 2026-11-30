@@ -41,7 +41,7 @@ import {
   type ShieldedCoinInfo,
   type Witnesses,
 } from '../../../../artifacts/token/presets/test/mocks/MockZOwnableNativeShieldedToken/contract/index.js';
-import { createIdHash } from './simulators/ZOwnableNativeShieldedTokenSimulator.js';
+import { createIdHash } from '../../../access/test/witnesses/ZOwnablePKWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // One wallet, two owner identities, one ledger

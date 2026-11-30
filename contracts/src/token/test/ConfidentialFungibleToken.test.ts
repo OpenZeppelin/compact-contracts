@@ -6,23 +6,63 @@ import {
   ecMulGenerator,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { deriveEncryptionPk, padTag } from '#test-utils/fixtures/elgamal.js';
+import * as MockConfidentialFungibleToken from '../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
 import { pureCircuits as cftPure } from '../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
+import type {
+  Caller,
+  ContractAddress,
+  Either,
+} from '../../../artifacts/token/test/mocks/MockConfidentialFungibleTokenCaller/contract/index.js';
+import * as MockConfidentialFungibleTokenCaller from '../../../artifacts/token/test/mocks/MockConfidentialFungibleTokenCaller/contract/index.js';
+import * as MockEcdhMask from '../../crypto/test/artifacts/MockEcdhMask/contract/index.js';
+import * as MockElGamal from '../../crypto/test/artifacts/MockElGamal/contract/index.js';
 // The crypto simulators double as an off-chain mirror to predict ciphertexts
 // the contract derives internally.
-import { EcdhMaskSimulator } from '../../crypto/test/simulators/EcdhMaskSimulator.js';
-import { ElGamalSimulator } from '../../crypto/test/simulators/ElGamalSimulator.js';
 import {
-  type Caller,
-  ConfidentialFungibleTokenCallerSimulator,
-  type ContractAddress,
-  type Either,
-} from './simulators/ConfidentialFungibleTokenCallerSimulator.js';
-import { ConfidentialFungibleTokenSimulator } from './simulators/ConfidentialFungibleTokenSimulator.js';
-import { ConfidentialFungibleTokenPrivateState } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+  ConfidentialFungibleTokenCallerHelpers,
+  ConfidentialFungibleTokenHelpers,
+  ConfidentialFungibleTokenPrivateState,
+  ConfidentialFungibleTokenWitnesses,
+} from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+
+const {
+  MockEcdhMask: EcdhMaskSimulator,
+  MockElGamal: ElGamalSimulator,
+  MockConfidentialFungibleTokenCaller: ConfidentialFungibleTokenCallerSimulator,
+  MockConfidentialFungibleToken: ConfidentialFungibleTokenSimulator,
+} = defineSimulators({
+  MockEcdhMask: simulator(MockEcdhMask),
+  MockElGamal: simulator(MockElGamal),
+  MockConfidentialFungibleTokenCaller: simulator(
+    MockConfidentialFungibleTokenCaller,
+    {
+      witnesses: () => ConfidentialFungibleTokenWitnesses(),
+      privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+      extend: ConfidentialFungibleTokenCallerHelpers(deriveEncryptionPk),
+    },
+  ),
+  MockConfidentialFungibleToken: simulator(MockConfidentialFungibleToken, {
+    witnesses: () => ConfidentialFungibleTokenWitnesses(),
+    privateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+    extend: ConfidentialFungibleTokenHelpers(deriveEncryptionPk),
+  }),
+});
+type EcdhMaskSimulator = InstanceType<typeof EcdhMaskSimulator>;
+type ElGamalSimulator = InstanceType<typeof ElGamalSimulator>;
+type ConfidentialFungibleTokenCallerSimulator = InstanceType<
+  typeof ConfidentialFungibleTokenCallerSimulator
+>;
+type ConfidentialFungibleTokenSimulator = InstanceType<
+  typeof ConfidentialFungibleTokenSimulator
+>;
 
 // ---------------------------------------------------------------------------
 // Helpers

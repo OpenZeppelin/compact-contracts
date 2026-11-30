@@ -1,7 +1,16 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import { ForwarderUnshieldedSimulator } from './simulators/ForwarderUnshieldedSimulator.js';
+import * as ForwarderUnshieldedExample from '../../../../artifacts/multisig/examples/ForwarderUnshieldedExample/contract/index.js';
+
+const { ForwarderUnshieldedExample: ForwarderUnshieldedSimulator } =
+  defineSimulators({
+    ForwarderUnshieldedExample: simulator(ForwarderUnshieldedExample),
+  });
 
 // The constructor takes a `UserAddress` (the supported arm). The `_parent`
 // ledger field stays a generic `Either`; `initialize` stores the address in the

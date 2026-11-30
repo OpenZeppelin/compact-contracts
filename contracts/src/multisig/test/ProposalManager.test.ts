@@ -1,8 +1,19 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import {
+  defineSimulators,
+  isLiveBackend,
+  simulator,
+} from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { setBlockTime } from '#test-utils/fixtures/blockTime.js';
-import { ProposalManagerSimulator } from './simulators/ProposalManagerSimulator.js';
+import * as MockProposalManager from './artifacts/MockProposalManager/contract/index.js';
+
+const { MockProposalManager: ProposalManagerSimulator } = defineSimulators({
+  MockProposalManager: simulator(MockProposalManager, {
+    extend: () => MockProposalManager.pureCircuits,
+  }),
+});
+type ProposalManagerSimulator = InstanceType<typeof ProposalManagerSimulator>;
 
 // Enum values matching ProposalStatus and RecipientKind
 const ProposalStatus = {

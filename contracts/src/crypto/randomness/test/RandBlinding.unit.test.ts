@@ -1,11 +1,23 @@
 import { readFileSync } from 'node:fs';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   circuitSurface,
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
-import { RandBlindingSimulator } from './simulators/RandBlindingSimulator.js';
-import { RandBlindingPrivateState } from './witnesses/RandBlindingWitnesses.js';
+import * as MockRandBlinding from '../../../../artifacts/crypto/randomness/test/mocks/MockRandBlinding/contract/index.js';
+import {
+  RandBlindingPrivateState,
+  RandBlindingWitnesses,
+} from './witnesses/RandBlindingWitnesses.js';
+
+const { MockRandBlinding: RandBlindingSimulator } = defineSimulators({
+  MockRandBlinding: simulator(MockRandBlinding, {
+    witnesses: () => RandBlindingWitnesses(),
+    privateState: () => RandBlindingPrivateState.generate(),
+  }),
+});
+type RandBlindingSimulator = InstanceType<typeof RandBlindingSimulator>;
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {

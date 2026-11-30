@@ -34,7 +34,9 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
+  defineSimulators,
   isLiveBackend,
+  simulator,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -42,12 +44,14 @@ import {
   awaitPublishedTxs,
   indexerHead,
 } from '#test-utils/harness/publishedTx.js';
+import * as MockConfidentialNoteFungibleTokenDelivered from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
   pureCircuits as composed,
   ledger,
   Contract as MockDelivered,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
+  ConfidentialNoteFungibleTokenPrivateState,
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
   INSTANCE_SALT,
@@ -55,12 +59,31 @@ import {
   type NoteCommitmentLedger,
   type NoteWallet,
 } from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 import {
+  ConfidentialNoteFungibleTokenDeliveredWitnesses,
   ConfidentialNoteFungibleTokenDeliveryWitnesses,
   createDeliveryWallet,
   type DeliveryWallet,
+  prepareDelivered,
 } from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+
+const {
+  MockConfidentialNoteFungibleTokenDelivered:
+    ConfidentialNoteFungibleTokenDeliveredSimulator,
+} = defineSimulators({
+  MockConfidentialNoteFungibleTokenDelivered: simulator(
+    MockConfidentialNoteFungibleTokenDelivered,
+    {
+      witnesses: () =>
+        ConfidentialNoteFungibleTokenDeliveredWitnesses(
+          createNoteWallet(),
+          createDeliveryWallet(),
+        ),
+      privateState: () => ConfidentialNoteFungibleTokenPrivateState.generate(),
+      prepare: prepareDelivered,
+    },
+  ),
+});
 
 // ---------------------------------------------------------------------------
 // Probe: the composed contract driven directly, so `proofData` survives

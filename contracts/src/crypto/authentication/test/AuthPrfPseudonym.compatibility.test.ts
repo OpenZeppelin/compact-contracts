@@ -21,9 +21,21 @@ import {
   CompactTypeVector,
   persistentHash,
 } from '@midnight-ntwrk/compact-runtime';
+import { defineSimulators, simulator } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AuthPrfPseudonymSimulator } from './simulators/AuthPrfPseudonymSimulator.js';
-import { AuthPrfPseudonymPrivateState } from './witnesses/AuthPrfPseudonymWitnesses.js';
+import * as MockAuthPrfPseudonym from '../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
+import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './witnesses/AuthPrfPseudonymWitnesses.js';
+
+const { MockAuthPrfPseudonym: AuthPrfPseudonymSimulator } = defineSimulators({
+  MockAuthPrfPseudonym: simulator(MockAuthPrfPseudonym, {
+    witnesses: () => AuthPrfPseudonymWitnesses(),
+    privateState: () => AuthPrfPseudonymPrivateState.generate(),
+  }),
+});
+type AuthPrfPseudonymSimulator = InstanceType<typeof AuthPrfPseudonymSimulator>;
 
 // ---------------------------------------------------------------------------
 // Fixtures
