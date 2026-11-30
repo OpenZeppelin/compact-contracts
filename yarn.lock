@@ -3004,23 +3004,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"effect@npm:^3.19.19":
-  version: 3.21.4
-  resolution: "effect@npm:3.21.4"
+"effect@npm:^3.19.19, effect@npm:^3.21.0, effect@npm:^3.22.1":
+  version: 3.22.5
+  resolution: "effect@npm:3.22.5"
   dependencies:
     "@standard-schema/spec": "npm:^1.0.0"
     fast-check: "npm:^3.23.1"
-  checksum: 10/c95506043e070662af85963af779b3d4e9ec501e03069532888831cc268e0fd9f448dcd2a4c89809e05471e64dcd270313b196056f878d1c028037870694af11
-  languageName: node
-  linkType: hard
-
-"effect@npm:^3.21.0, effect@npm:^3.22.1":
-  version: 3.22.1
-  resolution: "effect@npm:3.22.1"
-  dependencies:
-    "@standard-schema/spec": "npm:^1.0.0"
-    fast-check: "npm:^3.23.1"
-  checksum: 10/00575333225e2dabf0a873e993357ad0e923476db7a44f24b8a65f766683ac9cbc98b2b30a299a65b581694709d35df85f46fb6fa6f5c922c134aa5e2dea6ce5
+  checksum: 10/4c775d3079881f57c15de2ad168306484742540110bbb87d629934de12820a6fadf644caeb90fc0d49e5f7e560efa97683250d91c1459bb8a158cd3995868d96
   languageName: node
   linkType: hard
 
