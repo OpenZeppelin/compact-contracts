@@ -1,4 +1,7 @@
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import {
+  constructJubjubPoint,
+  ecMulGenerator,
+} from '@midnight-ntwrk/compact-runtime';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { pureCircuits } from '../../../artifacts/MockEcdhMask/contract/index.js';
@@ -116,9 +119,25 @@ describe('EcdhMask', () => {
       );
     });
 
+    it('rejects the identity public key given as the coordinate pair (0, 1)', () => {
+      // The guard compares against `ecMulGenerator(0)`; the same point spelled
+      // as affine coordinates must be caught too.
+      const identity = constructJubjubPoint(0n, 1n);
+      expect(() => pureCircuits.encrypt(identity, 1000n, 42n, DOMAIN)).toThrow(
+        'EcdhMask: identity pk',
+      );
+    });
+
     it('rejects a zero ephemeral', () => {
       expect(() => pureCircuits.encrypt(PK, 1000n, 0n, DOMAIN)).toThrow(
         'zero ephemeral',
+      );
+    });
+
+    it('rejects an identity ephemeral on decrypt', () => {
+      const placeholder = { ephemeralPk: ecMulGenerator(0n), ct: 0n };
+      expect(() => pureCircuits.decrypt(placeholder, EK, DOMAIN)).toThrow(
+        'EcdhMask: identity ephemeral',
       );
     });
   });
