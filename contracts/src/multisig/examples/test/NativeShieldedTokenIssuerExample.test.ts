@@ -139,6 +139,50 @@ describe('NativeShieldedTokenIssuerExample', () => {
     expect(state._isInitialized).toStrictEqual(true);
   });
 
+  it('reports the token metadata the constructor registered', async () => {
+    const c = ex.circuits.impure;
+    expect(await c.name()).toStrictEqual(TOKEN_NAME);
+    expect(await c.symbol()).toStrictEqual(TOKEN_SYMBOL);
+    expect(await c.decimals()).toStrictEqual(TOKEN_DECIMALS);
+  });
+
+  it('recognizes every registered signer', async () => {
+    for (const commitment of COMMITMENTS) {
+      expect(await ex.circuits.impure.isSigner(commitment)).toStrictEqual(true);
+    }
+  });
+
+  it('rejects a non-signer commitment', async () => {
+    const outsiderCommitment = await ex.circuits.pure._calculateSignerId(
+      signerFromLabel('ex-outsider').publicKey,
+      INSTANCE_SALT,
+    );
+    expect(await ex.circuits.impure.isSigner(outsiderCommitment)).toStrictEqual(
+      false,
+    );
+  });
+
+  it('computes the signer commitments the constructor registered', async () => {
+    const signerCommitments = [];
+    for (const signer of [S1, S2, S3]) {
+      signerCommitments.push(
+        await ex.circuits.pure._calculateSignerId(
+          signer.publicKey,
+          INSTANCE_SALT,
+        ),
+      );
+    }
+    expect(signerCommitments).toStrictEqual(COMMITMENTS);
+  });
+
+  it('computes a different signer commitment under another salt', async () => {
+    const signerCommitment = await ex.circuits.pure._calculateSignerId(
+      S1.publicKey,
+      new Uint8Array(32).fill(0xcc),
+    );
+    expect(signerCommitment).not.toStrictEqual(COMMITMENTS[0]);
+  });
+
   const addrBytes = () =>
     Uint8Array.from(Buffer.from(ex.contractAddress, 'hex'));
 
