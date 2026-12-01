@@ -7,19 +7,31 @@
  *
  * What each operation pins:
  *
- *   `mint`, `transferOwnership`,   read `Ownable._owner`, pinning its value.
- *   `owner`                        `transferOwnership` also writes it.
+ *   `mint`, `seize`,               read `Ownable._owner`, pinning its value.
+ *   `transferOwnership`, `owner`   `transferOwnership` also writes it.
  *   `transfer`, `burn`             read `_noteSalt`, which never moves, and
  *                                  pin the spent note's nullifier. The root
  *                                  they prove against stays in history.
+ *                                  Each also reads whether that nullifier is
+ *                                  frozen.
+ *   `seize`                        also pins the seized note's nullifier.
+ *   `mint`, `transfer`             pin "allowlist root in history".
+ *   `mint`, `transfer`, `burn`,    pin `_auditTrails.member(auditKey)`.
+ *   `seize`                        Each record pushed pins nothing.
  *
  * So a handover invalidates every in-flight call that reads the owner, two
- * spends conflict only on one note, and nothing else conflicts. Five
- * operations give 25 ordered pairs, doubled where both spend, each asserted
- * against {@link predict}.
+ * spends conflict only on one note, and nothing else conflicts. Six
+ * operations give 36 ordered pairs, doubled where both spend, each asserted
+ * against {@link predict}. Every call records to one registered key and
+ * nothing in the matrix writes the allowlist, the frozen set or the auditor
+ * registry: the cases after it race `allow`, `disallow`, `freeze`,
+ * `addAuditor` and `removeAuditor`.
  */
 
-import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
+import {
+  type ChargedState,
+  ecMulGenerator,
+} from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
@@ -38,9 +50,10 @@ import {
   Contract as MockCustodial,
   pureCircuits as preset,
 } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
-import type {
-  Identifier,
-  Note,
+import {
+  AUDIT_KEY,
+  type Identifier,
+  type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   CustodialConfidentialNoteFungibleTokenWitnesses,
@@ -66,6 +79,15 @@ const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
   alice: preset.deriveIdentifier(labelledSecret('alice'), NOTE_SALT),
   bob: preset.deriveIdentifier(labelledSecret('bob'), NOTE_SALT),
 };
+
+/** An account listed only by the cases that race the allowlist. */
+const CAROL = preset.deriveIdentifier(labelledSecret('carol'), NOTE_SALT);
+
+/** The account a seize mints to. Never listed: `seize` skips the allowlist. */
+const RECOVERY = preset.deriveIdentifier(labelledSecret('recovery'), NOTE_SALT);
+
+/** Registered only by the cases that race the registry. */
+const OTHER_KEY = ecMulGenerator(999888777666555n);
 
 /** Two candidate ids, so two handovers built on one snapshot stay distinguishable. */
 const TARGETS = [
@@ -95,6 +117,7 @@ const OPERATIONS = [
   'owner',
   'transfer',
   'burn',
+  'seize',
 ] as const;
 
 type Operation = (typeof OPERATIONS)[number];
@@ -106,6 +129,7 @@ const READS_OWNER: Readonly<Record<Operation, boolean>> = {
   owner: true,
   transfer: false,
   burn: false,
+  seize: true,
 };
 
 /** Whether the call moves `_owner` (every handover here installs a new id). */
@@ -115,15 +139,27 @@ const WRITES_OWNER: Readonly<Record<Operation, boolean>> = {
   owner: false,
   transfer: false,
   burn: false,
+  seize: false,
 };
 
-/** Whether the call consumes the caller's note. */
+/** Whether the call consumes a holder's note. */
 const SPENDS: Readonly<Record<Operation, boolean>> = {
   mint: false,
   transferOwnership: false,
   owner: false,
   transfer: true,
   burn: true,
+  seize: true,
+};
+
+/** Records a call adds to the audit key's list when it lands. */
+const RECORDS: Readonly<Record<Operation, bigint>> = {
+  mint: 1n,
+  transferOwnership: 0n,
+  owner: 0n,
+  transfer: 2n,
+  burn: 1n,
+  seize: 1n,
 };
 
 /**
@@ -204,12 +240,29 @@ describe.skipIf(isLiveBackend())(
 
     const view = async () => ledger((await harness.snapshot()) as ChargedState);
 
+    const allowPathOf = async (account: Identifier) => {
+      const path = (
+        await view()
+      ).Token_AllowlistPrivate__allowed.findPathForLeaf(preset.leafOf(account));
+      if (path === undefined) throw new Error('test setup: account not listed');
+      return path.path;
+    };
+
+    /** The audit key's list length. */
+    const recordsIn = async (): Promise<bigint> =>
+      (await view()).Token_Audit__auditTrails.lookup(AUDIT_KEY).length();
+
     /** Gives `holder` a spendable note, committed on the shared ledger. */
     const arm = async (holder: Holder): Promise<Note> =>
       harness.apply<Note>({
         actor: 'issuer',
         circuitId: 'mint',
-        args: [NOTE_KEYS[holder], NOTE_VALUE],
+        args: [
+          NOTE_KEYS[holder],
+          NOTE_VALUE,
+          await allowPathOf(NOTE_KEYS[holder]),
+          AUDIT_KEY,
+        ],
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
@@ -232,7 +285,12 @@ describe.skipIf(isLiveBackend())(
           return {
             actor: 'issuer',
             circuitId: 'mint',
-            args: [NOTE_KEYS.alice, NOTE_VALUE],
+            args: [
+              NOTE_KEYS.alice,
+              NOTE_VALUE,
+              await allowPathOf(NOTE_KEYS.alice),
+              AUDIT_KEY,
+            ],
           };
         case 'transferOwnership':
           return {
@@ -243,22 +301,39 @@ describe.skipIf(isLiveBackend())(
         case 'owner':
           return { actor: 'issuer', circuitId: 'owner', args: [] };
         case 'transfer':
-        case 'burn': {
+        case 'burn':
+        case 'seize': {
           if (note === undefined) throw new Error('test setup: no note armed');
           const path = await pathOf(holder, note);
           const recipient =
             holder === 'alice' ? NOTE_KEYS.bob : NOTE_KEYS.alice;
-          return operation === 'transfer'
-            ? {
+          switch (operation) {
+            case 'transfer':
+              return {
                 actor: holder,
                 circuitId: 'transfer',
-                args: [recipient, SPEND_VALUE, note, path],
-              }
-            : {
+                args: [
+                  recipient,
+                  SPEND_VALUE,
+                  note,
+                  path,
+                  await allowPathOf(recipient),
+                  AUDIT_KEY,
+                ],
+              };
+            case 'burn':
+              return {
                 actor: holder,
                 circuitId: 'burn',
-                args: [SPEND_VALUE, note, path],
+                args: [SPEND_VALUE, note, path, AUDIT_KEY],
               };
+            case 'seize':
+              return {
+                actor: 'issuer',
+                circuitId: 'seize',
+                args: [NOTE_KEYS[holder], RECOVERY, note, path, AUDIT_KEY],
+              };
+          }
         }
       }
     };
@@ -268,6 +343,18 @@ describe.skipIf(isLiveBackend())(
         contracts: parties().contracts,
         privateState: {},
         constructorArgs: [ISSUER, ISSUER_SALT, NOTE_SALT, 1n],
+      });
+      for (const holder of ['alice', 'bob'] as const) {
+        await harness.apply({
+          actor: 'issuer',
+          circuitId: 'allow',
+          args: [NOTE_KEYS[holder]],
+        });
+      }
+      await harness.apply({
+        actor: 'issuer',
+        circuitId: 'addAuditor',
+        args: [AUDIT_KEY],
       });
     });
 
@@ -285,6 +372,7 @@ describe.skipIf(isLiveBackend())(
           SPENDS[testCase.second] && secondHolder === 'bob'
             ? await arm('bob')
             : undefined;
+        const armed = await recordsIn();
 
         const verdict = await race(
           harness,
@@ -303,6 +391,11 @@ describe.skipIf(isLiveBackend())(
         }
         expect((await view()).Token_Ownable__owner).toStrictEqual(
           ownerAfter(testCase.first, testCase.second, verdict.outcome),
+        );
+        expect(await recordsIn()).toBe(
+          armed +
+            RECORDS[testCase.first] +
+            (verdict.outcome === 'both-landed' ? RECORDS[testCase.second] : 0n),
         );
       });
     }
@@ -331,6 +424,191 @@ describe.skipIf(isLiveBackend())(
 
       expect(verdict.outcome).toBe('second-rejected');
       expect((await view()).Token_Core__commitments.firstFree()).toBe(0n);
+    });
+
+    // Carol is a third account, so the abort comes from the root reset and
+    // not from the recipient's own removal.
+    it.each(['mint', 'transfer'] as const)(
+      'should not let an in-flight %s land after a disallow',
+      async (operation) => {
+        await harness.apply({
+          actor: 'issuer',
+          circuitId: 'allow',
+          args: [CAROL],
+        });
+        const note = operation === 'transfer' ? await arm('alice') : undefined;
+        const commitments = (await view()).Token_Core__commitments.firstFree();
+
+        const verdict = await race(
+          harness,
+          {
+            actor: 'issuer',
+            circuitId: 'disallow',
+            args: [CAROL, await allowPathOf(CAROL)],
+          },
+          await callFor(operation, 1, 'alice', note),
+        );
+
+        expect(verdict.outcome).toBe('second-rejected');
+        expect((await view()).Token_Core__commitments.firstFree()).toBe(
+          commitments,
+        );
+      },
+    );
+
+    it.each(['mint', 'transfer'] as const)(
+      'should let an in-flight %s land after an allow',
+      async (operation) => {
+        const note = operation === 'transfer' ? await arm('alice') : undefined;
+
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'allow', args: [CAROL] },
+          await callFor(operation, 1, 'alice', note),
+        );
+
+        expect(verdict.outcome).toBe('both-landed');
+        expect(
+          (await view()).Token_AllowlistPrivate__members.member(
+            preset.leafOf(CAROL),
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it.each(['transfer', 'burn'] as const)(
+      'should not let an in-flight %s of a note land after its freeze',
+      async (operation) => {
+        const note = await arm('alice');
+
+        const verdict = await race(
+          harness,
+          {
+            actor: 'issuer',
+            circuitId: 'freeze',
+            args: [preset.nullifierOf(note)],
+          },
+          await callFor(operation, 1, 'alice', note),
+        );
+
+        expect(verdict.outcome).toBe('second-rejected');
+        expect(
+          (await view()).Token_Core__nullifiers.member(
+            preset.nullifierOf(note),
+          ),
+        ).toBe(false);
+      },
+    );
+
+    /** The call for a note-creating `operation` on alice's side. */
+    const recordingCall = async (
+      operation: 'mint' | 'transfer' | 'burn' | 'seize',
+    ): Promise<Call> =>
+      callFor(
+        operation,
+        1,
+        'alice',
+        operation === 'mint' ? undefined : await arm('alice'),
+      );
+
+    // The registry pin is `member(auditKey)`: removing that key flips it.
+    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
+      'should not let an in-flight %s land after removeAuditor of its key',
+      async (operation) => {
+        const second = await recordingCall(operation);
+        const commitments = (await view()).Token_Core__commitments.firstFree();
+
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'removeAuditor', args: [AUDIT_KEY] },
+          second,
+        );
+
+        expect(verdict.outcome).toBe('second-rejected');
+        const state = await view();
+        expect(state.Token_Core__commitments.firstFree()).toBe(commitments);
+        expect(state.Token_Audit__auditTrails.member(AUDIT_KEY)).toBe(false);
+      },
+    );
+
+    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
+      'should let an in-flight %s land after removeAuditor of another key',
+      async (operation) => {
+        await harness.apply({
+          actor: 'issuer',
+          circuitId: 'addAuditor',
+          args: [OTHER_KEY],
+        });
+        const second = await recordingCall(operation);
+        const armed = await recordsIn();
+
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'removeAuditor', args: [OTHER_KEY] },
+          second,
+        );
+
+        expect(verdict.outcome).toBe('both-landed');
+        expect(await recordsIn()).toBe(armed + RECORDS[operation]);
+        expect((await view()).Token_Audit__auditTrails.member(OTHER_KEY)).toBe(
+          false,
+        );
+      },
+    );
+
+    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
+      'should let an in-flight %s land after addAuditor of another key',
+      async (operation) => {
+        const second = await recordingCall(operation);
+        const armed = await recordsIn();
+
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
+          second,
+        );
+
+        expect(verdict.outcome).toBe('both-landed');
+        expect(await recordsIn()).toBe(armed + RECORDS[operation]);
+      },
+    );
+
+    // Two pushes to one list commute: each record lands in landing order.
+    it.each([
+      ['mint', 'mint'],
+      ['transfer', 'burn'],
+      ['seize', 'transfer'],
+    ] as const)(
+      'should keep every record when %s and %s to one key race',
+      async (firstOperation, secondOperation) => {
+        const aliceNote =
+          firstOperation === 'mint' ? undefined : await arm('alice');
+        const bobNote =
+          secondOperation === 'mint' ? undefined : await arm('bob');
+        const armed = await recordsIn();
+
+        const verdict = await race(
+          harness,
+          await callFor(firstOperation, 0, 'alice', aliceNote),
+          await callFor(secondOperation, 1, 'bob', bobNote),
+        );
+
+        expect(verdict.outcome).toBe('both-landed');
+        expect(await recordsIn()).toBe(
+          armed + RECORDS[firstOperation] + RECORDS[secondOperation],
+        );
+      },
+    );
+
+    it('should not let a second addAuditor of one key land', async () => {
+      const verdict = await race(
+        harness,
+        { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
+        { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
+      );
+
+      expect(verdict.outcome).toBe('second-rejected');
+      expect((await view()).Token_Audit__auditTrails.size()).toBe(2n);
     });
   },
 );

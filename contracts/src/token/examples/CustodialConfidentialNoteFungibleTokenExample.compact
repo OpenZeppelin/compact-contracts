@@ -14,7 +14,7 @@ import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Core_Note };
+export { Token_Core_Note, Token_Audit_AuditRecord, Token_Audit_RecoveredRecord };
 
 export {
   Token__issuerSalt,
@@ -24,6 +24,10 @@ export {
   Token_Core__issuedNonces,
   Token_Ownable__owner,
   Token_Ownable__isInitialized,
+  Token_AllowlistPrivate__allowed,
+  Token_AllowlistPrivate__members,
+  Token_Freezelist__frozen,
+  Token_Audit__auditTrails,
 };
 
 /**
@@ -44,8 +48,10 @@ constructor(
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
 ): Token_Core_Note {
-  return Token_mint(recipientPk, value);
+  return Token_mint(recipientPk, value, recipientAllowPath, auditKey);
 }
 
 export circuit transfer(
@@ -53,16 +59,60 @@ export circuit transfer(
   value: Uint<128>,
   note: Token_Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
 ): [Token_Core_Note, Token_Core_Note] {
-  return Token_transfer(recipientPk, value, note, path);
+  return Token_transfer(recipientPk, value, note, path, recipientAllowPath, auditKey);
 }
 
 export circuit burn(
   value: Uint<128>,
   note: Token_Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
 ): Token_Core_Note {
-  return Token_burn(value, note, path);
+  return Token_burn(value, note, path, auditKey);
+}
+
+export circuit seize(
+  targetPk: Either<Bytes<32>, ContractAddress>,
+  recoveryPk: Either<Bytes<32>, ContractAddress>,
+  note: Token_Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+): Token_Core_Note {
+  return Token_seize(targetPk, recoveryPk, note, path, auditKey);
+}
+
+export circuit addAuditor(auditKey: JubjubPoint): [] {
+  Token_addAuditor(auditKey);
+}
+
+export circuit removeAuditor(auditKey: JubjubPoint): [] {
+  Token_removeAuditor(auditKey);
+}
+
+export circuit allow(account: Either<Bytes<32>, ContractAddress>): [] {
+  Token_allow(account);
+}
+
+export circuit disallow(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+): [] {
+  Token_disallow(account, path);
+}
+
+export circuit freeze(nullifier: Bytes<32>): [] {
+  Token_freeze(nullifier);
+}
+
+export circuit unfreeze(nullifier: Bytes<32>): [] {
+  Token_unfreeze(nullifier);
+}
+
+export circuit isFrozen(nullifier: Bytes<32>): Boolean {
+  return Token_isFrozen(nullifier);
 }
 
 export circuit transferOwnership(
@@ -91,4 +141,15 @@ export pure circuit commitOf(
 
 export pure circuit nullifierOf(note: Token_Core_Note): Bytes<32> {
   return Token_nullifierOf(note);
+}
+
+export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
+  return Token_leafOf(account);
+}
+
+export pure circuit readAuditRecord(
+  record: Token_Audit_AuditRecord,
+  auditScalar: JubjubScalar,
+): Token_Audit_RecoveredRecord {
+  return Token_readAuditRecord(record, auditScalar);
 }

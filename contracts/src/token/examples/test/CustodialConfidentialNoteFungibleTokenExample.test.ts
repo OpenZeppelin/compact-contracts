@@ -1,3 +1,4 @@
+import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
 import { createSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
@@ -8,6 +9,10 @@ import {
   ledger,
   pureCircuits,
 } from '../../../../artifacts/token/examples/CustodialConfidentialNoteFungibleTokenExample/contract/index.js';
+import {
+  AUDIT_KEY,
+  AUDIT_SCALAR,
+} from '../../presets/test/simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   type CustodialConfidentialNoteFungibleTokenPrivateState,
   CustodialConfidentialNoteFungibleTokenWitnesses,
@@ -62,9 +67,22 @@ const ExampleSimulator = createSimulator<
 describe('CustodialConfidentialNoteFungibleTokenExample', () => {
   let ex: InstanceType<typeof ExampleSimulator>;
 
+  const allowPathOf = async (
+    account: Identifier,
+  ): Promise<MerkleTreePathEntry[]> => {
+    const path = (
+      await ex.getPublicState()
+    ).Token_AllowlistPrivate__allowed.findPathForLeaf(
+      pureCircuits.leafOf(account),
+    );
+    if (path === undefined) throw new Error('test setup: account not listed');
+    return path.path;
+  };
+
   beforeEach(async () => {
     wallet.secretKey = ISSUER_SK;
     ex = await ExampleSimulator.create([ISSUER, ISSUER_SALT, NOTE_SALT]);
+    await ex.circuits.impure.addAuditor(AUDIT_KEY);
   });
 
   it('should surface the preset state in ledger()', async () => {
@@ -84,7 +102,14 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
   });
 
   it('should mint for the issuer and let the holder transfer the note', async () => {
-    const note = await ex.circuits.impure.mint(ALICE, 100n);
+    await ex.circuits.impure.allow(ALICE);
+    await ex.circuits.impure.allow(BOB);
+    const note = await ex.circuits.impure.mint(
+      ALICE,
+      100n,
+      await allowPathOf(ALICE),
+      AUDIT_KEY,
+    );
     const path = (
       await ex.getPublicState()
     ).Token_Core__commitments.findPathForLeaf(
@@ -98,9 +123,101 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       30n,
       note,
       path.path,
+      await allowPathOf(BOB),
+      AUDIT_KEY,
     );
 
     expect([out.value, change.value]).toStrictEqual([30n, 70n]);
+    expect(
+      (await ex.getPublicState()).Token_Core__nullifiers.member(
+        pureCircuits.nullifierOf(note),
+      ),
+    ).toStrictEqual(true);
+  });
+
+  it('should surface the allowlist and the frozen set in ledger()', async () => {
+    const nullifier = secretKey('NULLIFIER');
+
+    await ex.circuits.impure.allow(ALICE);
+    await ex.circuits.impure.freeze(nullifier);
+
+    const state = await ex.getPublicState();
+    expect(state.Token_AllowlistPrivate__allowed.firstFree()).toStrictEqual(1n);
+    expect([...state.Token_AllowlistPrivate__members]).toStrictEqual([
+      pureCircuits.leafOf(ALICE),
+    ]);
+    expect([...state.Token_Freezelist__frozen]).toStrictEqual([
+      { is_left: true, left: nullifier, right: { bytes: new Uint8Array(32) } },
+    ]);
+    expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(true);
+  });
+
+  it('should not let the holder burn a frozen note', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const note = await ex.circuits.impure.mint(
+      ALICE,
+      100n,
+      await allowPathOf(ALICE),
+      AUDIT_KEY,
+    );
+    const path = (
+      await ex.getPublicState()
+    ).Token_Core__commitments.findPathForLeaf(
+      pureCircuits.commitOf(note, ALICE),
+    );
+    if (path === undefined) throw new Error('test setup: note not committed');
+    await ex.circuits.impure.freeze(pureCircuits.nullifierOf(note));
+    wallet.secretKey = ALICE_SK;
+
+    await expectRejection(
+      ex.circuits.impure.burn(100n, note, path.path, AUDIT_KEY),
+      'Freezelist: frozen',
+    );
+  });
+
+  it('should surface the audit trails in ledger() and open a record with readAuditRecord', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const note = await ex.circuits.impure.mint(
+      ALICE,
+      100n,
+      await allowPathOf(ALICE),
+      AUDIT_KEY,
+    );
+
+    const trails = (await ex.getPublicState()).Token_Audit__auditTrails;
+    expect(trails.size()).toStrictEqual(1n);
+    const [record] = [...trails.lookup(AUDIT_KEY)];
+    const opened = pureCircuits.readAuditRecord(record, AUDIT_SCALAR);
+    expect([opened.value, opened.nonce]).toStrictEqual([
+      note.value,
+      note.nonce,
+    ]);
+  });
+
+  it('should let the issuer seize a note to a recovery account', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const note = await ex.circuits.impure.mint(
+      ALICE,
+      100n,
+      await allowPathOf(ALICE),
+      AUDIT_KEY,
+    );
+    const path = (
+      await ex.getPublicState()
+    ).Token_Core__commitments.findPathForLeaf(
+      pureCircuits.commitOf(note, ALICE),
+    );
+    if (path === undefined) throw new Error('test setup: note not committed');
+
+    const seized = await ex.circuits.impure.seize(
+      ALICE,
+      BOB,
+      note,
+      path.path,
+      AUDIT_KEY,
+    );
+
+    expect(seized.value).toStrictEqual(100n);
     expect(
       (await ex.getPublicState()).Token_Core__nullifiers.member(
         pureCircuits.nullifierOf(note),

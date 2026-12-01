@@ -50,6 +50,7 @@ import type {
 } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import { pureCircuits as preset } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
+  AUDIT_KEY,
   CustodialConfidentialNoteFungibleTokenSimulator,
   type Identifier,
   type Note,
@@ -154,9 +155,12 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
     expect(hex((await token.getPublicState()).Token_Ownable__owner.left)).toBe(
       PINNED_ACCOUNT,
     );
-    await expect(
-      token.mint(preset.deriveIdentifier(ALICE_SK, NOTE_SALT), 1n),
-    ).resolves.toMatchObject({ value: 1n });
+    const recipient = preset.deriveIdentifier(ALICE_SK, NOTE_SALT);
+    await token.allow(recipient);
+    await token.addAuditor(AUDIT_KEY);
+    await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
+      value: 1n,
+    });
   });
 });
 
@@ -222,6 +226,31 @@ const NOTE_TYPE: CompactTypeInfo = {
     { name: 'nonce', type: FIELD },
   ],
 };
+const JUBJUB_POINT: CompactTypeInfo = { 'type-name': 'JubjubPoint' };
+// JSON numbers, so `2^248 - 1` reads back rounded to `2^248`.
+const UINT_248: CompactTypeInfo = {
+  'type-name': 'Uint',
+  maxval: Number((1n << 248n) - 1n),
+};
+const AUDIT_RECORD: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'AuditRecord',
+  elements: [
+    { name: 'ephemeralPk', type: JUBJUB_POINT },
+    ...['valueCt', 'nonceCt', 'ownerLoCt', 'ownerHiCt'].map((name) => ({
+      name,
+      type: UINT_248,
+    })),
+  ],
+};
+const RECOVERED_RECORD: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'RecoveredRecord',
+  elements: ['value', 'nonce', 'ownerLo', 'ownerHi'].map((name) => ({
+    name,
+    type: UINT_248,
+  })),
+};
 const PATH: CompactTypeInfo = {
   'type-name': 'Vector',
   length: 32,
@@ -255,7 +284,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   /**
    * `index` is the slot a client reads and `exported` whether it can. Asserted
    * whole, so an added or removed slot fails too. The preset's salts come
-   * first, then the core's three slots, then `Ownable`'s two.
+   * first, then the core's seven slots, `Ownable`'s two, `AllowlistPrivate`'s
+   * two, `Freezelist`'s one and the audit module's one.
    */
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(mock)).toStrictEqual([
@@ -298,16 +328,74 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       {
         name: '_isInitialized',
         index: 5,
+        exported: false,
+        storage: 'Cell',
+        type: BOOLEAN,
+      },
+      {
+        name: '_name',
+        index: 6,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_symbol',
+        index: 7,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_decimals',
+        index: 8,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Uint', maxval: 255 },
+      },
+      {
+        name: '_isInitialized',
+        index: 9,
         exported: true,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_owner',
-        index: 6,
+        index: 10,
         exported: true,
         storage: 'Cell',
         type: ACCOUNT,
+      },
+      {
+        name: '_allowed',
+        index: 11,
+        exported: true,
+        storage: 'HistoricMerkleTree',
+        depth: 32,
+        type: BYTES_32,
+      },
+      {
+        name: '_members',
+        index: 12,
+        exported: true,
+        storage: 'Set',
+        type: BYTES_32,
+      },
+      {
+        name: '_frozen',
+        index: 13,
+        exported: true,
+        storage: 'Set',
+        type: ACCOUNT,
+      },
+      {
+        name: '_auditTrails',
+        index: 14,
+        exported: true,
+        storage: 'Map',
+        key: JUBJUB_POINT,
+        value: { 'type-name': 'List', type: AUDIT_RECORD },
       },
     ]);
   });
@@ -334,6 +422,18 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     NameOf<Circuits<never>>,
     Omit<CircuitInfo, 'name'>
   > = {
+    addAuditor: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'auditKey', type: JUBJUB_POINT }],
+      'result-type': UNIT,
+    },
+    allow: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'account', type: ACCOUNT }],
+      'result-type': UNIT,
+    },
     burn: {
       pure: false,
       proof: true,
@@ -341,6 +441,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
       ],
       'result-type': NOTE_TYPE,
     },
@@ -362,12 +463,41 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': ACCOUNT,
     },
+    disallow: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'account', type: ACCOUNT },
+        { name: 'path', type: PATH },
+      ],
+      'result-type': UNIT,
+    },
+    freeze: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'nullifier', type: BYTES_32 }],
+      'result-type': UNIT,
+    },
+    isFrozen: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'nullifier', type: BYTES_32 }],
+      'result-type': BOOLEAN,
+    },
+    leafOf: {
+      pure: true,
+      proof: false,
+      arguments: [{ name: 'account', type: ACCOUNT }],
+      'result-type': BYTES_32,
+    },
     mint: {
       pure: false,
       proof: true,
       arguments: [
         { name: 'recipientPk', type: ACCOUNT },
         { name: 'value', type: UINT_128 },
+        { name: 'recipientAllowPath', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
       ],
       'result-type': NOTE_TYPE,
     },
@@ -378,6 +508,33 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       'result-type': BYTES_32,
     },
     owner: { pure: false, proof: true, arguments: [], 'result-type': ACCOUNT },
+    readAuditRecord: {
+      pure: true,
+      proof: false,
+      arguments: [
+        { name: 'record', type: AUDIT_RECORD },
+        { name: 'auditScalar', type: { 'type-name': 'JubjubScalar' } },
+      ],
+      'result-type': RECOVERED_RECORD,
+    },
+    removeAuditor: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'auditKey', type: JUBJUB_POINT }],
+      'result-type': UNIT,
+    },
+    seize: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'targetPk', type: ACCOUNT },
+        { name: 'recoveryPk', type: ACCOUNT },
+        { name: 'note', type: NOTE_TYPE },
+        { name: 'path', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
+      ],
+      'result-type': NOTE_TYPE,
+    },
     transfer: {
       pure: false,
       proof: true,
@@ -386,6 +543,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'recipientAllowPath', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
       ],
       'result-type': { 'type-name': 'Tuple', types: [NOTE_TYPE, NOTE_TYPE] },
     },
@@ -393,6 +552,12 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       pure: false,
       proof: true,
       arguments: [{ name: 'newOwner', type: ACCOUNT }],
+      'result-type': UNIT,
+    },
+    unfreeze: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'nullifier', type: BYTES_32 }],
       'result-type': UNIT,
     },
   };
@@ -406,6 +571,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   });
 
   // A wallet implements the witnesses by name, so names and types are surface.
+  // The compiler lists the seed witness twice in this composition, both with
+  // one signature, so a wallet still implements it once.
   it('should declare only the secret-key and seed witnesses', () => {
     expect(mock.witnesses).toStrictEqual([
       { name: 'wit_RandPrfExpandSeed', arguments: [], 'result type': BYTES_32 },
@@ -414,6 +581,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         arguments: [],
         'result type': BYTES_32,
       },
+      { name: 'wit_RandPrfExpandSeed', arguments: [], 'result type': BYTES_32 },
     ]);
   });
 
@@ -426,16 +594,26 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     const surface = circuitSurface(mock);
 
     const provable: Exhaustive<NameOf<ProvableCircuits<never>>> = {
+      addAuditor: true,
+      allow: true,
       burn: true,
+      disallow: true,
+      freeze: true,
+      isFrozen: true,
       mint: true,
       owner: true,
+      removeAuditor: true,
+      seize: true,
       transfer: true,
       transferOwnership: true,
+      unfreeze: true,
     };
     const pure: Exhaustive<NameOf<PureCircuits>> = {
       commitOf: true,
       deriveIdentifier: true,
+      leafOf: true,
       nullifierOf: true,
+      readAuditRecord: true,
     };
 
     expect(
@@ -461,20 +639,32 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       'Token_Core_',
       'Token_Core_',
       'Token_Core_',
+      'Token_Core_',
+      'Token_Core_',
+      'Token_Core_',
+      'Token_Core_',
       'Token_Ownable_',
       'Token_Ownable_',
+      'Token_AllowlistPrivate_',
+      'Token_AllowlistPrivate_',
+      'Token_Freezelist_',
+      'Token_Audit_',
     ];
     const exported = ledgerSlots(mock)
       .filter(({ exported }) => exported)
       .map(({ index, name }) => `${PREFIX_BY_INDEX[index]}${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
+      Token_AllowlistPrivate__allowed: true,
+      Token_AllowlistPrivate__members: true,
+      Token_Audit__auditTrails: true,
       Token_Core__commitments: true,
       Token_Core__issuedNonces: true,
       Token_Core__nullifiers: true,
       Token_Ownable__isInitialized: true,
       Token_Ownable__owner: true,
       Token__issuerSalt: true,
+      Token_Freezelist__frozen: true,
       Token__noteSalt: true,
     };
 

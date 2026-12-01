@@ -1,8 +1,15 @@
+import {
+  ecMulGenerator,
+  type MerkleTreePathEntry,
+} from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
+import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import { pureCircuits as preset } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
+  AUDIT_KEY,
+  AUDIT_SCALAR,
   CustodialConfidentialNoteFungibleTokenSimulator,
   type Identifier,
   type Note,
@@ -31,6 +38,7 @@ const SUCCESSOR_SK = secretKey('SUCCESSOR');
 const MALLORY_SK = secretKey('MALLORY');
 const ALICE_SK = secretKey('ALICE');
 const BOB_SK = secretKey('BOB');
+const CAROL_SK = secretKey('CAROL');
 const ZERO = new Uint8Array(32);
 
 const OTHER_SALT = secretKey('OTHER-SALT');
@@ -42,6 +50,7 @@ const ISSUER = preset.deriveIdentifier(ISSUER_SK, ISSUER_SALT);
 const SUCCESSOR = preset.deriveIdentifier(SUCCESSOR_SK, ISSUER_SALT);
 const ALICE = preset.deriveIdentifier(ALICE_SK, NOTE_SALT);
 const BOB = preset.deriveIdentifier(BOB_SK, NOTE_SALT);
+const CAROL = preset.deriveIdentifier(CAROL_SK, NOTE_SALT);
 
 const CONTRACT: Identifier = {
   is_left: false,
@@ -77,14 +86,30 @@ const ERR = {
   unsafeTransfer: 'Ownable: unsafe ownership transfer',
   notOwner: 'Ownable: caller is not the owner',
   rootNotRecognized: 'ConfidentialNoteFungibleToken: input root not recognized',
+  notAllowed: 'AllowlistPrivate: account not allowed',
+  frozen: 'Freezelist: frozen',
+  alreadySpent: 'ConfidentialNoteFungibleToken: note already spent',
+  unknownAuditor: 'ConfidentialNoteFungibleTokenAudit: unknown auditor',
+  identityKey: 'ConfidentialNoteFungibleTokenAudit: identity audit key',
+  alreadyRegistered:
+    'ConfidentialNoteFungibleTokenAudit: auditor already registered',
 } as const;
+
+const OTHER_SCALAR = 999888777666555n;
+const OTHER_KEY = ecMulGenerator(OTHER_SCALAR);
 
 let token: CustodialConfidentialNoteFungibleTokenSimulator;
 
-const deployAs = (sk: Uint8Array) =>
-  CustodialConfidentialNoteFungibleTokenSimulator.create({
+/** Deploys with `sk` as the issuer, lists alice and bob and registers `AUDIT_KEY`. */
+const deployAs = async (sk: Uint8Array) => {
+  const sim = await CustodialConfidentialNoteFungibleTokenSimulator.create({
     wallet: { secretKey: sk },
   });
+  await sim.allow(ALICE);
+  await sim.allow(BOB);
+  await sim.addAuditor(AUDIT_KEY);
+  return sim;
+};
 
 /** Every cell the preset publishes, in a form `toStrictEqual` compares. */
 const cells = async (sim = token) => {
@@ -97,6 +122,8 @@ const cells = async (sim = token) => {
     issuedNonces: state.Token_Core__issuedNonces.size(),
     initialized: state.Token_Ownable__isInitialized,
     owner: state.Token_Ownable__owner,
+    auditors: state.Token_Audit__auditTrails.size(),
+    auditRecords: BigInt((await sim.trailOf(AUDIT_KEY)).length),
   };
 };
 
@@ -121,6 +148,24 @@ const isSpent = async (note: Note): Promise<boolean> =>
     preset.nullifierOf(note),
   );
 
+/** The allowlist and freeze cells, kept apart from {@link cells}. */
+const listCells = async (sim = token) => {
+  const state = await sim.getPublicState();
+  return {
+    allowed: state.Token_AllowlistPrivate__allowed.firstFree(),
+    allowedRoot: state.Token_AllowlistPrivate__allowed.root(),
+    members: [...state.Token_AllowlistPrivate__members].map(hex).sort(),
+    frozen: [...state.Token_Freezelist__frozen],
+  };
+};
+
+/** The `_frozen` entry of a note: the left arm of its nullifier. */
+const frozenEntryOf = (nullifier: Uint8Array): Identifier => ({
+  is_left: true,
+  left: nullifier,
+  right: { bytes: ZERO },
+});
+
 // ---------------------------------------------------------------------------
 // initialize
 // ---------------------------------------------------------------------------
@@ -137,6 +182,8 @@ describe('CustodialConfidentialNoteFungibleToken: initialize', () => {
       issuedNonces: 0n,
       initialized: true,
       owner: ISSUER,
+      auditors: 1n,
+      auditRecords: 0n,
     });
   });
 
@@ -298,6 +345,7 @@ describe('CustodialConfidentialNoteFungibleToken: the two salts', () => {
 
   it('should not let a holder spend a note minted to its account under the issuer salt', async () => {
     const wrongKey = preset.deriveIdentifier(ALICE_SK, ISSUER_SALT);
+    await token.allow(wrongKey);
     const note = await issue(wrongKey, 100n);
     actAs(ALICE_SK);
 
@@ -322,6 +370,8 @@ describe('CustodialConfidentialNoteFungibleToken: the two salts', () => {
       wallet: { secretKey: ISSUER_SK },
       issuerSalt: OTHER_SALT,
     });
+    await token.allow(ALICE);
+    await token.addAuditor(AUDIT_KEY);
 
     expect(await token.owner()).toStrictEqual(
       preset.deriveIdentifier(ISSUER_SK, OTHER_SALT),
@@ -618,6 +668,695 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
 });
 
 // ---------------------------------------------------------------------------
+// The allowlist: who receives
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+  });
+
+  it('should list an account for the issuer and let it receive', async () => {
+    const before = await listCells();
+
+    await token.allow(CAROL);
+
+    const after = await listCells();
+    expect(after.allowed).toBe(before.allowed + 1n);
+    expect(after.members).toStrictEqual(
+      [...before.members, hex(preset.leafOf(CAROL))].sort(),
+    );
+    await expect(token.mint(CAROL, 10n)).resolves.toMatchObject({
+      value: 10n,
+    });
+  });
+
+  it('should remove an account for the issuer', async () => {
+    await token.disallow(BOB, await token.allowPathOf(BOB));
+
+    expect((await listCells()).members).toStrictEqual(
+      [hex(preset.leafOf(ALICE))].sort(),
+    );
+    await expect(token.allowPathOf(BOB)).rejects.toThrow(
+      'allowPathOf: leaf not found in tree',
+    );
+  });
+
+  it('should not mint to an unlisted recipient', async () => {
+    const before = await cells();
+
+    await expectRejection(token.mint(CAROL, 10n), ERR.notAllowed);
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should not transfer to an unlisted recipient', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+    actAs(ALICE_SK);
+
+    await expectRejection(
+      token.transfer(CAROL, 30n, note, path),
+      ERR.notAllowed,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should not mint or transfer to a removed recipient on its earlier path', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const stale = await token.allowPathOf(BOB);
+    await token.disallow(BOB, stale);
+
+    await expectRejection(token.mint(BOB, 10n, stale), ERR.notAllowed);
+    await expectRejection(token.mint(BOB, 10n), ERR.notAllowed);
+    actAs(ALICE_SK);
+    await expectRejection(
+      token.transfer(BOB, 30n, note, path, stale),
+      ERR.notAllowed,
+    );
+    await expectRejection(token.transfer(BOB, 30n, note, path), ERR.notAllowed);
+  });
+
+  it("should not mint or transfer with a path that proves another account's leaf", async () => {
+    const path = await token.pathOf(note, ALICE);
+    const alicePath = await token.allowPathOf(ALICE);
+    const before = await cells();
+
+    await expectRejection(token.mint(BOB, 10n, alicePath), ERR.notAllowed);
+    actAs(ALICE_SK);
+    await expectRejection(
+      token.transfer(BOB, 30n, note, path, alicePath),
+      ERR.notAllowed,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should let a removed account transfer to a listed account and burn', async () => {
+    await token.disallow(ALICE, await token.allowPathOf(ALICE));
+    actAs(ALICE_SK);
+
+    const [out, change] = await token.transfer(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+    );
+    await token.burn(70n, change, await token.pathOf(change, ALICE));
+
+    expect(await isCommitted(out, BOB)).toBe(true);
+    expect(await isSpent(note)).toBe(true);
+    expect(await isSpent(change)).toBe(true);
+  });
+
+  it('should not check the spender', async () => {
+    await token.allow(CAROL);
+    const carolNote = await issue(CAROL, 50n);
+    await token.disallow(CAROL, await token.allowPathOf(CAROL));
+    actAs(CAROL_SK);
+
+    await token.transfer(
+      ALICE,
+      50n,
+      carolNote,
+      await token.pathOf(carolNote, CAROL),
+    );
+
+    expect(await isSpent(carolNote)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The freeze list: which notes can move
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+  });
+
+  it('should freeze a note under the left arm of its nullifier', async () => {
+    const nullifier = preset.nullifierOf(note);
+
+    await token.freeze(nullifier);
+
+    expect((await listCells()).frozen).toStrictEqual([
+      frozenEntryOf(nullifier),
+    ]);
+  });
+
+  it('should not let the owner transfer or burn a frozen note', async () => {
+    const path = await token.pathOf(note, ALICE);
+    await token.freeze(preset.nullifierOf(note));
+    const before = await cells();
+    actAs(ALICE_SK);
+
+    await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
+    await expectRejection(token.burn(30n, note, path), ERR.frozen);
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should restore transfer and burn on unfreeze', async () => {
+    const nullifier = preset.nullifierOf(note);
+    await token.freeze(nullifier);
+    await token.unfreeze(nullifier);
+    actAs(ALICE_SK);
+
+    const [, change] = await token.transfer(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+    );
+    await token.burn(70n, change, await token.pathOf(change, ALICE));
+
+    expect(await isSpent(note)).toBe(true);
+    expect(await isSpent(change)).toBe(true);
+    expect((await listCells()).frozen).toStrictEqual([]);
+  });
+
+  it('should not stop another note of the same owner', async () => {
+    const other = await issue(ALICE, 50n);
+    await token.freeze(preset.nullifierOf(note));
+    actAs(ALICE_SK);
+
+    const [, change] = await token.transfer(
+      BOB,
+      20n,
+      other,
+      await token.pathOf(other, ALICE),
+    );
+    await token.burn(30n, change, await token.pathOf(change, ALICE));
+
+    expect(await isSpent(other)).toBe(true);
+    expect(await isSpent(change)).toBe(true);
+    expect(await isSpent(note)).toBe(false);
+  });
+
+  it('should report the frozen set through isFrozen', async () => {
+    const nullifier = preset.nullifierOf(note);
+    const member = async () =>
+      (await token.getPublicState()).Token_Freezelist__frozen.member(
+        frozenEntryOf(nullifier),
+      );
+
+    expect(await token.isFrozen(nullifier)).toBe(false);
+    expect(await member()).toBe(false);
+    await token.freeze(nullifier);
+    expect(await token.isFrozen(nullifier)).toBe(true);
+    expect(await member()).toBe(true);
+    await token.unfreeze(nullifier);
+    expect(await token.isFrozen(nullifier)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Abnormal callers of the issuer's list and freeze circuits
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, disallow, freeze and unfreeze', () => {
+  const NULLIFIER = secretKey('NULLIFIER');
+
+  /** Each issuer circuit, called on a deployment that lists alice and bob. */
+  const GATED: ReadonlyArray<{
+    circuit: string;
+    call: (path: MerkleTreePathEntry[]) => Promise<[]>;
+    /** The live leaves after the issuer's call, from those before it. */
+    after: (members: string[]) => string[];
+    /** The frozen-set size after the issuer's call. */
+    frozen: number;
+  }> = [
+    {
+      circuit: 'allow',
+      call: () => token.allow(CAROL),
+      after: (members) => [...members, hex(preset.leafOf(CAROL))].sort(),
+      frozen: 0,
+    },
+    {
+      circuit: 'disallow',
+      call: (path) => token.disallow(ALICE, path),
+      after: (members) =>
+        members.filter((leaf) => leaf !== hex(preset.leafOf(ALICE))),
+      frozen: 0,
+    },
+    {
+      circuit: 'freeze',
+      call: () => token.freeze(NULLIFIER),
+      after: (members) => members,
+      frozen: 1,
+    },
+    {
+      circuit: 'unfreeze',
+      call: () => token.unfreeze(NULLIFIER),
+      after: (members) => members,
+      frozen: 0,
+    },
+  ];
+
+  it.each(GATED)(
+    'should run $circuit for the issuer',
+    async ({ call, after, frozen }) => {
+      token = await deployAs(ISSUER_SK);
+      const before = await listCells();
+
+      await call(await token.allowPathOf(ALICE));
+
+      const state = await listCells();
+      expect(state.members).toStrictEqual(after(before.members));
+      expect(state.frozen).toHaveLength(frozen);
+    },
+  );
+
+  it.each(
+    GATED.flatMap((gated) => [
+      { ...gated, label: 'another secret', sk: MALLORY_SK },
+      { ...gated, label: "a holder's secret", sk: ALICE_SK },
+    ]),
+  )(
+    'should not run $circuit for $label and leave the ledger unchanged',
+    async ({ call, sk }) => {
+      token = await deployAs(ISSUER_SK);
+      const path = await token.allowPathOf(ALICE);
+      const before = [await cells(), await listCells()];
+      actAs(sk);
+
+      await expectRejection(call(path), ERR.notOwner);
+      expect([await cells(), await listCells()]).toStrictEqual(before);
+    },
+  );
+
+  it.each(GATED)(
+    'should not run $circuit before initialize',
+    async ({ call }) => {
+      token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
+        wallet: { secretKey: ISSUER_SK },
+        inits: 0n,
+      });
+
+      await expectRejection(call(UNUSED_PATH), ERR.ownableNotInitialized);
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// seize
+// ---------------------------------------------------------------------------
+
+/** Bytes 0 to 15 and 16 to 31 of `owner.left`, each read little-endian. */
+const limbsOf = (owner: Identifier): { ownerLo: bigint; ownerHi: bigint } => {
+  const littleEndian = (bytes: Uint8Array): bigint =>
+    bytes.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n);
+  return {
+    ownerLo: littleEndian(owner.left.subarray(0, 16)),
+    ownerHi: littleEndian(owner.left.subarray(16, 32)),
+  };
+};
+
+/** What `readAuditRecord` must return for `note` owned by `owner`. */
+const openingOf = (note: Note, owner: Identifier) => ({
+  value: note.value,
+  nonce: note.nonce,
+  ...limbsOf(owner),
+});
+
+describe('CustodialConfidentialNoteFungibleToken: seize', () => {
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+  });
+
+  /** Seizes alice's `note` to `recoveryPk` as the issuer. */
+  const seizeTo = async (recoveryPk: Identifier): Promise<Note> =>
+    token.seize(ALICE, recoveryPk, note, await token.pathOf(note, ALICE));
+
+  // Carol is not listed: the recovery account skips the allowlist.
+  it('should spend the note and mint its whole value to the recovery account', async () => {
+    const seized = await seizeTo(CAROL);
+
+    expect(seized.value).toBe(note.value);
+    expect(await isSpent(note)).toBe(true);
+    expect(await isCommitted(seized, CAROL)).toBe(true);
+    expect(await isCommitted(seized, ALICE)).toBe(false);
+    const state = await cells();
+    expect(state.commitments).toBe(2n);
+    expect(state.nullifiers).toBe(1n);
+  });
+
+  it('should add one audit record that opens to the new note', async () => {
+    const before = await token.trailOf(AUDIT_KEY);
+    const seized = await seizeTo(CAROL);
+    const [newest, ...rest] = await token.trailOf(AUDIT_KEY);
+
+    expect(rest).toStrictEqual(before);
+    expect(await token.readAuditRecord(newest, AUDIT_SCALAR)).toStrictEqual(
+      openingOf(seized, CAROL),
+    );
+  });
+
+  it('should let the recovery account spend the seized note', async () => {
+    const seized = await seizeTo(CAROL);
+    actAs(CAROL_SK);
+
+    const change = await token.burn(
+      40n,
+      seized,
+      await token.pathOf(seized, CAROL),
+    );
+
+    expect(change.value).toBe(60n);
+    expect(await isSpent(seized)).toBe(true);
+  });
+
+  it('should not let the target spend the seized note', async () => {
+    const path = await token.pathOf(note, ALICE);
+    await seizeTo(CAROL);
+    actAs(ALICE_SK);
+
+    await expectRejection(token.burn(10n, note, path), ERR.alreadySpent);
+  });
+
+  it('should not seize a note twice', async () => {
+    const path = await token.pathOf(note, ALICE);
+    await seizeTo(CAROL);
+
+    await expectRejection(
+      token.seize(ALICE, CAROL, note, path),
+      ERR.alreadySpent,
+    );
+  });
+
+  it.each([
+    { label: 'another secret', sk: MALLORY_SK },
+    { label: "a holder's secret", sk: ALICE_SK },
+  ])(
+    'should not seize for $label and leave the ledger unchanged',
+    async ({ sk }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
+      actAs(sk);
+
+      await expectRejection(
+        token.seize(ALICE, CAROL, note, path),
+        ERR.notOwner,
+      );
+      expect(await cells()).toStrictEqual(before);
+    },
+  );
+
+  it('should not seize to a contract recovery account', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(
+      token.seize(ALICE, CONTRACT, note, path),
+      ERR.contractRecipient,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should not seize a note under a key it is not committed to', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(
+      token.seize(BOB, CAROL, note, path),
+      ERR.rootNotRecognized,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  // Seizing does not unfreeze: the spent note's entry stays in the frozen set.
+  it('should seize a frozen note and leave its freeze entry', async () => {
+    const nullifier = preset.nullifierOf(note);
+    await token.freeze(nullifier);
+
+    const seized = await seizeTo(CAROL);
+
+    expect(await isSpent(note)).toBe(true);
+    expect((await listCells()).frozen).toStrictEqual([
+      frozenEntryOf(nullifier),
+    ]);
+    expect(await token.isFrozen(preset.nullifierOf(seized))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Auditors
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+  });
+
+  const registry = async () => {
+    const trails = (await token.getPublicState()).Token_Audit__auditTrails;
+    return {
+      size: trails.size(),
+      audit: trails.member(AUDIT_KEY),
+      other: trails.member(OTHER_KEY),
+    };
+  };
+
+  it('should register an auditor for the issuer', async () => {
+    await token.addAuditor(OTHER_KEY);
+
+    expect(await registry()).toStrictEqual({
+      size: 2n,
+      audit: true,
+      other: true,
+    });
+    expect(await token.trailOf(OTHER_KEY)).toStrictEqual([]);
+  });
+
+  it('should remove an auditor and its records for the issuer', async () => {
+    await issue(ALICE, 100n);
+    await token.removeAuditor(AUDIT_KEY);
+
+    expect(await registry()).toStrictEqual({
+      size: 0n,
+      audit: false,
+      other: false,
+    });
+  });
+
+  it.each([
+    {
+      label: 'the identity point',
+      key: ecMulGenerator(0n),
+      err: ERR.identityKey,
+    },
+    { label: 'a registered key', key: AUDIT_KEY, err: ERR.alreadyRegistered },
+  ])('should not register $label', async ({ key, err }) => {
+    const before = await registry();
+
+    await expectRejection(token.addAuditor(key), err);
+    expect(await registry()).toStrictEqual(before);
+  });
+
+  it.each(
+    [
+      { circuit: 'addAuditor', call: () => token.addAuditor(OTHER_KEY) },
+      { circuit: 'removeAuditor', call: () => token.removeAuditor(AUDIT_KEY) },
+    ].flatMap((gated) => [
+      { ...gated, label: 'another secret', sk: MALLORY_SK },
+      { ...gated, label: "a holder's secret", sk: ALICE_SK },
+    ]),
+  )(
+    'should not run $circuit for $label and leave the ledger unchanged',
+    async ({ call, sk }) => {
+      await issue(ALICE, 100n);
+      const before = [await cells(), await registry()];
+      actAs(sk);
+
+      await expectRejection(call(), ERR.notOwner);
+      expect([await cells(), await registry()]).toStrictEqual(before);
+    },
+  );
+
+  it.each([
+    { circuit: 'addAuditor', call: () => token.addAuditor(OTHER_KEY) },
+    { circuit: 'removeAuditor', call: () => token.removeAuditor(AUDIT_KEY) },
+  ])('should not run $circuit before initialize', async ({ call }) => {
+    token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
+      wallet: { secretKey: ISSUER_SK },
+      inits: 0n,
+    });
+
+    await expectRejection(call(), ERR.ownableNotInitialized);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Audit records
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: audit records', () => {
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+  });
+
+  /**
+   * Runs `circuit` on a fresh note of alice's and returns the notes it created
+   * with their owners, newest record first.
+   */
+  const run = async (circuit: string): Promise<[Note, Identifier][]> => {
+    if (circuit === 'mint') {
+      return [[await issue(ALICE, 100n), ALICE]];
+    }
+    const note = await issue(ALICE, 100n);
+    const path = await token.pathOf(note, ALICE);
+    switch (circuit) {
+      case 'transfer': {
+        actAs(ALICE_SK);
+        const [out, change] = await token.transfer(BOB, 30n, note, path);
+        return [
+          [change, ALICE],
+          [out, BOB],
+        ];
+      }
+      case 'burn': {
+        actAs(ALICE_SK);
+        return [[await token.burn(30n, note, path), ALICE]];
+      }
+      default:
+        return [[await token.seize(ALICE, CAROL, note, path), CAROL]];
+    }
+  };
+
+  it.each([
+    { circuit: 'mint', added: 1 },
+    { circuit: 'transfer', added: 2 },
+    { circuit: 'burn', added: 1 },
+    { circuit: 'seize', added: 1 },
+  ])(
+    'should add $added record per new note on $circuit, each opening under the auditor scalar',
+    async ({ circuit, added }) => {
+      // A mint opens every other case, so count from after it.
+      const armed = circuit === 'mint' ? 0 : 1;
+      const created = await run(circuit);
+      const trail = await token.trailOf(AUDIT_KEY);
+
+      expect(trail).toHaveLength(armed + added);
+      expect(created).toHaveLength(added);
+      const opened = await Promise.all(
+        trail
+          .slice(0, added)
+          .map((record) => token.readAuditRecord(record, AUDIT_SCALAR)),
+      );
+      expect(opened).toStrictEqual(
+        created.map(([note, owner]) => openingOf(note, owner)),
+      );
+    },
+  );
+
+  it('should record to the key the caller names when two are registered', async () => {
+    await token.addAuditor(OTHER_KEY);
+    const note = await token.mint(ALICE, 100n, undefined, OTHER_KEY);
+    const [record] = await token.trailOf(OTHER_KEY);
+
+    expect(await token.trailOf(AUDIT_KEY)).toStrictEqual([]);
+    expect(await token.readAuditRecord(record, OTHER_SCALAR)).toStrictEqual(
+      openingOf(note, ALICE),
+    );
+  });
+
+  it('should open a record to values outside the filter under another scalar', async () => {
+    await issue(ALICE, 100n);
+    const [record] = await token.trailOf(AUDIT_KEY);
+    const wrong = await token.readAuditRecord(record, OTHER_SCALAR);
+
+    expect(
+      wrong.value < 1n << 128n &&
+        wrong.ownerLo < 1n << 128n &&
+        wrong.ownerHi < 1n << 128n,
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An unregistered audit key
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: an unregistered audit key', () => {
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+  });
+
+  /** Each note-creating circuit, called by the party it needs. */
+  const CIRCUITS: ReadonlyArray<{
+    circuit: string;
+    call: (
+      path: MerkleTreePathEntry[],
+      key: typeof AUDIT_KEY,
+    ) => Promise<unknown>;
+  }> = [
+    {
+      circuit: 'mint',
+      call: (_, key) => token.mint(BOB, 10n, undefined, key),
+    },
+    {
+      circuit: 'transfer',
+      call: (path, key) => {
+        actAs(ALICE_SK);
+        return token.transfer(BOB, 30n, note, path, undefined, key);
+      },
+    },
+    {
+      circuit: 'burn',
+      call: (path, key) => {
+        actAs(ALICE_SK);
+        return token.burn(30n, note, path, key);
+      },
+    },
+    {
+      circuit: 'seize',
+      call: (path, key) => token.seize(ALICE, CAROL, note, path, key),
+    },
+  ];
+
+  it.each(
+    CIRCUITS.flatMap((entry) => [
+      { ...entry, label: 'a key never registered', removeAll: false },
+      { ...entry, label: 'no key registered', removeAll: true },
+    ]),
+  )(
+    'should not $circuit with $label and leave the ledger unchanged',
+    async ({ call, removeAll }) => {
+      const path = await token.pathOf(note, ALICE);
+      if (removeAll) await token.removeAuditor(AUDIT_KEY);
+      const before = [await cells(), await listCells()];
+
+      await expectRejection(
+        call(path, removeAll ? AUDIT_KEY : OTHER_KEY),
+        ERR.unknownAuditor,
+      );
+      expect([await cells(), await listCells()]).toStrictEqual(before);
+    },
+  );
+
+  it('should not mint before the first auditor is added', async () => {
+    token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
+      wallet: { secretKey: ISSUER_SK },
+    });
+    await token.allow(ALICE);
+    const before = await cells();
+
+    await expectRejection(token.mint(ALICE, 100n), ERR.unknownAuditor);
+    expect(await cells()).toStrictEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Pure views
 // ---------------------------------------------------------------------------
 
@@ -654,6 +1393,17 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
   it('should derive the same account through the simulator and off-chain', async () => {
     expect(await token.deriveIdentifier(BOB_SK, NOTE_SALT)).toStrictEqual(BOB);
   });
+
+  it("should give the allowlist module's leaf, the one the tree holds", async () => {
+    const leaf = await token.leafOf(ALICE);
+
+    expect(leaf).toStrictEqual(allowlist.leafOf(ALICE));
+    expect(
+      (
+        await token.getPublicState()
+      ).Token_AllowlistPrivate__allowed.findPathForLeaf(leaf),
+    ).toBeDefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -667,6 +1417,8 @@ describe('CustodialConfidentialNoteFungibleToken: simulator wiring', () => {
     expect(await token.owner()).toStrictEqual(
       preset.deriveIdentifier(token.wallet.secretKey, ISSUER_SALT),
     );
+    await token.allow(ALICE);
+    await token.addAuditor(AUDIT_KEY);
     await token.mint(ALICE, 1n);
   });
 
@@ -677,6 +1429,8 @@ describe('CustodialConfidentialNoteFungibleToken: simulator wiring', () => {
       }),
       issuer: ISSUER,
     });
+    await token.allow(ALICE);
+    await token.addAuditor(AUDIT_KEY);
     token.wallet.secretKey = MALLORY_SK;
 
     await expect(token.mint(ALICE, 1n)).resolves.toMatchObject({ value: 1n });
@@ -694,7 +1448,10 @@ describe('CustodialConfidentialNoteFungibleToken: simulator wiring', () => {
           1n,
         ]);
 
-      await expectRejection(bare.circuits.impure.mint(ALICE, 1n), ERR.notOwner);
+      await expectRejection(
+        bare.circuits.impure.mint(ALICE, 1n, UNUSED_PATH, AUDIT_KEY),
+        ERR.notOwner,
+      );
     });
   });
 });
