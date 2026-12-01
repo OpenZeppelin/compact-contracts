@@ -5,7 +5,7 @@ import {
 import {
   ledger,
   Contract as MockMetadata,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenMetadata/contract/index.js';
+} from '../../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleTokenMetadata/contract/index.js';
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
@@ -48,7 +48,7 @@ const ConfidentialNoteFungibleTokenMetadataSimulatorBase = createSimulator<
 });
 
 /**
- * ConfidentialNoteFungibleTokenMetadata (standalone) simulator.
+ * Simulator for the ConfidentialNoteFungibleToken core's metadata.
  */
 export class ConfidentialNoteFungibleTokenMetadataSimulator extends ConfidentialNoteFungibleTokenMetadataSimulatorBase {
   /**

@@ -16,14 +16,14 @@ const isDoubleInit = 2n;
 
 let token: ConfidentialNoteFungibleTokenMetadataSimulator;
 
-/** The module's ledger fields, in a form `toStrictEqual` compares. */
+/** The metadata ledger fields, in a form `toStrictEqual` compares. */
 const fieldsOf = async () => {
   const state = await token.getPublicState();
   return {
-    isInitialized: state.Metadata__isInitialized,
-    name: state.Metadata__name,
-    symbol: state.Metadata__symbol,
-    decimals: state.Metadata__decimals,
+    isInitialized: state.Core__isInitialized,
+    name: state.Core__name,
+    symbol: state.Core__symbol,
+    decimals: state.Core__decimals,
   };
 };
 
@@ -31,7 +31,7 @@ const fieldsOf = async () => {
 // initialize
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenMetadata: initialize', () => {
+describe('ConfidentialNoteFungibleToken metadata: initialize', () => {
   it('should initialize', async () => {
     token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
       NAME,
@@ -56,7 +56,7 @@ describe('ConfidentialNoteFungibleTokenMetadata: initialize', () => {
         DECIMALS,
         isDoubleInit,
       ),
-      'ConfidentialNoteFungibleTokenMetadata: contract already initialized',
+      'ConfidentialNoteFungibleToken: contract already initialized',
     );
   });
 });
@@ -65,7 +65,7 @@ describe('ConfidentialNoteFungibleTokenMetadata: initialize', () => {
 // Getters
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenMetadata: before initialized', () => {
+describe('ConfidentialNoteFungibleToken metadata: before initialized', () => {
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
       NAME,
@@ -84,13 +84,13 @@ describe('ConfidentialNoteFungibleTokenMetadata: before initialized', () => {
     async (getter) => {
       await expectRejection(
         token[getter](),
-        'ConfidentialNoteFungibleTokenMetadata: contract not initialized',
+        'ConfidentialNoteFungibleToken: contract not initialized',
       );
     },
   );
 });
 
-describe('ConfidentialNoteFungibleTokenMetadata: when initialized', () => {
+describe('ConfidentialNoteFungibleToken metadata: when initialized', () => {
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
       NAME,
@@ -127,7 +127,7 @@ describe('ConfidentialNoteFungibleTokenMetadata: when initialized', () => {
 // Edge values
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenMetadata: edge values', () => {
+describe('ConfidentialNoteFungibleToken metadata: edge values', () => {
   it.each([
     ['empty strings and zero decimals', '', '', 0n],
     ['non-ASCII strings', 'Jeton à note ✓ 🪙', 'ÑØT€', 6n],
