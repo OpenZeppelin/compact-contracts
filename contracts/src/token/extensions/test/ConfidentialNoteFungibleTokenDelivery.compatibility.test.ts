@@ -115,7 +115,7 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: wire format', () 
   // Pure, so it pins the recipient side on its own: the shared point, both
   // tags and the modular pad, without a deployment.
   it('should open the pinned entry to the known note', () => {
-    expect(delivery.recoverNote(PINNED_ENTRY, EK)).toStrictEqual(NOTE);
+    expect(delivery.read(PINNED_ENTRY, EK)).toStrictEqual(NOTE);
   });
 
   it('should keep the pinned domain tags', () => {
@@ -183,7 +183,7 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: published surface
     Pick<CircuitSurface, 'pure' | 'proof'>
   > = {
     _deliver: { pure: false, proof: true },
-    recoverNote: { pure: true, proof: false },
+    read: { pure: true, proof: false },
   };
 
   it('should keep the pinned circuit surface', () => {
@@ -224,7 +224,7 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: published surface
 // ---------------------------------------------------------------------------
 
 /**
- * The composition appends one slot after the core's three. A wallet reads the
+ * The composition appends one slot after the core's seven. A wallet reads the
  * feed by that index, so the core's layout is re-pinned here in full.
  */
 describe('ConfidentialNoteFungibleTokenDelivery compatibility: composed surface', () => {
@@ -258,15 +258,43 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: composed surface'
         type: { 'type-name': 'Bytes', length: 32 },
       },
       {
-        name: '_deliveries',
+        name: '_isInitialized',
         index: 3,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Boolean' },
+      },
+      {
+        name: '_name',
+        index: 4,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_symbol',
+        index: 5,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_decimals',
+        index: 6,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Uint', maxval: 255 },
+      },
+      {
+        name: '_deliveries',
+        index: 7,
         exported: true,
         storage: 'List',
         type: DELIVERY_SLOT_TYPE,
       },
       {
         name: '_instanceSalt',
-        index: 4,
+        index: 8,
         exported: false,
         storage: 'Cell',
         type: { 'type-name': 'Bytes', length: 32 },
@@ -283,7 +311,7 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: composed surface'
     derivePk: { pure: true, proof: false },
     mint: { pure: false, proof: true },
     nullifierOf: { pure: true, proof: false },
-    recoverNote: { pure: true, proof: false },
+    read: { pure: true, proof: false },
     transfer: { pure: false, proof: true },
   };
 

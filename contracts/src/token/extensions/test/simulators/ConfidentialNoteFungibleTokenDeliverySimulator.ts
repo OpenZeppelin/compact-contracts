@@ -55,7 +55,7 @@ const ConfidentialNoteFungibleTokenDeliverySimulatorBase = createSimulator<
 /**
  * ConfidentialNoteFungibleTokenDelivery (standalone) simulator.
  *
- * Drives the extension with nothing committed. `recoverNote` is pure: call it
+ * Drives the extension with nothing committed. `read` is pure: call it
  * through the artifact's `pureCircuits`, as the core specs do for `commitOf`.
  */
 export class ConfidentialNoteFungibleTokenDeliverySimulator extends ConfidentialNoteFungibleTokenDeliverySimulatorBase {

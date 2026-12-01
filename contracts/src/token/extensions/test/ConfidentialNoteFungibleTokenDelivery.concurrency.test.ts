@@ -196,7 +196,7 @@ describe.skipIf(isLiveBackend())(
       });
       const view = ledger((await harness.snapshot()) as ChargedState);
       const [entry] = [...view.Delivery__deliveries];
-      const { value, nonce } = composed.recoverNote(entry, ek);
+      const { value, nonce } = composed.read(entry, ek);
       holder.wallet.note.inputNote = { value, nonce };
     };
 
@@ -276,8 +276,8 @@ describe.skipIf(isLiveBackend())(
       expect(verdict.outcome).toBe('both-landed');
       expect(view.Delivery__deliveries.length()).toBe(before + 2n);
       const [newest, older] = [...view.Delivery__deliveries];
-      expect(composed.recoverNote(newest, BOB.ek).value).toBe(NOTE_VALUE);
-      expect(composed.recoverNote(older, ALICE.ek).value).toBe(NOTE_VALUE);
+      expect(composed.read(newest, BOB.ek).value).toBe(NOTE_VALUE);
+      expect(composed.read(older, ALICE.ek).value).toBe(NOTE_VALUE);
     });
   },
 );

@@ -79,7 +79,7 @@ const ConfidentialNoteFungibleTokenDeliveredSimulatorBase = createSimulator<
  * Simulator for the core + delivery composition. The constructor mints one
  * note and delivers it, so a deployment already has one leaf and one entry.
  * Every circuit returns nothing: a spec learns the notes it created the way a
- * wallet does, by opening `Delivery__deliveries` with `pureCircuits.recoverNote`.
+ * wallet does, by opening `Delivery__deliveries` with `pureCircuits.read`.
  */
 export class ConfidentialNoteFungibleTokenDeliveredSimulator extends ConfidentialNoteFungibleTokenDeliveredSimulatorBase {
   /** The spender's private inputs. Mutate between calls. */
