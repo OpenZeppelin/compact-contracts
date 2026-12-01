@@ -76,8 +76,9 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
  *   handover to a wrong id, ends minting for good.
- * - A note sent to a contract address cannot be spent: no circuit here
- *   authenticates a contract. `mint` and `transfer` reject such a recipient.
+ * - `mint` and `transfer` reject a contract or zero recipient: no circuit
+ *   here could spend its note.
+ * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts are `sealed`.
  * - The allowlist gates the recipient of `mint` and `transfer` only. Change
  *   returns to the spender, listed or not. A removed account keeps its notes,
@@ -130,6 +131,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import "../../access/Ownable" prefix Ownable_;
   import "../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
   import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
+  import "../../utils/Utils" prefix Utils_;
   import "../../security/AllowlistPrivate"<depth> prefix AllowlistPrivate_;
   import "../../security/Freezelist" prefix Freezelist_;
   import "../extensions/ConfidentialNoteFungibleTokenAudit" prefix Audit_;
@@ -197,7 +199,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    *
    * - Contract is initialized.
    * - The caller is the issuer.
-   * - `recipientPk` is not a ContractAddress.
+   * - `recipientPk` is not a ContractAddress and not zero.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
    *   allowlist root.
    * - `auditKey` is registered.
@@ -219,9 +221,12 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt));
     assert(recipientPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
-    AllowlistPrivate_assertAllowed(recipientPk, recipientAllowPath);
-    const minted = Core__mint(recipientPk, value);
-    Audit__record(auditKey, recipientPk, minted.value, minted.nonce, pad(32, "Custodial:mint"));
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+    AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
+    const minted = Core__mint(recipient, value);
+    Audit__record(auditKey, recipient, minted.value, minted.nonce, pad(32, "Custodial:mint"));
     return minted;
   }
 
@@ -236,7 +241,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - Contract is initialized.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `recipientPk` is not a ContractAddress.
+   * - `recipientPk` is not a ContractAddress and not zero.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
    *   allowlist root. The spender is not checked.
    * - `note` is not frozen.
@@ -266,14 +271,17 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    ): [Core_Note, Core_Note] {
     assert(recipientPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-    AllowlistPrivate_assertAllowed(recipientPk, recipientAllowPath);
+    const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+    AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
     Freezelist_assertNotFrozen(
       left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note)));
-    const notes = Core__transfer(caller.identifier, recipientPk, value, note, path);
-    Audit__record(auditKey, recipientPk, notes[0].value, notes[0].nonce,
+    const notes = Core__transfer(caller.identifier, recipient, value, note, path);
+    Audit__record(auditKey, recipient, notes[0].value, notes[0].nonce,
                   pad(32, "Custodial:transfer:out"));
     Audit__record(auditKey, caller.identifier, notes[1].value, notes[1].nonce,
                   pad(32, "Custodial:transfer:change"));
@@ -554,14 +562,18 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description The note's `commitOf`, for viewers recomputing a commitment.
    *
    * @param {Core_Note} note - The note to commit to.
-   * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key.
+   * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key,
+   * canonicalized before hashing.
    * @return {Bytes<32>} - The commitment stored in the tree.
    */
   export pure circuit commitOf(
                         note: Core_Note,
                         pk: Identifier
                         ): Bytes<32> {
-    return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(note, pk);
+    return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(
+      note,
+      Utils_canonicalize<Bytes<32>, ContractAddress>(pk)
+    );
   }
 
   /**

@@ -55,6 +55,8 @@ pragma language_version >= 0.28.0;
  *   the type its ownership scheme produces, for example `Bytes<32>` (a
  *   public key), `Either<Bytes<32>, ContractAddress>` (a caller's account,
  *   so a contract can own notes), `Field` or `JubjubPoint`.
+ * - A key is hashed as given. A composer whose `T` is an `Either`
+ *   canonicalizes a recipient key before passing it.
  *
  * @dev Compatibility:
  * The wire format is the `"CNFT:commitment"`, `"CNFT:nullifier"` and
@@ -199,7 +201,7 @@ pragma language_version >= 0.28.0;
  *   const caller = AuthPrfPseudonym_authenticate(_noteSalt);
  *   return Core__transfer(
  *     caller.identifier,
- *     recipientPk,
+ *     Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
  *     value,
  *     note,
  *     path
