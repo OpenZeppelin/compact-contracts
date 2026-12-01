@@ -12,10 +12,6 @@ import { ElGamalSimulator } from './simulators/ElGamalSimulator.js';
 const L =
   6554484396890773809930967563523245729705921265872317281365359162392183254199n;
 
-// Compact `Field` modulus (BLS12-381 scalar field).
-const P =
-  52435875175126190479447740508185965837690552500527637822603658699938581184513n;
-
 // A recipient's secret scalar and their derived public key g^ek.
 const EK = 111222333444555n;
 const PK = ecMulGenerator(EK);
@@ -45,7 +41,9 @@ const GOLDEN_CIPHERTEXT = {
     x: 29744007854499136538279777804045376227924513599493318762246204369493933045815n,
     y: 2604409624680019572520314011984821445135836579833696274586703556773097648664n,
   },
-  ct: 92943607126214901997092911019500281461782473933829915198787051090573790098n,
+  cts: [
+    92943607126214901997092911019500281461782473933829915198787051090573790098n,
+  ],
 };
 
 let contract: EcdhMaskSimulator;
@@ -71,7 +69,7 @@ describe('EcdhMask', () => {
       const mask = await contract.kdf(shared.sShared, DOMAIN);
       expect(await contract.encrypt(PK, 1000n, 42n, DOMAIN)).toStrictEqual({
         ephemeralPk: shared.ephemeralPk,
-        ct: (1000n + mask) % P,
+        cts: [(1000n + mask) % U248_BOUND],
       });
     });
   });
@@ -96,9 +94,8 @@ describe('EcdhMask', () => {
     });
 
     it('round-trips the maximum Uint<128> value', async () => {
-      // Recovery is field subtraction (ct - mask), which is exact even if
-      // value + mask wrapped the field modulus, so the max value round-trips
-      // regardless of wrap.
+      // Recovery is subtraction mod 2^248, which is exact even if value + mask
+      // wrapped, so the max value round-trips regardless of wrap.
       const max = (1n << 128n) - 1n;
       const ciphertext = await contract.encrypt(PK, max, 42n, DOMAIN);
       expect(await contract.decrypt(ciphertext, EK, DOMAIN)).toBe(max);
@@ -107,6 +104,18 @@ describe('EcdhMask', () => {
     it('should round-trip the maximum Uint<248> value', async () => {
       const ciphertext = await contract.encrypt(PK, MAX_U248, 42n, DOMAIN);
       expect(await contract.decrypt(ciphertext, EK, DOMAIN)).toBe(MAX_U248);
+    });
+
+    it('should round-trip a value whose padded sum wraps past 2^248', async () => {
+      const value = MAX_U248 - 1000n;
+      const shared = ecdh.deriveShared(PK, 42n);
+      const mask = await contract.kdf(shared.sShared, DOMAIN);
+      expect(value + mask).toBeGreaterThanOrEqual(U248_BOUND);
+
+      const ciphertext = await contract.encrypt(PK, value, 42n, DOMAIN);
+      expect(ciphertext.cts[0]).toBeLessThan(U248_BOUND);
+      expect(ciphertext.cts[0]).toBe(value + mask - U248_BOUND);
+      expect(await contract.decrypt(ciphertext, EK, DOMAIN)).toBe(value);
     });
 
     it('should reject a value of 2^248 at the API boundary', async () => {
@@ -173,24 +182,30 @@ describe('EcdhMask', () => {
       const e = 7n;
       const c1 = await contract.encrypt(PK, 1000n, e, DOMAIN);
       const c2 = await contract.encrypt(PK, 250n, e, DOMAIN);
-      expect(c1.ct - c2.ct).toBe(1000n - 250n);
+      expect((c1.cts[0] - c2.cts[0] + U248_BOUND) % U248_BOUND).toBe(
+        1000n - 250n,
+      );
     });
 
     it('should leak the plaintext difference when two masks share S and domain', async () => {
       // A fresh `e` does not help on the decomposed path: two kdf calls under
       // one `S` and one domain return the same pad.
       const shared = ecdh.deriveShared(PK, 7n);
-      const ct1 = (1000n + (await contract.kdf(shared.sShared, DOMAIN))) % P;
-      const ct2 = (250n + (await contract.kdf(shared.sShared, DOMAIN))) % P;
-      expect(ct1 - ct2).toBe(1000n - 250n);
+      const ct1 =
+        (1000n + (await contract.kdf(shared.sShared, DOMAIN))) % U248_BOUND;
+      const ct2 =
+        (250n + (await contract.kdf(shared.sShared, DOMAIN))) % U248_BOUND;
+      expect((ct1 - ct2 + U248_BOUND) % U248_BOUND).toBe(1000n - 250n);
     });
 
     it('should leak the plaintext difference when two kdfFromDigest calls share a digest and domain', async () => {
       const shared = ecdh.deriveShared(PK, 7n);
       const digest = await contract.pointDigest(shared.sShared);
-      const ct1 = (1000n + (await contract.kdfFromDigest(digest, DOMAIN))) % P;
-      const ct2 = (250n + (await contract.kdfFromDigest(digest, DOMAIN))) % P;
-      expect(ct1 - ct2).toBe(1000n - 250n);
+      const ct1 =
+        (1000n + (await contract.kdfFromDigest(digest, DOMAIN))) % U248_BOUND;
+      const ct2 =
+        (250n + (await contract.kdfFromDigest(digest, DOMAIN))) % U248_BOUND;
+      expect((ct1 - ct2 + U248_BOUND) % U248_BOUND).toBe(1000n - 250n);
     });
 
     it('should not leak the plaintext difference under a distinct domain per value', async () => {
@@ -199,10 +214,12 @@ describe('EcdhMask', () => {
       const shared = ecdh.deriveShared(PK, 7n);
       const digest = await contract.pointDigest(shared.sShared);
       const ct1 =
-        (1000n + (await contract.kdfFromDigest(digest, domain('a')))) % P;
+        (1000n + (await contract.kdfFromDigest(digest, domain('a')))) %
+        U248_BOUND;
       const ct2 =
-        (250n + (await contract.kdfFromDigest(digest, domain('b')))) % P;
-      expect(ct1 - ct2).not.toBe(1000n - 250n);
+        (250n + (await contract.kdfFromDigest(digest, domain('b')))) %
+        U248_BOUND;
+      expect((ct1 - ct2 + U248_BOUND) % U248_BOUND).not.toBe(1000n - 250n);
     });
   });
 
@@ -224,9 +241,8 @@ describe('EcdhMask', () => {
 
     it('rejects an identity ephemeral on decrypt', async () => {
       // The shape encrypt can never emit. Its mask is kdf(identity, domain), a
-      // public constant, and ct - mask lands just under the field modulus, far
-      // above any Uint<248> value.
-      const placeholder = { ephemeralPk: ecMulGenerator(0n), ct: 0n };
+      // public constant.
+      const placeholder = { ephemeralPk: ecMulGenerator(0n), cts: [0n] };
       await expect(contract.decrypt(placeholder, EK, DOMAIN)).rejects.toThrow(
         'EcdhMask: identity ephemeral',
       );
@@ -237,14 +253,14 @@ describe('EcdhMask', () => {
     it('distinct ephemerals yield distinct ciphertexts for the same value', async () => {
       const c1 = await contract.encrypt(PK, 1000n, 1n, DOMAIN);
       const c2 = await contract.encrypt(PK, 1000n, 2n, DOMAIN);
-      expect(c1.ct).not.toBe(c2.ct);
+      expect(c1.cts[0]).not.toBe(c2.cts[0]);
       expect(c1.ephemeralPk).not.toEqual(c2.ephemeralPk);
     });
 
     it('distinct values yield distinct ciphertexts under the same ephemeral', async () => {
       const c1 = await contract.encrypt(PK, 1000n, 5n, DOMAIN);
       const c2 = await contract.encrypt(PK, 2000n, 5n, DOMAIN);
-      expect(c1.ct).not.toBe(c2.ct);
+      expect(c1.cts[0]).not.toBe(c2.cts[0]);
     });
 
     it('does not recover the value under the wrong secret key', async () => {
@@ -307,7 +323,7 @@ describe('EcdhMask', () => {
 
     it('produces a mask below 2^248 (hiding-margin regression)', async () => {
       // The pad must cover the whole Uint<248> plaintext range, and the
-      // module's hiding bounds are stated for [0, 2^248), the
+      // module's hiding claim assumes a mask in [0, 2^248), the
       // degradeToTransient range. Pin that stdlib behavior over several points
       // so a regression surfaces here.
       const bound = 1n << 248n;

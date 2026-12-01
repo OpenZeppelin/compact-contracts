@@ -36,12 +36,12 @@ export circuit encrypt(
                       value: Uint<248>,
                       e: JubjubScalar,
                       domain: Bytes<32>
-                      ): EcdhMask_Ciphertext {
+                      ): EcdhMask_Ciphertext<1> {
   _invocations.increment(1);
   return EcdhMask_encrypt(recipientPk, value, e, domain);
 }
 
-export circuit decrypt(ciphertext: EcdhMask_Ciphertext, ekScalar: JubjubScalar, domain: Bytes<32>): Field {
+export circuit decrypt(ciphertext: EcdhMask_Ciphertext<1>, ekScalar: JubjubScalar, domain: Bytes<32>): Uint<248> {
   _invocations.increment(1);
   return EcdhMask_decrypt(ciphertext, ekScalar, domain);
 }
