@@ -4,11 +4,11 @@
  *
  * Neither the unit nor the property suite says anything about an arbitrary
  * SEQUENCE: that after any interleaving of mint, transfer, burn and seize, the
- * auditor's scan of the whole trail finds exactly the notes the ledger holds,
- * one record per leaf, and the trail has only grown at its head.
+ * auditor's scan of its whole list finds exactly the notes the ledger holds,
+ * one record per leaf, and the list has only grown at its head.
  *
  * The model learns each note from the circuit's return value. The auditor
- * learns it from the trail alone, under the audit scalar. The two are compared
+ * learns it from its list alone, under the audit scalar. The two are compared
  * after every step, so neither is checked against itself. Conservation is
  * checked per operation, as in the core's suite.
  *
@@ -164,14 +164,17 @@ describe.skipIf(isLiveBackend())(
   () => {
     let audited: ConfidentialNoteFungibleTokenAuditedSimulator;
 
-    const trail = async (): Promise<AuditRecord[]> => [
-      ...(await audited.getPublicState()).Audit__auditTrail,
+    const trail = (): Promise<AuditRecord[]> => audited.trailOf(AUDIT_KEY);
+
+    /** The audit key's list in `state`, newest first. */
+    const listIn = (state: Ledger): AuditRecord[] => [
+      ...state.Audit__auditTrails.lookup(AUDIT_KEY),
     ];
 
     /** The auditor's scan: every record must pass the filter and hit a leaf. */
     const scan = (state: Ledger): Audited[] =>
-      [...state.Audit__auditTrail].map((record) => {
-        const r = composed.recoverRecord(record, AUDIT_SCALAR);
+      listIn(state).map((record) => {
+        const r = composed.read(record, AUDIT_SCALAR);
         expect(r.value).toBeLessThan(U128);
         expect(r.ownerLo).toBeLessThan(U128);
         expect(r.ownerHi).toBeLessThan(U128);
@@ -199,7 +202,7 @@ describe.skipIf(isLiveBackend())(
       audited = await ConfidentialNoteFungibleTokenAuditedSimulator.create({
         auditKey: AUDIT_KEY,
       });
-      const note = await audited.mint(PARTIES.ALICE.pk, opening);
+      const note = await audited.mint(PARTIES.ALICE.pk, opening, AUDIT_KEY);
       const model: Model = { outputs: [], supply: opening, spent: [] };
       credit(model, 'ALICE', note);
       return model;
@@ -211,10 +214,10 @@ describe.skipIf(isLiveBackend())(
       before: AuditRecord[],
     ): Promise<void> => {
       const state = await audited.getPublicState();
-      const records = [...state.Audit__auditTrail];
+      const records = listIn(state);
 
       // Completeness: one record per leaf.
-      expect(state.Audit__auditTrail.length()).toBe(
+      expect(state.Audit__auditTrails.lookup(AUDIT_KEY).length()).toBe(
         state.Core__commitments.firstFree(),
       );
       expect(records).toHaveLength(model.outputs.length);
@@ -247,7 +250,7 @@ describe.skipIf(isLiveBackend())(
     /** Applies one operation to both the contract and the model. */
     const step = async (op: Op, model: Model): Promise<void> => {
       if (op.kind === 'mint') {
-        const note = await audited.mint(PARTIES[op.to].pk, op.value);
+        const note = await audited.mint(PARTIES[op.to].pk, op.value, AUDIT_KEY);
         expect(note.value).toBe(op.value);
         model.supply += op.value;
         credit(model, op.to, note);
@@ -264,6 +267,7 @@ describe.skipIf(isLiveBackend())(
           PARTIES[recovery].pk,
           held.note,
           await pathOf(held.note, held.owner),
+          AUDIT_KEY,
         );
         expect(seized.value).toBe(held.note.value);
         markSpent(model, held);
@@ -283,8 +287,14 @@ describe.skipIf(isLiveBackend())(
       if (value > input.value) {
         await expectRejection(
           op.kind === 'transfer'
-            ? audited.transfer(PARTIES[other(actor)].pk, value, input, path)
-            : audited.burn(value, input, path),
+            ? audited.transfer(
+                PARTIES[other(actor)].pk,
+                value,
+                input,
+                path,
+                AUDIT_KEY,
+              )
+            : audited.burn(value, input, path, AUDIT_KEY),
           'ConfidentialNoteFungibleToken: insufficient note value',
         );
         return;
@@ -296,6 +306,7 @@ describe.skipIf(isLiveBackend())(
           value,
           input,
           path,
+          AUDIT_KEY,
         );
         expect(out.value).toBe(value);
         expect(out.value + change.value).toBe(input.value);
@@ -303,7 +314,7 @@ describe.skipIf(isLiveBackend())(
         credit(model, other(actor), out);
         credit(model, actor, change);
       } else {
-        const change = await audited.burn(value, input, path);
+        const change = await audited.burn(value, input, path, AUDIT_KEY);
         expect(change.value).toBe(input.value - value);
         model.supply -= value;
         markSpent(model, held);
@@ -341,7 +352,7 @@ describe.skipIf(isLiveBackend())(
           for (const { owner, note } of model.spent) {
             audited.wallet.secretKey = PARTIES[owner].sk;
             await expectRejection(
-              audited.burn(0n, note, await pathOf(note, owner)),
+              audited.burn(0n, note, await pathOf(note, owner), AUDIT_KEY),
               'ConfidentialNoteFungibleToken: note already spent',
             );
           }

@@ -1,53 +1,51 @@
 // TEST-ONLY. Mock for the ConfidentialNoteFungibleTokenAudit extension in
-// isolation: `_audit` and `_setAuditKey` are re-exported ungated, so anyone can
-// push a record or rotate the key. The extension imports no token module, so
-// nothing here is committed. DO NOT deploy this mock.
+// isolation: `_addAuditor`, `_removeAuditor` and `_record` are re-exported
+// ungated, so anyone can register a key or push a record. The extension
+// imports no token module, so nothing here is committed. DO NOT deploy this
+// mock.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
 import "../../ConfidentialNoteFungibleTokenAudit" prefix Audit_;
+import { Uint256 } from "../../../../math/Uint256";
+import "../../../../math/Uint256" prefix Uint256_;
 
 export { ContractAddress, Either };
 
 export { Audit_AuditRecord, Audit_RecoveredRecord };
 
-export { Audit__isInitialized, Audit__auditKey, Audit__auditTrail };
+export { Audit__auditTrails };
 
-// `inits` is how many times the constructor calls `initialize`: 0 leaves the
-// contract uninitialized, 2 reaches the guard against a second call.
-constructor(auditKey: JubjubPoint, inits: Uint<8>) {
-  if (disclose(inits) >= 1) {
-    Audit_initialize(auditKey);
-  }
-  if (disclose(inits) >= 2) {
-    Audit_initialize(auditKey);
-  }
+export circuit _addAuditor(auditKey: JubjubPoint): [] {
+  return Audit__addAuditor(auditKey);
 }
 
-export circuit _setAuditKey(newAuditKey: JubjubPoint): [] {
-  return Audit__setAuditKey(newAuditKey);
+export circuit _removeAuditor(auditKey: JubjubPoint): [] {
+  return Audit__removeAuditor(auditKey);
 }
 
-export circuit _audit(
+export circuit _record(
+  auditKey: JubjubPoint,
   owner: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
   nonce: Field,
   slot: Bytes<32>,
 ): [] {
-  return Audit__audit(owner, value, nonce, slot);
+  return Audit__record(auditKey, owner, value, nonce, slot);
 }
 
-export pure circuit recoverRecord(
+export pure circuit read(
   record: Audit_AuditRecord,
   auditScalar: JubjubScalar,
 ): Audit_RecoveredRecord {
-  return Audit_recoverRecord(record, auditScalar);
+  return Audit_read(record, auditScalar);
 }
 
+// The composer's own limb join, not a module circuit.
 export pure circuit ownerOf(
   ownerLo: Uint<128>,
   ownerHi: Uint<128>,
 ): Either<Bytes<32>, ContractAddress> {
-  return Audit_ownerOf(ownerLo, ownerHi);
+  return left<Bytes<32>, ContractAddress>(Uint256_toBytes32(Uint256 { low: ownerLo, high: ownerHi }));
 }

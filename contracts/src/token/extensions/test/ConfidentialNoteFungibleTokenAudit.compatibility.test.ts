@@ -74,7 +74,7 @@ const OPENING = {
   ownerHi: 0x201f1e1d1c1b1a191817161514131211n,
 };
 
-/** `_audit(OWNER, 100, 7, SLOT)` to `AUDIT_KEY` under `FIXED_SEED`. */
+/** `_record(OWNER, 100, 7, SLOT)` to `AUDIT_KEY` under `FIXED_SEED`. */
 const PINNED_RECORD: AuditRecord = {
   ephemeralPk: {
     x: 17530982455774205817789485183882719593217766861558650112259485547548893229129n,
@@ -149,16 +149,16 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: wire format', () => 
 
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenAuditSimulator.create({
-      auditKey: AUDIT_KEY,
       wallet: { auditSeed: FIXED_SEED },
     });
+    await token._addAuditor(AUDIT_KEY);
   });
 
   // Deploys, since the pad runs inside a circuit. On live it proves the
   // deployed bytecode pads as the local artifact does.
   it('should pad a known note to the pinned record', async () => {
-    await token._audit(OWNER, OPENING.value, OPENING.nonce, SLOT);
-    const [record] = [...(await token.getPublicState()).Audit__auditTrail];
+    await token._record(AUDIT_KEY, OWNER, OPENING.value, OPENING.nonce, SLOT);
+    const [record] = await token.trailOf(AUDIT_KEY);
 
     expect(record).toStrictEqual(PINNED_RECORD);
   });
@@ -166,7 +166,7 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: wire format', () => 
   // Pure, so it pins the auditor side on its own: the shared point, the four
   // tags, the modular pad and the limb order, without a deployment.
   it('should open the pinned record to the known note and owner limbs', () => {
-    const opened = audit.recoverRecord(PINNED_RECORD, AUDIT_SCALAR);
+    const opened = audit.read(PINNED_RECORD, AUDIT_SCALAR);
 
     expect(opened).toStrictEqual(OPENING);
     expect(audit.ownerOf(opened.ownerLo, opened.ownerHi)).toStrictEqual(OWNER);
@@ -212,30 +212,15 @@ const AUDIT_RECORD_TYPE = {
   ],
 };
 
-/** The module's three slots, from `first` on. */
-const auditSlots = (first: number) => [
-  {
-    name: '_isInitialized',
-    index: first,
-    exported: true,
-    storage: 'Cell',
-    type: { 'type-name': 'Boolean' },
-  },
-  {
-    name: '_auditKey',
-    index: first + 1,
-    exported: true,
-    storage: 'Cell',
-    type: { 'type-name': 'JubjubPoint' },
-  },
-  {
-    name: '_auditTrail',
-    index: first + 2,
-    exported: true,
-    storage: 'List',
-    type: AUDIT_RECORD_TYPE,
-  },
-];
+/** The module's one slot, at `index`: each key to its own list. */
+const auditSlot = (index: number) => ({
+  name: '_auditTrails',
+  index,
+  exported: true,
+  storage: 'Map',
+  key: { 'type-name': 'JubjubPoint' },
+  value: { 'type-name': 'List', type: AUDIT_RECORD_TYPE },
+});
 
 describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', () => {
   const contractInfo = () =>
@@ -244,17 +229,18 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
     );
 
   it('should keep the pinned ledger layout', () => {
-    expect(ledgerSlots(contractInfo())).toStrictEqual(auditSlots(0));
+    expect(ledgerSlots(contractInfo())).toStrictEqual([auditSlot(0)]);
   });
 
   const SURFACE: Exhaustive<
     NameOf<Circuits<never>>,
     Pick<CircuitSurface, 'pure' | 'proof'>
   > = {
-    _audit: { pure: false, proof: true },
-    _setAuditKey: { pure: false, proof: true },
+    _addAuditor: { pure: false, proof: true },
+    _record: { pure: false, proof: true },
+    _removeAuditor: { pure: false, proof: true },
     ownerOf: { pure: true, proof: false },
-    recoverRecord: { pure: true, proof: false },
+    read: { pure: true, proof: false },
   };
 
   it('should keep the pinned circuit surface', () => {
@@ -271,8 +257,9 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
       .map(({ name }) => name);
 
     const declared: Exhaustive<NameOf<ProvableCircuits<never>>> = {
-      _audit: true,
-      _setAuditKey: true,
+      _addAuditor: true,
+      _record: true,
+      _removeAuditor: true,
     };
 
     expect(provable).toStrictEqual(Object.keys(declared).sort(byCodeUnit));
@@ -284,9 +271,7 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
       .map(({ name }) => `Audit_${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
-      Audit__auditKey: true,
-      Audit__auditTrail: true,
-      Audit__isInitialized: true,
+      Audit__auditTrails: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());
@@ -298,8 +283,8 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
 // ---------------------------------------------------------------------------
 
 /**
- * The composition appends three slots after the core's three. An auditor reads
- * the trail by that index, so the core's layout is re-pinned here in full.
+ * The composition appends one slot after the core's seven. An auditor reads
+ * its list by that index, so the core's layout is re-pinned here in full.
  */
 describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', () => {
   const contractInfo = () =>
@@ -331,10 +316,38 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', (
         storage: 'Set',
         type: { 'type-name': 'Bytes', length: 32 },
       },
-      ...auditSlots(3),
+      {
+        name: '_isInitialized',
+        index: 3,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Boolean' },
+      },
+      {
+        name: '_name',
+        index: 4,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_symbol',
+        index: 5,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_decimals',
+        index: 6,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Uint', maxval: 255 },
+      },
+      auditSlot(7),
       {
         name: '_noteSalt',
-        index: 6,
+        index: 8,
         exported: false,
         storage: 'Cell',
         type: { 'type-name': 'Bytes', length: 32 },
@@ -346,14 +359,15 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', (
     NameOf<ComposedCircuits<never>>,
     Pick<CircuitSurface, 'pure' | 'proof'>
   > = {
-    _setAuditKey: { pure: false, proof: true },
+    _addAuditor: { pure: false, proof: true },
+    _removeAuditor: { pure: false, proof: true },
     burn: { pure: false, proof: true },
     commitOf: { pure: true, proof: false },
     deriveIdentifier: { pure: true, proof: false },
     mint: { pure: false, proof: true },
     nullifierOf: { pure: true, proof: false },
     ownerOf: { pure: true, proof: false },
-    recoverRecord: { pure: true, proof: false },
+    read: { pure: true, proof: false },
     seize: { pure: false, proof: true },
     transfer: { pure: false, proof: true },
   };
@@ -372,7 +386,8 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', (
       .map(({ name }) => name);
 
     const declared: Exhaustive<NameOf<ComposedProvableCircuits<never>>> = {
-      _setAuditKey: true,
+      _addAuditor: true,
+      _removeAuditor: true,
       burn: true,
       mint: true,
       seize: true,
@@ -386,15 +401,11 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', (
     const exported = ledgerSlots(contractInfo())
       .filter(({ exported }) => exported)
       .map(({ name }) =>
-        name.startsWith('_audit') || name === '_isInitialized'
-          ? `Audit_${name}`
-          : `Core_${name}`,
+        name === '_auditTrails' ? `Audit_${name}` : `Core_${name}`,
       );
 
     const declared: Exhaustive<NameOf<ComposedLedger>> = {
-      Audit__auditKey: true,
-      Audit__auditTrail: true,
-      Audit__isInitialized: true,
+      Audit__auditTrails: true,
       Core__commitments: true,
       Core__issuedNonces: true,
       Core__nullifiers: true,

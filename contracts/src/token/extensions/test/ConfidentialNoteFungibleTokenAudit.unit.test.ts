@@ -1,4 +1,7 @@
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import {
+  ecMulGenerator,
+  type JubjubPoint,
+} from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
@@ -38,8 +41,10 @@ const ZERO = new Uint8Array(32);
 
 const AUDIT_SCALAR = 111222333444555n;
 const OTHER_SCALAR = 999888777666555n;
+const THIRD_SCALAR = 123123123123123n;
 const AUDIT_KEY = ecMulGenerator(AUDIT_SCALAR);
 const OTHER_KEY = ecMulGenerator(OTHER_SCALAR);
+const THIRD_KEY = ecMulGenerator(THIRD_SCALAR);
 const IDENTITY = ecMulGenerator(0n);
 
 const keyArm = (bytes: Uint8Array): Identifier => ({
@@ -68,11 +73,10 @@ const FIXED_SEED = bytes32('FIXED-AUDIT-SEED');
 const NOTE = { value: 100n, nonce: 7n };
 
 const ERR = {
-  alreadyInitialized:
-    'ConfidentialNoteFungibleTokenAudit: contract already initialized',
-  notInitialized:
-    'ConfidentialNoteFungibleTokenAudit: contract not initialized',
   identityKey: 'ConfidentialNoteFungibleTokenAudit: identity audit key',
+  alreadyRegistered:
+    'ConfidentialNoteFungibleTokenAudit: auditor already registered',
+  unknownAuditor: 'ConfidentialNoteFungibleTokenAudit: unknown auditor',
   contractOwner: 'ConfidentialNoteFungibleTokenAudit: contract owner',
   nonCanonicalOwner: 'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
   identityEphemeral: 'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
@@ -86,81 +90,59 @@ const passesFilter = (r: RecoveredRecord): boolean =>
 
 let token: ConfidentialNoteFungibleTokenAuditSimulator;
 
-/** The trail, newest first. */
-const records = async (): Promise<AuditRecord[]> => [
-  ...(await token.getPublicState()).Audit__auditTrail,
-];
+/** The list of `key`, newest first. Empty when the key is unregistered. */
+const records = (key: JubjubPoint = AUDIT_KEY): Promise<AuditRecord[]> =>
+  token.trailOf(key);
 
-const trailLength = async (): Promise<bigint> =>
-  (await token.getPublicState()).Audit__auditTrail.length();
+const trailLength = async (key: JubjubPoint = AUDIT_KEY): Promise<bigint> =>
+  BigInt((await records(key)).length);
 
-const deploy = (inits = 1n, auditSeed?: Uint8Array) =>
-  ConfidentialNoteFungibleTokenAuditSimulator.create({
-    auditKey: AUDIT_KEY,
-    inits,
+const isRegistered = async (key: JubjubPoint): Promise<boolean> =>
+  (await token.getPublicState()).Audit__auditTrails.member(key);
+
+const registrySize = async (): Promise<bigint> =>
+  (await token.getPublicState()).Audit__auditTrails.size();
+
+/** A standalone mock with `AUDIT_KEY` registered. */
+const deploy = async (auditSeed?: Uint8Array) => {
+  const deployed = await ConfidentialNoteFungibleTokenAuditSimulator.create({
     wallet: { auditSeed },
   });
+  await deployed._addAuditor(AUDIT_KEY);
+  return deployed;
+};
 
 // ---------------------------------------------------------------------------
-// initialize
+// No auditor registered
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit: initialize', () => {
-  it('should store the key and set the flag', async () => {
-    token = await deploy();
+describe('ConfidentialNoteFungibleTokenAudit: no auditor registered', () => {
+  beforeEach(async () => {
+    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
+  });
+
+  it('should start with no key', async () => {
     const state = await token.getPublicState();
 
-    expect(state.Audit__isInitialized).toBe(true);
-    expect(state.Audit__auditKey).toStrictEqual(AUDIT_KEY);
-    expect(state.Audit__auditTrail.length()).toBe(0n);
+    expect(state.Audit__auditTrails.isEmpty()).toBe(true);
+    expect(state.Audit__auditTrails.member(AUDIT_KEY)).toBe(false);
   });
 
-  it('should leave the flag unset when the constructor skips it', async () => {
-    token = await deploy(0n);
-
-    expect((await token.getPublicState()).Audit__isInitialized).toBe(false);
-  });
-
-  it('should not run twice', async () => {
-    await expectRejection(deploy(2n), ERR.alreadyInitialized);
-  });
-
-  it('should not accept the identity point as the key', async () => {
-    await expectRejection(
-      ConfidentialNoteFungibleTokenAuditSimulator.create({
-        auditKey: IDENTITY,
-      }),
-      ERR.identityKey,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Before initialize
-// ---------------------------------------------------------------------------
-
-describe('ConfidentialNoteFungibleTokenAudit: before initialize', () => {
-  beforeEach(async () => {
-    token = await deploy(0n);
-  });
-
+  // The registry check runs first, so it wins over a bad owner.
   it.each([
     {
-      circuit: '_setAuditKey',
-      call: () => token._setAuditKey(OTHER_KEY),
+      circuit: '_record',
+      call: () => token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT),
     },
     {
-      circuit: '_setAuditKey with the identity point',
-      call: () => token._setAuditKey(IDENTITY),
+      circuit: '_record to the identity point',
+      call: () => token._record(IDENTITY, OWNER, NOTE.value, NOTE.nonce, SLOT),
     },
     {
-      circuit: '_audit',
-      call: () => token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT),
-    },
-    {
-      circuit: '_audit with a contract owner',
+      circuit: '_record with a contract owner',
       call: () =>
-        token._audit(
+        token._record(
+          AUDIT_KEY,
           contractArm(bytes32('CONTRACT')),
           NOTE.value,
           NOTE.nonce,
@@ -168,104 +150,187 @@ describe('ConfidentialNoteFungibleTokenAudit: before initialize', () => {
         ),
     },
   ])('should fail $circuit', async ({ call }) => {
-    await expectRejection(call(), ERR.notInitialized);
+    await expectRejection(call(), ERR.unknownAuditor);
 
-    const state = await token.getPublicState();
-    expect(state.Audit__isInitialized).toBe(false);
-    expect(state.Audit__auditTrail.length()).toBe(0n);
+    expect(await registrySize()).toBe(0n);
   });
 });
 
 // ---------------------------------------------------------------------------
-// _setAuditKey
+// _addAuditor
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit: _setAuditKey', () => {
+describe('ConfidentialNoteFungibleTokenAudit: _addAuditor', () => {
+  beforeEach(async () => {
+    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
+  });
+
+  it('should register a key with an empty list', async () => {
+    await token._addAuditor(AUDIT_KEY);
+    const state = await token.getPublicState();
+
+    expect(state.Audit__auditTrails.size()).toBe(1n);
+    expect(state.Audit__auditTrails.member(AUDIT_KEY)).toBe(true);
+    expect(state.Audit__auditTrails.member(OTHER_KEY)).toBe(false);
+    expect(state.Audit__auditTrails.lookup(AUDIT_KEY).length()).toBe(0n);
+    expect(state.Audit__auditTrails.lookup(AUDIT_KEY).head().is_some).toBe(
+      false,
+    );
+  });
+
+  it('should not accept the identity point as the key', async () => {
+    await expectRejection(token._addAuditor(IDENTITY), ERR.identityKey);
+
+    expect(await registrySize()).toBe(0n);
+  });
+
+  it('should not register a key twice and should keep its list', async () => {
+    await token._addAuditor(AUDIT_KEY);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const before = await records();
+
+    await expectRejection(token._addAuditor(AUDIT_KEY), ERR.alreadyRegistered);
+    expect(await records()).toStrictEqual(before);
+    expect(await registrySize()).toBe(1n);
+  });
+
+  it('should register a second key and leave the first list untouched', async () => {
+    await token._addAuditor(AUDIT_KEY);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const before = await records();
+    await token._addAuditor(OTHER_KEY);
+
+    expect(await registrySize()).toBe(2n);
+    expect(await records()).toStrictEqual(before);
+    expect(await records(OTHER_KEY)).toStrictEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// _removeAuditor
+// ---------------------------------------------------------------------------
+
+describe('ConfidentialNoteFungibleTokenAudit: _removeAuditor', () => {
   beforeEach(async () => {
     token = await deploy();
   });
 
-  it('should replace the key', async () => {
-    await token._setAuditKey(OTHER_KEY);
+  it('should drop the key and its list', async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._removeAuditor(AUDIT_KEY);
+    const state = await token.getPublicState();
 
-    expect((await token.getPublicState()).Audit__auditKey).toStrictEqual(
-      OTHER_KEY,
+    expect(state.Audit__auditTrails.member(AUDIT_KEY)).toBe(false);
+    expect(state.Audit__auditTrails.isEmpty()).toBe(true);
+    // The generated accessor has no entry left to read.
+    expect(() => state.Audit__auditTrails.lookup(AUDIT_KEY)).toThrow(
+      'Map value undefined',
     );
+    expect(await token.trailOf(AUDIT_KEY)).toStrictEqual([]);
   });
 
-  it('should not accept the identity point and should keep the old key', async () => {
-    await expectRejection(token._setAuditKey(IDENTITY), ERR.identityKey);
+  it('should not record to a removed key', async () => {
+    await token._removeAuditor(AUDIT_KEY);
 
-    expect((await token.getPublicState()).Audit__auditKey).toStrictEqual(
-      AUDIT_KEY,
+    await expectRejection(
+      token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT),
+      ERR.unknownAuditor,
     );
+    expect(await registrySize()).toBe(0n);
   });
 
-  it('should accept the current key', async () => {
-    await token._setAuditKey(AUDIT_KEY);
-
-    expect((await token.getPublicState()).Audit__auditKey).toStrictEqual(
-      AUDIT_KEY,
-    );
-  });
-
-  it('should leave the trail untouched', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+  it('should leave the state unchanged when the key is not registered', async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const before = await records();
-    await token._setAuditKey(OTHER_KEY);
 
+    await token._removeAuditor(OTHER_KEY);
+    await token._removeAuditor(OTHER_KEY);
+
+    expect(await registrySize()).toBe(1n);
+    expect(await isRegistered(OTHER_KEY)).toBe(false);
     expect(await records()).toStrictEqual(before);
+  });
+
+  it('should withdraw one key and keep the others', async () => {
+    await token._addAuditor(OTHER_KEY);
+    await token._record(OTHER_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const kept = await records(OTHER_KEY);
+    await token._removeAuditor(AUDIT_KEY);
+
+    expect(await isRegistered(AUDIT_KEY)).toBe(false);
+    expect(await isRegistered(OTHER_KEY)).toBe(true);
+    expect(await records(OTHER_KEY)).toStrictEqual(kept);
+  });
+
+  it('should register a key again after removal with an empty list', async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._removeAuditor(AUDIT_KEY);
+    await token._addAuditor(AUDIT_KEY);
+
+    expect(await trailLength()).toBe(0n);
+    await token._record(AUDIT_KEY, OWNER, 1n, 11n, SLOT);
+    const [record] = await records();
+    expect(await trailLength()).toBe(1n);
+    expect(audit.read(record, AUDIT_SCALAR)).toStrictEqual({
+      value: 1n,
+      nonce: 11n,
+      ownerLo: OWNER_LO,
+      ownerHi: OWNER_HI,
+    });
   });
 });
 
 // ---------------------------------------------------------------------------
-// _audit
+// _record
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
+describe('ConfidentialNoteFungibleTokenAudit: _record', () => {
   beforeEach(async () => {
     token = await deploy();
   });
 
   it('should start with an empty trail', async () => {
-    const state = await token.getPublicState();
+    const trail = (await token.getPublicState()).Audit__auditTrails.lookup(
+      AUDIT_KEY,
+    );
 
-    expect(state.Audit__auditTrail.length()).toBe(0n);
-    expect(state.Audit__auditTrail.head().is_some).toBe(false);
+    expect(trail.length()).toBe(0n);
+    expect(trail.head().is_some).toBe(false);
   });
 
   it('should add one record per call, newest first', async () => {
-    await token._audit(OWNER, 1n, 11n, SLOT);
-    await token._audit(OTHER_OWNER, 2n, 22n, SLOT);
+    await token._record(AUDIT_KEY, OWNER, 1n, 11n, SLOT);
+    await token._record(AUDIT_KEY, OTHER_OWNER, 2n, 22n, SLOT);
 
     const [newest, oldest] = await records();
     expect(await trailLength()).toBe(2n);
-    expect(audit.recoverRecord(newest, AUDIT_SCALAR)).toMatchObject({
+    expect(audit.read(newest, AUDIT_SCALAR)).toMatchObject({
       value: 2n,
       nonce: 22n,
     });
-    expect(audit.recoverRecord(oldest, AUDIT_SCALAR)).toMatchObject({
+    expect(audit.read(oldest, AUDIT_SCALAR)).toMatchObject({
       value: 1n,
       nonce: 11n,
     });
     expect(
-      (await token.getPublicState()).Audit__auditTrail.head().value,
+      (await token.getPublicState()).Audit__auditTrails.lookup(AUDIT_KEY).head()
+        .value,
     ).toStrictEqual(newest);
   });
 
   it('should leave earlier records untouched', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const [first] = await records();
-    await token._audit(OTHER_OWNER, 5n, 55n, OTHER_SLOT);
+    await token._record(AUDIT_KEY, OTHER_OWNER, 5n, 55n, OTHER_SLOT);
 
     expect((await records())[1]).toStrictEqual(first);
   });
 
   it('should open to the value, the nonce and the two owner limbs under the audit scalar', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const [record] = await records();
 
-    expect(audit.recoverRecord(record, AUDIT_SCALAR)).toStrictEqual({
+    expect(audit.read(record, AUDIT_SCALAR)).toStrictEqual({
       value: NOTE.value,
       nonce: NOTE.nonce,
       ownerLo: OWNER_LO,
@@ -274,9 +339,9 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
   });
 
   it('should round-trip the owner through ownerOf', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const [record] = await records();
-    const { ownerLo, ownerHi } = audit.recoverRecord(record, AUDIT_SCALAR);
+    const { ownerLo, ownerHi } = audit.read(record, AUDIT_SCALAR);
 
     expect(audit.ownerOf(ownerLo, ownerHi)).toStrictEqual(OWNER);
   });
@@ -285,9 +350,11 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
   // a wider ciphertext atom breaks.
   it('should open the widest record through head() with every ciphertext below 2^248', async () => {
     const widest = keyArm(new Uint8Array(32).fill(0xff));
-    await token._audit(widest, U128 - 1n, U248 - 1n, SLOT);
-    const state = await token.getPublicState();
-    const [record] = [...state.Audit__auditTrail];
+    await token._record(AUDIT_KEY, widest, U128 - 1n, U248 - 1n, SLOT);
+    const trail = (await token.getPublicState()).Audit__auditTrails.lookup(
+      AUDIT_KEY,
+    );
+    const [record] = [...trail];
 
     for (const ct of [
       record.valueCt,
@@ -298,8 +365,8 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
       expect(ct).toBeLessThan(U248);
     }
     expect(record.ownerLoCt).not.toBe(record.ownerHiCt);
-    expect(state.Audit__auditTrail.head().value).toStrictEqual(record);
-    const opened = audit.recoverRecord(record, AUDIT_SCALAR);
+    expect(trail.head().value).toStrictEqual(record);
+    const opened = audit.read(record, AUDIT_SCALAR);
     expect(opened).toStrictEqual({
       value: U128 - 1n,
       nonce: U248 - 1n,
@@ -315,10 +382,10 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
     const bytes = new Uint8Array(32);
     bytes[0] = 5;
     bytes[16] = 5;
-    await token._audit(keyArm(bytes), 5n, 5n, SLOT);
+    await token._record(AUDIT_KEY, keyArm(bytes), 5n, 5n, SLOT);
     const [record] = await records();
 
-    expect(audit.recoverRecord(record, AUDIT_SCALAR)).toStrictEqual({
+    expect(audit.read(record, AUDIT_SCALAR)).toStrictEqual({
       value: 5n,
       nonce: 5n,
       ownerLo: 5n,
@@ -335,26 +402,29 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
   });
 
   it('should open a zero-value record with a zero nonce', async () => {
-    await token._audit(OWNER, 0n, 0n, SLOT);
+    await token._record(AUDIT_KEY, OWNER, 0n, 0n, SLOT);
     const [record] = await records();
 
-    expect(audit.recoverRecord(record, AUDIT_SCALAR)).toMatchObject({
+    expect(audit.read(record, AUDIT_SCALAR)).toMatchObject({
       value: 0n,
       nonce: 0n,
     });
   });
 
   it('should record a zero key owner', async () => {
-    await token._audit(keyArm(ZERO), NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, keyArm(ZERO), NOTE.value, NOTE.nonce, SLOT);
     const [record] = await records();
-    const opened = audit.recoverRecord(record, AUDIT_SCALAR);
+    const opened = audit.read(record, AUDIT_SCALAR);
 
     expect(opened).toStrictEqual({ ...NOTE, ownerLo: 0n, ownerHi: 0n });
     expect(audit.ownerOf(0n, 0n)).toStrictEqual(keyArm(ZERO));
   });
 
   it('should not accept a nonce of 2^248', async () => {
-    await expectRejection(token._audit(OWNER, 1n, U248, SLOT), ERR.castNonce);
+    await expectRejection(
+      token._record(AUDIT_KEY, OWNER, 1n, U248, SLOT),
+      ERR.castNonce,
+    );
     expect(await trailLength()).toBe(0n);
   });
 
@@ -362,20 +432,88 @@ describe('ConfidentialNoteFungibleTokenAudit: _audit', () => {
     token.wallet.auditSeed = ZERO;
 
     await expectRejection(
-      token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT),
+      token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT),
       ERR.zeroSeed,
     );
     expect(await trailLength()).toBe(0n);
   });
 
   it('should give two records of one note distinct ephemerals under fresh seeds', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const [second, first] = await records();
 
     expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
-    expect(audit.recoverRecord(second, AUDIT_SCALAR)).toStrictEqual(
-      audit.recoverRecord(first, AUDIT_SCALAR),
+    expect(audit.read(second, AUDIT_SCALAR)).toStrictEqual(
+      audit.read(first, AUDIT_SCALAR),
+    );
+  });
+
+  it.each([
+    { label: 'a key never added', key: THIRD_KEY },
+    { label: 'the identity point', key: IDENTITY },
+  ])('should not record to $label', async ({ key }) => {
+    await expectRejection(
+      token._record(key, OWNER, NOTE.value, NOTE.nonce, SLOT),
+      ERR.unknownAuditor,
+    );
+    expect(await trailLength()).toBe(0n);
+    expect(await registrySize()).toBe(1n);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two auditors
+// ---------------------------------------------------------------------------
+
+describe('ConfidentialNoteFungibleTokenAudit: two auditors', () => {
+  beforeEach(async () => {
+    token = await deploy();
+    await token._addAuditor(OTHER_KEY);
+  });
+
+  it('should give each registered key its own list', async () => {
+    await token._record(AUDIT_KEY, OWNER, 1n, 11n, SLOT);
+    await token._record(OTHER_KEY, OTHER_OWNER, 2n, 22n, SLOT);
+    await token._record(OTHER_KEY, OWNER, 3n, 33n, SLOT);
+
+    const toAudit = await records(AUDIT_KEY);
+    const toOther = await records(OTHER_KEY);
+    expect(toAudit).toHaveLength(1);
+    expect(toOther).toHaveLength(2);
+    expect(audit.read(toAudit[0], AUDIT_SCALAR)).toStrictEqual({
+      value: 1n,
+      nonce: 11n,
+      ownerLo: OWNER_LO,
+      ownerHi: OWNER_HI,
+    });
+    expect(
+      toOther.map((record) => audit.read(record, OTHER_SCALAR).value),
+    ).toStrictEqual([3n, 2n]);
+  });
+
+  it("should keep a record under one key out of the other key's list", async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const [record] = await records(AUDIT_KEY);
+    expect(await records(OTHER_KEY)).toStrictEqual([]);
+
+    await token._record(OTHER_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const toOther = await records(OTHER_KEY);
+    expect(toOther).toHaveLength(1);
+    expect(toOther).not.toContainEqual(record);
+    expect(await records(AUDIT_KEY)).toStrictEqual([record]);
+  });
+
+  it("should not let the other key's scalar open a record", async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(OTHER_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const [toAudit] = await records(AUDIT_KEY);
+    const [toOther] = await records(OTHER_KEY);
+
+    expect(passesFilter(audit.read(toAudit, OTHER_SCALAR))).toBe(false);
+    expect(passesFilter(audit.read(toOther, AUDIT_SCALAR))).toBe(false);
+    expect(audit.read(toOther, OTHER_SCALAR)).toStrictEqual(
+      audit.read(toAudit, AUDIT_SCALAR),
     );
   });
 });
@@ -402,7 +540,7 @@ describe('ConfidentialNoteFungibleTokenAudit: owner checks', () => {
     },
   ])('should not record $label', async ({ owner }) => {
     await expectRejection(
-      token._audit(owner, NOTE.value, NOTE.nonce, SLOT),
+      token._record(AUDIT_KEY, owner, NOTE.value, NOTE.nonce, SLOT),
       ERR.contractOwner,
     );
     expect(await trailLength()).toBe(0n);
@@ -416,7 +554,7 @@ describe('ConfidentialNoteFungibleTokenAudit: owner checks', () => {
     };
 
     await expectRejection(
-      token._audit(nonCanonical, NOTE.value, NOTE.nonce, SLOT),
+      token._record(AUDIT_KEY, nonCanonical, NOTE.value, NOTE.nonce, SLOT),
       ERR.nonCanonicalOwner,
     );
     expect(await trailLength()).toBe(0n);
@@ -424,20 +562,20 @@ describe('ConfidentialNoteFungibleTokenAudit: owner checks', () => {
 });
 
 // ---------------------------------------------------------------------------
-// recoverRecord
+// read
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit: recoverRecord', () => {
+describe('ConfidentialNoteFungibleTokenAudit: read', () => {
   let record: AuditRecord;
 
   beforeEach(async () => {
     token = await deploy();
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     [record] = await records();
   });
 
   it('should return a quadruple the filter drops under another scalar', () => {
-    const wrong = audit.recoverRecord(record, OTHER_SCALAR);
+    const wrong = audit.read(record, OTHER_SCALAR);
 
     expect(passesFilter(wrong)).toBe(false);
     expect(wrong.nonce).not.toBe(NOTE.nonce);
@@ -445,7 +583,7 @@ describe('ConfidentialNoteFungibleTokenAudit: recoverRecord', () => {
 
   // The shared point collapses to the identity; the circuit still returns.
   it('should return under the zero scalar', () => {
-    const wrong = audit.recoverRecord(record, 0n);
+    const wrong = audit.read(record, 0n);
 
     expect(passesFilter(wrong)).toBe(false);
     expect(wrong.nonce).not.toBe(NOTE.nonce);
@@ -460,11 +598,11 @@ describe('ConfidentialNoteFungibleTokenAudit: recoverRecord', () => {
       ownerHiCt: 4n,
     };
 
-    expect(() => audit.recoverRecord(forged, AUDIT_SCALAR)).not.toThrow();
+    expect(() => audit.read(forged, AUDIT_SCALAR)).not.toThrow();
   });
 
   it('should reject a scalar of the group order at the API boundary', () => {
-    expect(() => audit.recoverRecord(record, L)).toThrow(
+    expect(() => audit.read(record, L)).toThrow(
       'expected value of type JubjubScalar',
     );
   });
@@ -472,7 +610,7 @@ describe('ConfidentialNoteFungibleTokenAudit: recoverRecord', () => {
   it('should not open a record whose ephemeral is the identity', () => {
     const placeholder = { ...record, ephemeralPk: IDENTITY };
 
-    expect(() => audit.recoverRecord(placeholder, AUDIT_SCALAR)).toThrow(
+    expect(() => audit.read(placeholder, AUDIT_SCALAR)).toThrow(
       ERR.identityEphemeral,
     );
   });
@@ -506,12 +644,12 @@ describe('ConfidentialNoteFungibleTokenAudit: ownerOf', () => {
  */
 describe('ConfidentialNoteFungibleTokenAudit: pads under a reused seed', () => {
   beforeEach(async () => {
-    token = await deploy(1n, FIXED_SEED);
+    token = await deploy(FIXED_SEED);
   });
 
   it('should repeat the record when every input repeats', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     const [second, first] = await records();
 
     expect(second).toStrictEqual(first);
@@ -520,74 +658,88 @@ describe('ConfidentialNoteFungibleTokenAudit: pads under a reused seed', () => {
   it.each([
     {
       input: 'slot',
-      second: () => token._audit(OWNER, NOTE.value, NOTE.nonce, OTHER_SLOT),
+      second: () =>
+        token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, OTHER_SLOT),
     },
     {
       input: 'nonce',
-      second: () => token._audit(OWNER, NOTE.value, NOTE.nonce + 1n, SLOT),
+      second: () =>
+        token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce + 1n, SLOT),
     },
     {
       input: 'value',
-      second: () => token._audit(OWNER, NOTE.value + 1n, NOTE.nonce, SLOT),
+      second: () =>
+        token._record(AUDIT_KEY, OWNER, NOTE.value + 1n, NOTE.nonce, SLOT),
     },
     {
       input: 'owner',
-      second: () => token._audit(OTHER_OWNER, NOTE.value, NOTE.nonce, SLOT),
+      second: () =>
+        token._record(AUDIT_KEY, OTHER_OWNER, NOTE.value, NOTE.nonce, SLOT),
     },
   ])(
     'should move the ephemeral when only the $input differs',
     async ({ second }) => {
-      await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
+      await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
       await second();
       const [later, first] = await records();
 
       expect(later.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
-      expect(passesFilter(audit.recoverRecord(later, AUDIT_SCALAR))).toBe(true);
+      expect(passesFilter(audit.read(later, AUDIT_SCALAR))).toBe(true);
     },
   );
 
   it('should move the ephemeral when only the key differs', async () => {
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
-    await token._setAuditKey(OTHER_KEY);
-    await token._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
-    const [toOther, toAudit] = await records();
+    await token._addAuditor(OTHER_KEY);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(OTHER_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const [toAudit] = await records(AUDIT_KEY);
+    const [toOther] = await records(OTHER_KEY);
 
     expect(toOther.ephemeralPk).not.toStrictEqual(toAudit.ephemeralPk);
-    expect(audit.recoverRecord(toOther, OTHER_SCALAR)).toStrictEqual(
-      audit.recoverRecord(toAudit, AUDIT_SCALAR),
+    expect(audit.read(toOther, OTHER_SCALAR)).toStrictEqual(
+      audit.read(toAudit, AUDIT_SCALAR),
     );
+  });
+
+  it('should give one note to two auditors unrelated records', async () => {
+    await token._addAuditor(OTHER_KEY);
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(OTHER_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const [toAudit] = await records(AUDIT_KEY);
+    const [toOther] = await records(OTHER_KEY);
+
+    expect(toOther.valueCt).not.toBe(toAudit.valueCt);
+    expect(toOther.nonceCt).not.toBe(toAudit.nonceCt);
+    expect(toOther.ownerLoCt).not.toBe(toAudit.ownerLoCt);
+    expect(toOther.ownerHiCt).not.toBe(toAudit.ownerHiCt);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Key rotation
+// Replacing an auditor
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit: key rotation', () => {
+describe('ConfidentialNoteFungibleTokenAudit: replacing an auditor', () => {
   beforeEach(async () => {
     token = await deploy();
   });
 
-  it('should open each record under the key current when it was written, and under no other', async () => {
-    await token._audit(OWNER, 1n, 11n, SLOT);
-    await token._setAuditKey(OTHER_KEY);
-    await token._audit(OWNER, 2n, 22n, SLOT);
-    const [after, before] = await records();
+  it('should replace one key with another by an add then a remove', async () => {
+    await token._record(AUDIT_KEY, OWNER, 1n, 11n, SLOT);
+    await token._addAuditor(OTHER_KEY);
+    await token._record(OTHER_KEY, OWNER, 2n, 22n, SLOT);
+    await token._removeAuditor(AUDIT_KEY);
 
-    expect(audit.recoverRecord(before, AUDIT_SCALAR)).toStrictEqual({
-      value: 1n,
-      nonce: 11n,
-      ownerLo: OWNER_LO,
-      ownerHi: OWNER_HI,
-    });
-    expect(audit.recoverRecord(after, OTHER_SCALAR)).toStrictEqual({
+    const [after] = await records(OTHER_KEY);
+    expect(await isRegistered(AUDIT_KEY)).toBe(false);
+    expect(await trailLength(OTHER_KEY)).toBe(1n);
+    expect(audit.read(after, OTHER_SCALAR)).toStrictEqual({
       value: 2n,
       nonce: 22n,
       ownerLo: OWNER_LO,
       ownerHi: OWNER_HI,
     });
-    expect(passesFilter(audit.recoverRecord(before, OTHER_SCALAR))).toBe(false);
-    expect(passesFilter(audit.recoverRecord(after, AUDIT_SCALAR))).toBe(false);
+    expect(passesFilter(audit.read(after, AUDIT_SCALAR))).toBe(false);
   });
 });
 
@@ -596,8 +748,9 @@ describe('ConfidentialNoteFungibleTokenAudit: key rotation', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The auditor's view: every record opened under the audit scalar, filtered on
- * range, with its owner rebuilt and its leaf looked up in the core's tree.
+ * The auditor's view: every record in its list opened under its scalar,
+ * filtered on range, with its owner rebuilt and its leaf looked up in the
+ * core's tree.
  */
 describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   const ALICE_SK = bytes32('ALICE');
@@ -611,11 +764,14 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
 
   let audited: ConfidentialNoteFungibleTokenAuditedSimulator;
 
-  /** Every record, newest first, as the auditor reads it. */
-  const scan = async (): Promise<Found[]> => {
+  /** Every record in the list of `key`, newest first, as its auditor reads it. */
+  const scan = async (
+    key: JubjubPoint = AUDIT_KEY,
+    scalar: bigint = AUDIT_SCALAR,
+  ): Promise<Found[]> => {
     const state = await audited.getPublicState();
-    return [...state.Audit__auditTrail].map((record) => {
-      const r = composed.recoverRecord(record, AUDIT_SCALAR);
+    return (await audited.trailOf(key)).map((record) => {
+      const r = composed.read(record, scalar);
       expect(passesFilter(r)).toBe(true);
       const owner = composed.ownerOf(r.ownerLo, r.ownerHi);
       const note = { value: r.value, nonce: r.nonce };
@@ -637,7 +793,8 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
       leaves: state.Core__commitments.firstFree(),
       nullifiers: state.Core__nullifiers.size(),
       issuedNonces: state.Core__issuedNonces.size(),
-      records: state.Audit__auditTrail.length(),
+      auditors: state.Audit__auditTrails.size(),
+      records: BigInt((await audited.trailOf(AUDIT_KEY)).length),
     };
   };
 
@@ -647,6 +804,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     recipient: Identifier,
     value: bigint,
     note: Note,
+    auditKey: JubjubPoint = AUDIT_KEY,
   ): Promise<[Note, Note]> => {
     audited.wallet.secretKey = sk;
     return audited.transfer(
@@ -654,6 +812,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
       value,
       note,
       await audited.pathOf(note, owner),
+      auditKey,
     );
   };
 
@@ -662,13 +821,29 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     owner: Identifier,
     value: bigint,
     note: Note,
+    auditKey: JubjubPoint = AUDIT_KEY,
   ): Promise<Note> => {
     audited.wallet.secretKey = sk;
-    return audited.burn(value, note, await audited.pathOf(note, owner));
+    return audited.burn(
+      value,
+      note,
+      await audited.pathOf(note, owner),
+      auditKey,
+    );
   };
 
-  const seize = async (target: Identifier, note: Note): Promise<Note> =>
-    audited.seize(target, RECOVERY, note, await audited.pathOf(note, target));
+  const seize = async (
+    target: Identifier,
+    note: Note,
+    auditKey: JubjubPoint = AUDIT_KEY,
+  ): Promise<Note> =>
+    audited.seize(
+      target,
+      RECOVERY,
+      note,
+      await audited.pathOf(note, target),
+      auditKey,
+    );
 
   beforeEach(async () => {
     audited = await ConfidentialNoteFungibleTokenAuditedSimulator.create({
@@ -676,8 +851,16 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     });
   });
 
+  it('should register the constructor key with an empty list', async () => {
+    const state = await audited.getPublicState();
+
+    expect(state.Audit__auditTrails.size()).toBe(1n);
+    expect(state.Audit__auditTrails.member(AUDIT_KEY)).toBe(true);
+    expect(await audited.trailOf(AUDIT_KEY)).toStrictEqual([]);
+  });
+
   it('should record every leaf of a mint, a transfer, a full burn and a seize', async () => {
-    const minted = await audited.mint(ALICE, 100n);
+    const minted = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const [out, change] = await transferAs(ALICE_SK, ALICE, BOB, 30n, minted);
     const burnChange = await burnAs(BOB_SK, BOB, 30n, out);
     const seized = await seize(ALICE, change);
@@ -709,12 +892,12 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     { circuit: 'burn of the whole note', added: 1n, count: 'one record' },
     { circuit: 'seize', added: 1n, count: 'one record' },
   ])('should add $count per $circuit', async ({ circuit, added }) => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const before = (await cells()).records;
 
     switch (circuit) {
       case 'mint':
-        await audited.mint(BOB, 5n);
+        await audited.mint(BOB, 5n, AUDIT_KEY);
         break;
       case 'transfer':
         await transferAs(ALICE_SK, ALICE, BOB, 30n, note);
@@ -737,7 +920,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   });
 
   it('should record the recipient, then the spender for the change, of a transfer', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const [out, change] = await transferAs(ALICE_SK, ALICE, BOB, 100n, note);
     const [changeRecord, outRecord] = await scan();
 
@@ -746,7 +929,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   });
 
   it('should move the seized value to the recovery key and let its holder spend it', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const seized = await seize(ALICE, note);
     const state = await audited.getPublicState();
 
@@ -762,21 +945,21 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   });
 
   it('should not let the target spend a seized note', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const path = await audited.pathOf(note, ALICE);
     await seize(ALICE, note);
     audited.wallet.secretKey = ALICE_SK;
 
     await expectRejection(
-      audited.burn(10n, note, path),
+      audited.burn(10n, note, path, AUDIT_KEY),
       'ConfidentialNoteFungibleToken: note already spent',
     );
   });
 
   // The auditor holds no wallet: the note, its owner and its path all come
-  // from the trail and the public tree.
+  // from its list and the public tree.
   it('should let the key holder find spent status and seize a note from the records alone', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     await transferAs(ALICE_SK, ALICE, BOB, 30n, note);
 
     const found = await scan();
@@ -797,6 +980,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
       RECOVERY,
       target,
       leaf.path,
+      AUDIT_KEY,
     );
 
     expect(seized.value).toBe(30n);
@@ -804,7 +988,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   });
 
   // A note the hook cannot record must not exist: the core's writes revert
-  // with the failed `_audit`.
+  // with the failed `_record`.
   it.each([
     {
       recipient: 'a contract arm',
@@ -825,7 +1009,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     async ({ pk, reason }) => {
       const before = await cells();
 
-      await expectRejection(audited.mint(pk, 10n), reason);
+      await expectRejection(audited.mint(pk, 10n, AUDIT_KEY), reason);
       expect(await cells()).toStrictEqual(before);
     },
   );
@@ -848,7 +1032,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   ])(
     'should spend nothing when a transfer names $recipient',
     async ({ pk, reason }) => {
-      const note = await audited.mint(ALICE, 100n);
+      const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
       const before = await cells();
 
       await expectRejection(transferAs(ALICE_SK, ALICE, pk, 30n, note), reason);
@@ -857,7 +1041,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   );
 
   it('should consume nothing when a seize names a contract-arm recovery key', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const before = await cells();
 
     await expectRejection(
@@ -866,6 +1050,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
         contractArm(bytes32('CONTRACT')),
         note,
         await audited.pathOf(note, ALICE),
+        AUDIT_KEY,
       ),
       ERR.contractOwner,
     );
@@ -874,23 +1059,21 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
 
   it('should mint and record a note to the zero key', async () => {
     const zero = keyArm(ZERO);
-    const note = await audited.mint(zero, 10n);
+    const note = await audited.mint(zero, 10n, AUDIT_KEY);
     const [record] = await scan();
 
     expect(record).toMatchObject({ ...note, owner: zero, committed: true });
   });
 
-  it('should record a mint after a rotation to the new key only', async () => {
-    await audited._setAuditKey(OTHER_KEY);
-    await audited.mint(ALICE, 10n);
-    const [record] = [...(await audited.getPublicState()).Audit__auditTrail];
+  it('should record a mint to the key it names only', async () => {
+    await audited._addAuditor(OTHER_KEY);
+    const note = await audited.mint(ALICE, 10n, OTHER_KEY);
 
-    expect(passesFilter(composed.recoverRecord(record, AUDIT_SCALAR))).toBe(
-      false,
-    );
-    expect(composed.recoverRecord(record, OTHER_SCALAR)).toMatchObject({
-      value: 10n,
-    });
+    expect(await audited.trailOf(AUDIT_KEY)).toStrictEqual([]);
+    expect(await audited.trailOf(THIRD_KEY)).toStrictEqual([]);
+    expect(await scan(OTHER_KEY, OTHER_SCALAR)).toMatchObject([
+      { ...note, owner: ALICE, committed: true },
+    ]);
   });
 
   it('should find no commitment path for a note never minted', async () => {
@@ -902,9 +1085,9 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   // The pads are malleable: a shifted ciphertext opens to a shifted plaintext
   // that passes the range filter. The commitment lookup drops it.
   it('should drop a tampered record at the commitment check', async () => {
-    const note = await audited.mint(ALICE, 100n);
+    const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const state = await audited.getPublicState();
-    const [record] = [...state.Audit__auditTrail];
+    const [record] = await audited.trailOf(AUDIT_KEY);
     const isLeaf = (r: RecoveredRecord): boolean =>
       state.Core__commitments.findPathForLeaf(
         composed.commitOf(
@@ -913,11 +1096,11 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
         ),
       ) !== undefined;
     const shifted = (ct: bigint): bigint => (ct + 1n) % U248;
-    const genuine = composed.recoverRecord(record, AUDIT_SCALAR);
+    const genuine = composed.read(record, AUDIT_SCALAR);
 
     expect(isLeaf(genuine)).toBe(true);
 
-    const value = composed.recoverRecord(
+    const value = composed.read(
       { ...record, valueCt: shifted(record.valueCt) },
       AUDIT_SCALAR,
     );
@@ -925,7 +1108,7 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     expect(value.value).toBe(note.value + 1n);
     expect(isLeaf(value)).toBe(false);
 
-    const owner = composed.recoverRecord(
+    const owner = composed.read(
       { ...record, ownerLoCt: shifted(record.ownerLoCt) },
       AUDIT_SCALAR,
     );
@@ -933,11 +1116,77 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
     expect(owner.ownerLo).toBe(genuine.ownerLo + 1n);
     expect(isLeaf(owner)).toBe(false);
 
-    const ephemeral = composed.recoverRecord(
+    const ephemeral = composed.read(
       { ...record, ephemeralPk: ecMulGenerator(42n) },
       AUDIT_SCALAR,
     );
     expect(passesFilter(ephemeral)).toBe(false);
+  });
+
+  describe('a call naming an unregistered key', () => {
+    let note: Note;
+
+    beforeEach(async () => {
+      note = await audited.mint(ALICE, 100n, AUDIT_KEY);
+      audited.wallet.secretKey = ALICE_SK;
+    });
+
+    it('should not mint', async () => {
+      const before = await cells();
+
+      await expectRejection(
+        audited.mint(BOB, 10n, THIRD_KEY),
+        ERR.unknownAuditor,
+      );
+      expect(await cells()).toStrictEqual(before);
+    });
+
+    it('should not transfer', async () => {
+      const path = await audited.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        audited.transfer(BOB, 30n, note, path, THIRD_KEY),
+        ERR.unknownAuditor,
+      );
+      expect(await cells()).toStrictEqual(before);
+    });
+
+    it('should not burn', async () => {
+      const path = await audited.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        audited.burn(30n, note, path, THIRD_KEY),
+        ERR.unknownAuditor,
+      );
+      expect(await cells()).toStrictEqual(before);
+    });
+
+    it('should not seize', async () => {
+      const path = await audited.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        audited.seize(ALICE, RECOVERY, note, path, THIRD_KEY),
+        ERR.unknownAuditor,
+      );
+      expect(await cells()).toStrictEqual(before);
+    });
+
+    it('should not spend with a key removed since the note was minted', async () => {
+      await audited._addAuditor(OTHER_KEY);
+      const minted = await audited.mint(ALICE, 50n, OTHER_KEY);
+      await audited._removeAuditor(OTHER_KEY);
+      const path = await audited.pathOf(minted, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        audited.transfer(BOB, 30n, minted, path, OTHER_KEY),
+        ERR.unknownAuditor,
+      );
+      expect(await cells()).toStrictEqual(before);
+    });
   });
 });
 
@@ -951,14 +1200,22 @@ describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenAudit: fallback witnesses',
   () => {
     it('should audit through the fallback witnesses in the standalone mock', async () => {
-      const bare = await ConfidentialNoteFungibleTokenAuditSimulator._create([
+      const bare = await ConfidentialNoteFungibleTokenAuditSimulator._create(
+        [],
+      );
+      await bare.circuits.impure._addAuditor(AUDIT_KEY);
+      await bare.circuits.impure._record(
         AUDIT_KEY,
-        1n,
-      ]);
-      await bare.circuits.impure._audit(OWNER, NOTE.value, NOTE.nonce, SLOT);
-      const [record] = [...(await bare.getPublicState()).Audit__auditTrail];
+        OWNER,
+        NOTE.value,
+        NOTE.nonce,
+        SLOT,
+      );
+      const [record] = [
+        ...(await bare.getPublicState()).Audit__auditTrails.lookup(AUDIT_KEY),
+      ];
 
-      expect(audit.recoverRecord(record, AUDIT_SCALAR)).toStrictEqual({
+      expect(audit.read(record, AUDIT_SCALAR)).toStrictEqual({
         ...NOTE,
         ownerLo: OWNER_LO,
         ownerHi: OWNER_HI,
@@ -970,10 +1227,12 @@ describe.skipIf(isLiveBackend())(
         NOTE_SALT,
         AUDIT_KEY,
       ]);
-      const note = await bare.circuits.impure.mint(OWNER, 10n);
-      const [record] = [...(await bare.getPublicState()).Audit__auditTrail];
+      const note = await bare.circuits.impure.mint(OWNER, 10n, AUDIT_KEY);
+      const [record] = [
+        ...(await bare.getPublicState()).Audit__auditTrails.lookup(AUDIT_KEY),
+      ];
 
-      expect(composed.recoverRecord(record, AUDIT_SCALAR)).toStrictEqual({
+      expect(composed.read(record, AUDIT_SCALAR)).toStrictEqual({
         ...note,
         ownerLo: OWNER_LO,
         ownerHi: OWNER_HI,

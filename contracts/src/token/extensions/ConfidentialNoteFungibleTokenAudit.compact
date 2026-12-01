@@ -5,28 +5,29 @@ pragma language_version >= 0.28.0;
 
 /**
  * @module ConfidentialNoteFungibleTokenAudit
- * @description Extension that publishes one encrypted record of
- * `(owner, value, nonce)` per output note of a `ConfidentialNoteFungibleToken`,
- * to an audit key the module holds. One ECDH per output, four one-time pads
- * from `EcdhMask.kdfFromDigest`, one append-only `_auditTrail` list. It imports
- * no token module: the composer calls `_audit` for a note the core already
- * created.
+ * @description Extension that publishes an encrypted record of
+ * `(owner, value, nonce)` for an output note of a
+ * `ConfidentialNoteFungibleToken`, to a registered auditor key. One ECDH per
+ * record, four one-time pads from `EcdhMask.encrypt<4>`, one list of records
+ * per key in `_auditTrails`. It imports no token module: the composer calls
+ * `_record` for a note the core already created.
  *
  * ```compact
  * constructor(auditKey: JubjubPoint) {
- *   Audit_initialize(auditKey);
+ *   Audit__addAuditor(auditKey);
  * }
  *
- * export circuit mint(recipientPk: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Core_Note {
+ * export circuit mint(recipientPk: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
+ *                     auditKey: JubjubPoint): Core_Note {
  *   // The composer's issuer gate goes first.
  *   const note = Core__mint(recipientPk, value);
- *   Audit__audit(recipientPk, note.value, note.nonce, pad(32, "Token:mint"));
+ *   Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "Token:mint"));
  *   return note;
  * }
  * ```
  *
  * @dev Notation. `pk`, `nonce` and `cm` are defined in the core
- * - `auditKey = g^auditScalar`: the key in `_auditKey`.
+ * - `auditKey = g^auditScalar`: a key with a list in `_auditTrails`.
  * - `owner`: the `Either<Bytes<32>, ContractAddress>` the core commits for the
  *   output, always its key arm here.
  * - `ownerLo`, `ownerHi`: bytes 0 to 15 and 16 to 31 of `owner.left`, each
@@ -34,7 +35,8 @@ pragma language_version >= 0.28.0;
  * - `e`: the ephemeral scalar, `RandPrfExpand.derive` under the tag
  *   `"CNFT:audit:e"`, the caller's `slot` and the context
  *   `(nonce, auditKey, value, owner.left)`, reduced to a scalar.
- * - `E = g^e` and `S = auditKey^e = E^auditScalar`: the `crypto/Ecdh` exchange.
+ * - `E = g^e` and `S = auditKey^e = E^auditScalar`: the ECDH exchange in
+ *   `EcdhMask`.
  * - `xCt = (x + kdf(S, "CNFT:audit:<x>")) mod 2^248` for `x` in `value`,
  *   `nonce`, `owner:lo` and `owner:hi`: one-time pads over `[0, 2^248)`, the
  *   width of `kdf`'s output.
@@ -46,108 +48,128 @@ pragma language_version >= 0.28.0;
  * auditor recovers `S` from `E` and never recomputes `e`.
  *
  * @notice Privacy:
- * - Public, per output: `E`, a fresh pseudorandom point, and four pad outputs,
+ * - Public, per record: the `auditKey` whose list it joins. Anyone sees which
+ *   auditor can open a record and counts the records per key.
+ * - Public, per record: `E`, a fresh pseudorandom point, and four pad outputs,
  *   each uniform to anyone without `auditScalar`. No field names the owner or
  *   `cm`, so records cannot be grouped by owner.
- * - Public, per tx: one record per `_audit` call. The count is constant per
- *   entry point when the composer audits every output (see Composition).
- * - Public, per rotation: the new key and the fact that a rotation happened.
+ * - Public, per tx: one record per `_record` call. The count is constant per
+ *   entry point when the composer records every output (see Composition).
+ * - Public, per registry change: the key added or removed.
  * - Private: `owner`, `value`, `nonce`, the seed, `e`, `S`. `slot` is hashed
  *   into `e` and never written.
- * - The key holder learns every owner, value and nonce, so every balance and
- *   the full flow of the token.
+ * - An auditor learns the owner, value and nonce of every note recorded to
+ *   its key, and can watch each of those notes being spent. One that receives
+ *   every output learns every balance and the full flow of the token.
  *
  * @notice Security:
- * - The module holds the key. A composer cannot pick one per call.
+ * - Registry: `_auditTrails` holds one list per registered key. `_record`
+ *   rejects a key with no list. `_addAuditor` and `_removeAuditor` are
+ *   ungated; the composer gates them.
+ * - The caller supplies the key and the module checks only that it is
+ *   registered. While one key is registered every record goes to it. With
+ *   several the caller chooses, unless the composer takes one key per auditor
+ *   and asserts they differ.
  * - No authentication: the pads are malleable and nothing binds a record to a
- *   leaf. The auditor accepts a record only once its commitment is a leaf
+ *   leaf. An auditor accepts a record only once its commitment is a leaf
  *   (see Client-side duties).
- * - No authorization: `_audit` and `_setAuditKey` are ungated like the core's
- *   `_` circuits. The composer gates them.
+ * - No authorization: `_record` is ungated like the core's `_` circuits. The
+ *   composer's gate on note creation is the gate on the record.
  * - Not checked here: that the recorded triple is the committed note. The
- *   composer passes one owner and one note to the core and to `_audit` in one
+ *   composer passes one owner and one note to the core and to `_record` in one
  *   circuit.
  * - The owner must be a canonical key arm. It is checked, never rewritten: the
  *   core commits the whole `Either`, so a rewritten owner would give a record
  *   that matches no leaf. A zero key is accepted, since the record stays
  *   faithful to it.
- * - The nonce in a record is spend-critical. The key holder derives every
- *   nullifier, and together with a seizure gate it can claw back any note.
- *   Hold the audit key and that gate apart.
+ * - The nonce in a record is spend-critical. The key holder derives the
+ *   note's nullifier, and together with a seizure gate it can claw the note
+ *   back. Hold auditor keys and that gate apart.
  * - The pads are one-time: a repeated `e` to one key opens both records. `e`
  *   binds the whole plaintext and the key, so under a reused seed two records
  *   share a pad only when they carry the same triple to the same key. The
  *   seed MUST still be fresh and secret per call.
- * - Rotation is forward-only: records written earlier need the earlier scalar.
- * - `auditScalar` never enters an on-chain circuit: `recoverRecord` is pure.
+ * - `_removeAuditor` drops the key's list from the ledger state. Its records
+ *   remain in chain history only.
+ * - `auditScalar` never enters an on-chain circuit: `read` is pure.
  *
  * @notice Concurrency:
- * - `_audit` reads the flag and `_auditKey`, then pushes one record. It fails
- *   only when `_setAuditKey` lands first.
- * - `_setAuditKey` reads the flag and writes `_auditKey`. Every `_audit` in
- *   flight fails when a different key lands. The caller rebuilds the
- *   transaction against the new key.
- * - `pushFront` pins nothing, so two `_audit` calls in one block never conflict.
+ * - `_record` checks that `auditKey` is registered, then pushes one record to
+ *   its list. It fails when `_removeAuditor` drops that key first.
+ * - That membership is its only pinned read, so two `_record` calls in one
+ *   block never conflict, to one key or to two.
  *
  * @notice Composition:
- * - Call `initialize` once, from the constructor.
- * - Call `_audit` once per output, zero-value change included, never under a
- *   condition on private data. `owner` is the value passed to the core for
- *   that output.
+ * - Nothing to initialize. Register auditors with `_addAuditor`, from the
+ *   constructor for one that must read from the first note. `_record` fails
+ *   for an unregistered key, so no note is created on that path until a key
+ *   is registered.
+ * - Call `_record` once per output and per auditor that must read it,
+ *   zero-value change included, never under a condition on private data.
+ *   `owner` is the value passed to the core for that output.
  *   - `mint`: one call with the recipient.
  *   - `transfer`: one for the output with the recipient and one for the
  *     change with the spender, under distinct slots.
  *   - `burn`: one for the change with the spender.
  *   - Seizure: one for the re-minted note with the recovery key.
+ * - An auditor added later reads only the records written to its key from
+ *   then on. Earlier records stay closed to it.
+ * - To replace auditor `A` with `B`: `_addAuditor(B)`, then
+ *   `_removeAuditor(A)` once `A` has read its list. While `A` stays
+ *   registered a caller can still record to it.
  * - A composer whose `T` is `Bytes<32>` passes
  *   `left<Bytes<32>, ContractAddress>(pk)`, and its auditor recomputes the
  *   leaf with `commitOf<Bytes<32>>(note, owner.left)`.
- * - Gate `_setAuditKey` behind the composer's access control.
+ * - Gate `_addAuditor` and `_removeAuditor` behind the composer's access
+ *   control.
  * - Completeness depends on the composer's wiring. A note created on a path
- *   that skips `_audit` has no record. The gap is detectable (step 6 below),
+ *   that skips `_record` has no record. The gap is detectable (step 6 below),
  *   not prevented.
  *
  * @notice Client-side duties:
  * - Randomness: implement `RandPrfExpand`'s seed witness.
  * - Keys: `auditKey = g^auditScalar`. Derive `auditScalar` under a
  *   module-specific domain.
- * - Recovery, by the auditor:
- *   1. Read `_auditTrail` from the length last seen. It is newest first.
- *   2. `r = recoverRecord(record, auditScalar)`.
+ * - A sender gets the auditor key off-chain and checks it with
+ *   `_auditTrails.member(auditKey)`.
+ * - Recovery, by an auditor:
+ *   1. Read its own list, `_auditTrails.lookup(auditKey)`, from the length
+ *      last seen. It is newest first.
+ *   2. `r = read(record, auditScalar)`.
  *   3. Drop the record unless `r.value`, `r.ownerLo` and `r.ownerHi` are all
  *      below `2^128`.
- *   4. `owner = ownerOf(r.ownerLo, r.ownerHi)` and
- *      `note = { value: r.value, nonce: r.nonce }`.
+ *   4. `owner = left<Bytes<32>, ContractAddress>(Uint256.toBytes32(l))` with
+ *      `l = Uint256 { low: r.ownerLo, high: r.ownerHi }` from `math/Uint256`,
+ *      and `note = { value: r.value, nonce: r.nonce }`.
  *   5. Keep it only if `commitOf<T>(note, owner)` is a leaf of the core's
  *      `_commitments`. `nullifierOf(note)` in `_nullifiers` means spent.
- *   6. Completeness check: every leaf has a kept record. A leaf with none is
- *      a wiring gap.
+ *   6. Completeness check, for an auditor that receives every output: every
+ *      leaf has a kept record. A leaf with none is a wiring gap.
  *
  * @notice Scalability:
- * `_auditTrail` gains one record per output and is never pruned. The auditor
- * scans every record once.
+ * A list gains one record per `_record` call to its key and is never pruned
+ * while the key stays registered. Each auditor reads only its own list.
  *
  * @dev Performance:
- * `_audit` pays one SHA-256 over the ephemeral preimage, two scalar
- * multiplications, one point digest, four masks derived from it, four modular
- * pads and the owner split.
+ * `_record` pays one membership check, one SHA-256 over the ephemeral
+ * preimage, two scalar multiplications, one point digest, four masks derived
+ * from it, four modular pads and the owner split.
  */
 module ConfidentialNoteFungibleTokenAudit {
   import CompactStandardLibrary;
 
   import { Identifier, IdentifierKind } from "../../identifier/Identifier";
 
-  import "../../crypto/Ecdh" prefix Ecdh_;
   import "../../crypto/EcdhMask" prefix EcdhMask_;
   import "../../crypto/randomness/RandPrfExpand" prefix RandPrfExpand_;
   import "../../identifier/Identifier" prefix Identifier_;
-  import "../../math/UintN"<248> prefix U248_;
   import "../../utils/Utils" prefix Utils_;
 
+  import "../../math/Bytes32" prefix Bytes32_;
+
   /**
-   * @description One output note, encrypted to the audit key. Public once
-   * written; no field is secret on its own.
-   * @type {JubjubPoint} ephemeralPk - `E = g^e`, fresh per output. Never the
+   * @description One output note, encrypted to the key whose list holds it.
+   * @type {JubjubPoint} ephemeralPk - `E = g^e`, fresh per record. Never the
    * identity.
    * @type {Uint<248>} valueCt - `(value + kdf(S, "CNFT:audit:value")) mod 2^248`.
    * @type {Uint<248>} nonceCt - `(nonce + kdf(S, "CNFT:audit:nonce")) mod 2^248`.
@@ -183,82 +205,65 @@ module ConfidentialNoteFungibleTokenAudit {
     ownerHi: Uint<248>;
   }
 
-  struct OwnerLimbs {
-    bytes: Bytes<32>;
-    lo: Uint<128>;
-    hi: Uint<128>;
-  }
-
   /**
-   * @description Whether `initialize` has run.
-   * @type {Boolean} _isInitialized
+   * @description The registered auditor keys, each with the records written
+   * to it, newest first. No circuit reads or overwrites a record. A list is
+   * unbounded and leaves the state only with its key.
+   * @type {Map<JubjubPoint, List<AuditRecord>>} _auditTrails
    */
-  export ledger _isInitialized: Boolean;
+  export ledger _auditTrails: Map<JubjubPoint, List<AuditRecord>>;
 
   /**
-   * @description The key every record is encrypted to. Never the identity
-   * once initialized.
-   * @type {JubjubPoint} _auditKey
-   */
-  export ledger _auditKey: JubjubPoint;
-
-  /**
-   * @description Every record ever written, newest first. Append-only: no
-   * circuit reads, removes or overwrites a record. Unbounded.
-   * @type {List<AuditRecord>} _auditTrail - The feed the auditor scans.
-   */
-  export ledger _auditTrail: List<AuditRecord>;
-
-  /**
-   * @description Sets the audit key. Call it once, from the constructor.
+   * @description Registers `auditKey` with an empty list of records.
    *
-   * @constraints k=10, rows=787
-   *
-   * Requirements:
-   *
-   * - The contract is not initialized.
-   * - `auditKey` is not the identity point.
-   *
-   * @param {JubjubPoint} auditKey - The initial audit key, `g^auditScalar`.
-   * @return {[]} - Empty tuple.
-   */
-  export circuit initialize(auditKey: JubjubPoint): [] {
-    assertNotInitialized();
-    _isInitialized = true;
-    _setAuditKey(auditKey);
-  }
-
-  /**
-   * @description Replaces the audit key. Records already written stay
-   * encrypted to the earlier key.
-   *
-   * @constraints k=10, rows=763
+   * @constraints k=10, rows=781
    *
    * @warning No authorization:
    * The composer gates who may call this.
    *
    * Requirements:
    *
-   * - The contract is initialized.
-   * - `newAuditKey` is not the identity point.
+   * - `auditKey` is not the identity point.
+   * - `auditKey` is not registered. Registering it again would empty its list.
    *
-   * @param {JubjubPoint} newAuditKey - The new audit key, `g^auditScalar`.
+   * @param {JubjubPoint} auditKey - The key, `g^auditScalar`.
    * @return {[]} - Empty tuple.
    */
-  export circuit _setAuditKey(newAuditKey: JubjubPoint): [] {
-    assertInitialized();
-    assert(newAuditKey != ecMulGenerator(0 as JubjubScalar),
+  export circuit _addAuditor(auditKey: JubjubPoint): [] {
+    const key = disclose(auditKey);
+    assert(key != ecMulGenerator(0 as JubjubScalar),
            "ConfidentialNoteFungibleTokenAudit: identity audit key");
-    _auditKey = disclose(newAuditKey);
+    assert(!_auditTrails.member(key),
+           "ConfidentialNoteFungibleTokenAudit: auditor already registered");
+    _auditTrails.insert(key, default<List<AuditRecord>>);
   }
 
   /**
-   * @description Publishes `(owner, value, nonce)` encrypted to `_auditKey`:
+   * @description Removes `auditKey` and its list of records from the state.
+   * Removing an unregistered key does nothing.
+   *
+   * @constraints k=7, rows=63
+   *
+   * @warning No authorization:
+   * The composer gates who may call this.
+   *
+   * @warning Drops the records:
+   * The key's records remain in chain history only.
+   *
+   * @param {JubjubPoint} auditKey - The key to remove.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit _removeAuditor(auditKey: JubjubPoint): [] {
+    _auditTrails.remove(disclose(auditKey));
+  }
+
+  /**
+   * @description Publishes `(owner, value, nonce)` encrypted to `auditKey`:
    * one ECDH under an ephemeral bound to the key and the plaintext, four
-   * modular `EcdhMask` pads, one `_auditTrail` record. Call it beside the
+   * modular `EcdhMask` pads, one record in the key's list. Call it beside the
    * core's note creation, once per output.
    *
-   * @constraints k=16, rows=34232
+   * @constraints k=16, rows=34256
    *
    * @warning No authorization:
    * The composer gates who may call this.
@@ -273,54 +278,66 @@ module ConfidentialNoteFungibleTokenAudit {
    *
    * Requirements:
    *
-   * - The contract is initialized.
+   * - `auditKey` is registered.
    * - `owner` is a key arm.
    * - `owner` is canonical: its unused `right` arm is the default.
    * - The seed is not zero.
    * - `nonce < 2^248`. Every `degradeToTransient` output qualifies.
    *
+   * @param {JubjubPoint} auditKey - The auditor to address.
    * @param {Either<Bytes<32>, ContractAddress>} owner - The owner the core
    * committed the note to.
    * @param {Uint<128>} value - The note's value.
    * @param {Field} nonce - The note's nonce.
    * @param {Bytes<32>} slot - The per-output tag; distinct per call when one
-   * circuit audits more than one output.
+   * circuit records more than one output.
    * @return {[]} - Empty tuple.
    */
-  export circuit _audit(owner: Identifier, value: Uint<128>, nonce: Field, slot: Bytes<32>): [] {
-    assertInitialized();
-    const limbs = ownerLimbs(owner);
-    const key = _auditKey;
+  export circuit _record(
+                   auditKey: JubjubPoint,
+                   owner: Identifier,
+                   value: Uint<128>,
+                   nonce: Field,
+                   slot: Bytes<32>
+                   ): [] {
+    const key = disclose(auditKey);
+    assert(_auditTrails.member(key),
+           "ConfidentialNoteFungibleTokenAudit: unknown auditor");
+    // The one place the owner is checked. Asserts, never rewrites: the record
+    // must reproduce the committed `Either` exactly.
+    const id = Identifier_unpack(owner);
+    assert(id.kind == IdentifierKind.Key, "ConfidentialNoteFungibleTokenAudit: contract owner");
+    assert(owner == Utils_canonicalize<Bytes<32>, ContractAddress>(owner),
+           "ConfidentialNoteFungibleTokenAudit: non-canonical owner");
+    const limbs = Bytes32_toUint256(id.bytes);
     // The tag keeps `e` apart from a core nonce drawn from the same seed.
     const e = degradeToTransient(RandPrfExpand_derive<[Field, JubjubPoint, Uint<128>, Bytes<32>]>(
       pad(32, "CNFT:audit:e"),
       slot,
-      [nonce, key, value, limbs.bytes]
+      [nonce, key, value, id.bytes]
     )) as JubjubScalar;
-    const shared = Ecdh_deriveShared(key, e);
-    // One point digest feeds all four pads.
-    const sharedDigest = EcdhMask_pointDigest(shared.sShared);
     // The cast is the width check: a bit above the pad would sit in the clear.
     const paddedNonce = nonce as Uint<248>;
+    const enc = EcdhMask_encrypt<4>(key,
+                                    [value, paddedNonce, limbs.low, limbs.high],
+                                    e,
+                                    [pad(32, "CNFT:audit:value"), pad(32, "CNFT:audit:nonce"),
+                                     pad(32, "CNFT:audit:owner:lo"), pad(32, "CNFT:audit:owner:hi")]);
     const record = AuditRecord {
-      ephemeralPk: shared.ephemeralPk,
-      valueCt: U248_wrappingAdd(value as Uint<248>,
-                                EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:value")) as Uint<248>),
-      nonceCt: U248_wrappingAdd(paddedNonce,
-                                EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:nonce")) as Uint<248>),
-      ownerLoCt: U248_wrappingAdd(limbs.lo as Uint<248>,
-                                  EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:owner:lo")) as Uint<248>),
-      ownerHiCt: U248_wrappingAdd(limbs.hi as Uint<248>,
-                                  EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:owner:hi")) as Uint<248>)
+      ephemeralPk: enc.ephemeralPk,
+      valueCt: enc.cts[0],
+      nonceCt: enc.cts[1],
+      ownerLoCt: enc.cts[2],
+      ownerHiCt: enc.cts[3]
     };
-    _auditTrail.pushFront(disclose(record));
+    _auditTrails.lookup(key).pushFront(disclose(record));
   }
 
   /**
-   * @description Strips the pads from a record with the audit scalar. Pure
-   * and off-chain: the auditor reads records with no proof.
+   * @description Strips the pads from a record with an auditor's scalar. Pure
+   * and off-chain: an auditor reads records with no proof.
    *
-   * @constraints k=15, rows=21276
+   * @constraints k=15, rows=21571
    *
    * @notice Raw result:
    * Nothing derived from `auditScalar` or the recovered values is checked, so
@@ -328,7 +345,7 @@ module ConfidentialNoteFungibleTokenAudit {
    * uniform values; the auditor filters on `2^128` and the commitment tree.
    *
    * @dev Identity ephemeral:
-   * `_audit` never writes one, and its pads would be public constants, so
+   * `_record` never writes one, and its pads would be public constants, so
    * the record is refused rather than opened.
    *
    * Requirements:
@@ -336,95 +353,22 @@ module ConfidentialNoteFungibleTokenAudit {
    * - `record.ephemeralPk` is not the identity point.
    *
    * @param {AuditRecord} record - The record to open.
-   * @param {JubjubScalar} auditScalar - The secret behind the key the record
-   * was written to.
+   * @param {JubjubScalar} auditScalar - The secret behind the key whose list
+   * holds the record.
    * @return {RecoveredRecord} - The padded quadruple.
    */
-  export pure circuit recoverRecord(record: AuditRecord, auditScalar: JubjubScalar): RecoveredRecord {
+  export pure circuit read(record: AuditRecord, auditScalar: JubjubScalar): RecoveredRecord {
     assert(record.ephemeralPk != ecMulGenerator(0 as JubjubScalar),
            "ConfidentialNoteFungibleTokenAudit: identity ephemeral");
-    const sharedDigest = EcdhMask_pointDigest(Ecdh_recoverShared(record.ephemeralPk, auditScalar));
-    return RecoveredRecord {
-      value: U248_wrappingSub(record.valueCt,
-                              EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:value")) as Uint<248>),
-      nonce: U248_wrappingSub(record.nonceCt,
-                              EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:nonce")) as Uint<248>),
-      ownerLo: U248_wrappingSub(record.ownerLoCt,
-                                EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:owner:lo")) as Uint<248>),
-      ownerHi: U248_wrappingSub(record.ownerHiCt,
-                                EcdhMask_kdfFromDigest(sharedDigest, pad(32, "CNFT:audit:owner:hi")) as Uint<248>)
-    };
-  }
-
-  /**
-   * @description Joins two recovered limbs into the owner's key arm, the
-   * inverse of the split `_audit` records.
-   *
-   * @constraints k=14, rows=8864
-   *
-   * @param {Uint<128>} ownerLo - Bytes 0 to 15 of the key, little-endian.
-   * @param {Uint<128>} ownerHi - Bytes 16 to 31 of the key, little-endian.
-   * @return {Either<Bytes<32>, ContractAddress>} - The canonical key arm.
-   */
-  export pure circuit ownerOf(ownerLo: Uint<128>, ownerHi: Uint<128>): Identifier {
-    const lo = (ownerLo as Bytes<16>) as Vector<16, Uint<8>>;
-    const hi = (ownerHi as Bytes<16>) as Vector<16, Uint<8>>;
-    const bytes: Vector<32, Uint<8>> = [...lo, ...hi];
-    return left<Bytes<32>, ContractAddress>(bytes as Bytes<32>);
-  }
-
-  // The one place the owner is checked. `owner` is an
-  // `Either<Bytes<32>, ContractAddress>`. Asserts, never rewrites: the record
-  // must reproduce the committed `Either` exactly.
-  pure circuit ownerLimbs(owner: Identifier): OwnerLimbs {
-    const id = Identifier_unpack(owner);
-    assert(id.kind == IdentifierKind.Key, "ConfidentialNoteFungibleTokenAudit: contract owner");
-    assert(owner == Utils_canonicalize<Bytes<32>, ContractAddress>(owner),
-           "ConfidentialNoteFungibleTokenAudit: non-canonical owner");
-    const b = id.bytes as Vector<32, Uint<8>>;
-    const lo: Vector<16, Uint<8>> = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-                                     b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]];
-    const hi: Vector<16, Uint<8>> = [b[16], b[17], b[18], b[19], b[20], b[21], b[22], b[23],
-                                     b[24], b[25], b[26], b[27], b[28], b[29], b[30], b[31]];
-    return OwnerLimbs {
-      bytes: id.bytes,
-      lo: limbOf(lo),
-      hi: limbOf(hi)
-    };
-  }
-
-  // Little-endian value of 16 bytes. The field sum costs fewer rows than a
-  // cast through `Bytes<16>`.
-  pure circuit limbOf(bytes: Vector<16, Uint<8>>): Uint<128> {
-    return fold((acc: [Field, Field], byte: Uint<8>): [Field, Field] =>
-                  [acc[0] + (byte as Field) * acc[1], acc[1] * 256],
-                [0 as Field, 1 as Field],
-                bytes)[0] as Uint<128>;
-  }
-
-  /**
-   * @description Asserts that the contract is initialized.
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {[]} - Empty tuple.
-   */
-  circuit assertInitialized(): [] {
-    assert(_isInitialized, "ConfidentialNoteFungibleTokenAudit: contract not initialized");
-  }
-
-  /**
-   * @description Asserts that the contract is not initialized.
-   *
-   * Requirements:
-   *
-   * - Contract is not initialized.
-   *
-   * @return {[]} - Empty tuple.
-   */
-  circuit assertNotInitialized(): [] {
-    assert(!_isInitialized, "ConfidentialNoteFungibleTokenAudit: contract already initialized");
+    const plain = EcdhMask_decrypt<4>(
+      EcdhMask_Ciphertext<4> {
+        ephemeralPk: record.ephemeralPk,
+        cts: [record.valueCt, record.nonceCt, record.ownerLoCt, record.ownerHiCt]
+      },
+      auditScalar,
+      [pad(32, "CNFT:audit:value"), pad(32, "CNFT:audit:nonce"),
+       pad(32, "CNFT:audit:owner:lo"), pad(32, "CNFT:audit:owner:hi")]
+    );
+    return RecoveredRecord { value: plain[0], nonce: plain[1], ownerLo: plain[2], ownerHi: plain[3] };
   }
 }

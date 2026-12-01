@@ -35,7 +35,7 @@ type Options = SimulatorOptions<
   Witnesses
 >;
 
-type AuditArgs = readonly [auditKey: JubjubPoint, inits: bigint];
+type AuditArgs = readonly [];
 
 const ConfidentialNoteFungibleTokenAuditSimulatorBase = createSimulator<
   ConfidentialNoteFungibleTokenAuditPrivateState,
@@ -47,7 +47,7 @@ const ConfidentialNoteFungibleTokenAuditSimulatorBase = createSimulator<
   contractFactory: (witnesses) =>
     new MockAudit<ConfidentialNoteFungibleTokenAuditPrivateState>(witnesses),
   defaultPrivateState: () => PrivateState.generate(),
-  contractArgs: (auditKey, inits) => [auditKey, inits],
+  contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
   // Fallback only: `create` always passes its own witnesses.
   witnessesFactory: () =>
@@ -58,7 +58,7 @@ const ConfidentialNoteFungibleTokenAuditSimulatorBase = createSimulator<
 /**
  * ConfidentialNoteFungibleTokenAudit (standalone) simulator.
  *
- * Drives the extension with nothing committed. `recoverRecord` and `ownerOf`
+ * Drives the extension with nothing committed. `read` and `ownerOf`
  * are pure: call them through the artifact's `pureCircuits`.
  */
 export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNoteFungibleTokenAuditSimulatorBase {
@@ -66,22 +66,17 @@ export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNot
   public wallet!: AuditWallet;
 
   /**
-   * @param options Standard simulator options, plus the `auditKey`, `inits`
-   * (the number of `initialize` calls the constructor makes, default 1) and a
-   * `wallet` to reuse across deployments. Passing `options.witnesses` takes
-   * over witness wiring entirely and leaves {@link wallet} disconnected.
+   * @param options Standard simulator options, plus a `wallet` to reuse
+   * across deployments. Passing `options.witnesses` takes over witness wiring
+   * entirely and leaves {@link wallet} disconnected.
    */
   static async create(
-    options: Options & {
-      auditKey: JubjubPoint;
-      inits?: bigint;
-      wallet?: AuditWallet;
-    },
+    options: Options & { wallet?: AuditWallet } = {},
   ): Promise<ConfidentialNoteFungibleTokenAuditSimulator> {
-    const { auditKey, inits, wallet: givenWallet, ...rest } = options;
+    const { wallet: givenWallet, ...rest } = options;
     const wallet = givenWallet ?? createAuditWallet();
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([auditKey, inits ?? 1n], {
+    const simulator = (await super.create([], {
       ...rest,
       witnesses:
         rest.witnesses ??
@@ -91,18 +86,30 @@ export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNot
     return simulator;
   }
 
-  /** Replaces the audit key. Ungated. */
-  public _setAuditKey(newAuditKey: JubjubPoint): Promise<[]> {
-    return this.circuits.impure._setAuditKey(newAuditKey);
+  /** Registers `auditKey` with an empty list. Ungated. */
+  public _addAuditor(auditKey: JubjubPoint): Promise<[]> {
+    return this.circuits.impure._addAuditor(auditKey);
   }
 
-  /** Publishes `(owner, value, nonce)` encrypted to the audit key. Ungated. */
-  public _audit(
+  /** Drops `auditKey` and its list. Ungated. */
+  public _removeAuditor(auditKey: JubjubPoint): Promise<[]> {
+    return this.circuits.impure._removeAuditor(auditKey);
+  }
+
+  /** Publishes `(owner, value, nonce)` encrypted to `auditKey`. Ungated. */
+  public _record(
+    auditKey: JubjubPoint,
     owner: Identifier,
     value: bigint,
     nonce: bigint,
     slot: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure._audit(owner, value, nonce, slot);
+    return this.circuits.impure._record(auditKey, owner, value, nonce, slot);
+  }
+
+  /** The records written to `auditKey`, newest first. Empty for an unregistered key. */
+  public async trailOf(auditKey: JubjubPoint): Promise<AuditRecord[]> {
+    const trails = (await this.getPublicState()).Audit__auditTrails;
+    return trails.member(auditKey) ? [...trails.lookup(auditKey)] : [];
   }
 }

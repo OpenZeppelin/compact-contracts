@@ -8,19 +8,24 @@
  *
  * What each operation pins:
  *
- *   `mint`, `transfer`,      read `_auditKey`, pinning its value. Each record
- *   `burn`, `seize`          is a `pushFront`, which pins nothing. The spends
- *                            also pin the spent note's nullifier.
- *   `_setAuditKey`           reads the flag, which never moves, and writes
- *                            `_auditKey`. It reads no key.
+ *   `mint`, `transfer`,      read `_auditTrails.member(key)` for the key they
+ *   `burn`, `seize`          record to, pinning that answer. Each record is a
+ *                            `pushFront` on that key's list, which pins
+ *                            nothing. The spends also pin the spent note's
+ *                            nullifier.
+ *   `_addAuditor`            reads `member` for the key it adds, pinning
+ *                            `false`, then inserts it.
+ *   `_removeAuditor`         removes a key and reads nothing.
  *
- * So a rotation to another key invalidates every in-flight audited call, a
- * rotation is never blocked, two spends conflict only on one note, and nothing
- * else conflicts. Five operations give 25 ordered pairs, doubled where both
- * spend, each asserted against {@link predict}.
+ * So a removal of the key a pending call records to rejects it, two adds of
+ * one key conflict, two spends conflict only on one note, and nothing else
+ * conflicts. Every verdict is asserted against {@link predict}.
  */
 
-import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
+import type {
+  ChargedState,
+  JubjubPoint,
+} from '@midnight-ntwrk/compact-runtime';
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -37,6 +42,7 @@ import type {
 } from '#test-utils/concurrency/types.js';
 import {
   pureCircuits as composed,
+  type Ledger,
   ledger,
   Contract as MockAudited,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
@@ -72,13 +78,17 @@ const RECOVERY = composed.deriveIdentifier(
 );
 
 const AUDIT_SCALAR = 111222333444555n;
+/** Registered by the constructor. Every recording call names it. */
 const AUDIT_KEY = ecMulGenerator(AUDIT_SCALAR);
-
-/** Two candidate keys, so two rotations built on one snapshot stay distinguishable. */
-const TARGETS = [
-  ecMulGenerator(999888777666555n),
+/** Registered before each case, never recorded to. */
+const SPARE_KEY = ecMulGenerator(999888777666555n);
+/** Never registered before a case, so either slot can add one. */
+const FRESH_KEYS = [
   ecMulGenerator(555444333222111n),
+  ecMulGenerator(123123123123123n),
 ] as const;
+
+const KEYS: readonly JubjubPoint[] = [AUDIT_KEY, SPARE_KEY, ...FRESH_KEYS];
 
 const NOTE_VALUE = 100n;
 const SPEND_VALUE = 30n;
@@ -92,6 +102,9 @@ const parties = () =>
       ),
   });
 
+const sameKey = (left: JubjubPoint, right: JubjubPoint): boolean =>
+  left.x === right.x && left.y === right.y;
+
 // ---------------------------------------------------------------------------
 // The operation space, and the conflict model it is measured against
 // ---------------------------------------------------------------------------
@@ -101,66 +114,92 @@ const OPERATIONS = [
   'transfer',
   'burn',
   'seize',
-  '_setAuditKey',
+  '_addAuditor',
+  '_removeAuditor',
 ] as const;
 
 type Operation = (typeof OPERATIONS)[number];
 
-/** Whether the call's transcript pins the value of `_auditKey`. */
-const READS_KEY: Readonly<Record<Operation, boolean>> = {
-  mint: true,
-  transfer: true,
-  burn: true,
-  seize: true,
-  _setAuditKey: false,
-};
-
-/** Whether the call moves `_auditKey` (every rotation here installs a new key). */
-const WRITES_KEY: Readonly<Record<Operation, boolean>> = {
-  mint: false,
-  transfer: false,
-  burn: false,
-  seize: false,
-  _setAuditKey: true,
-};
-
-/** Whether the call consumes a note. */
-const SPENDS: Readonly<Record<Operation, boolean>> = {
-  mint: false,
-  transfer: true,
-  burn: true,
-  seize: true,
-  _setAuditKey: false,
-};
-
-/**
- * The second call fails only when the first moved a key the second read, or
- * both consume one note.
- */
-const predict = (
-  first: Operation,
-  second: Operation,
-  sameNote: boolean,
-): Outcome =>
-  (WRITES_KEY[first] && READS_KEY[second]) ||
-  (SPENDS[first] && SPENDS[second] && sameNote)
-    ? 'second-rejected'
-    : 'both-landed';
-
-/** The key left after the race: the last rotation that landed, if any. */
-const keyAfter = (first: Operation, second: Operation, outcome: Outcome) => {
-  if (outcome === 'both-landed' && WRITES_KEY[second]) return TARGETS[1];
-  if (WRITES_KEY[first]) return TARGETS[0];
-  return AUDIT_KEY;
-};
-
-/** Records a call adds when it lands. */
+/** Records a call adds to the audit key's list when it lands. */
 const RECORDS: Readonly<Record<Operation, bigint>> = {
   mint: 1n,
   transfer: 2n,
   burn: 1n,
   seize: 1n,
-  _setAuditKey: 0n,
+  _addAuditor: 0n,
+  _removeAuditor: 0n,
+};
+
+const RECORDS_TO_KEY = (operation: Operation): boolean =>
+  RECORDS[operation] > 0n;
+
+const SPENDS: Readonly<Record<Operation, boolean>> = {
+  mint: false,
+  transfer: true,
+  burn: true,
+  seize: true,
+  _addAuditor: false,
+  _removeAuditor: false,
+};
+
+const IS_REGISTRY = (operation: Operation): boolean =>
+  !RECORDS_TO_KEY(operation);
+
+/**
+ * Whether the pair can act on one key: a removal and anything but an add of a
+ * fresh key elsewhere, or two registry calls.
+ */
+const CAN_SHARE_KEY = (first: Operation, second: Operation): boolean =>
+  first === '_removeAuditor' ||
+  second === '_removeAuditor' ||
+  (first === '_addAuditor' && second === '_addAuditor');
+
+/**
+ * The key a registry call in `slot` acts on. Shared: the audit key for a
+ * removal racing a recording call or another removal, and the first fresh key
+ * when an add is involved. Not shared: the spare key for a removal and the
+ * slot's own fresh key for an add.
+ */
+const registryKey = (
+  operation: Operation,
+  other: Operation,
+  slot: 0 | 1,
+  sharedKey: boolean,
+): JubjubPoint => {
+  if (operation === '_addAuditor') {
+    return sharedKey ? FRESH_KEYS[0] : FRESH_KEYS[slot];
+  }
+  if (!sharedKey) return SPARE_KEY;
+  return other === '_addAuditor' ? FRESH_KEYS[0] : AUDIT_KEY;
+};
+
+/**
+ * The second call fails only when the first removed the key it records to,
+ * both add one key, or both spend one note.
+ */
+const predict = (
+  first: Operation,
+  second: Operation,
+  sameNote: boolean,
+  sharedKey: boolean,
+): Outcome =>
+  (first === '_removeAuditor' && sharedKey && RECORDS_TO_KEY(second)) ||
+  (first === '_addAuditor' && second === '_addAuditor' && sharedKey) ||
+  (SPENDS[first] && SPENDS[second] && sameNote)
+    ? 'second-rejected'
+    : 'both-landed';
+
+/** The registry after the landed calls, replayed in landing order. */
+const registryAfter = (
+  landed: readonly { operation: Operation; key: JubjubPoint | undefined }[],
+): JubjubPoint[] => {
+  let registered: JubjubPoint[] = [AUDIT_KEY, SPARE_KEY];
+  for (const { operation, key } of landed) {
+    if (key === undefined) continue;
+    registered = registered.filter((k) => !sameKey(k, key));
+    if (operation === '_addAuditor') registered.push(key);
+  }
+  return registered;
 };
 
 interface MatrixCase {
@@ -168,6 +207,8 @@ interface MatrixCase {
   readonly second: Operation;
   /** Only meaningful when both operations spend. */
   readonly sameNote: boolean;
+  /** Only meaningful when {@link CAN_SHARE_KEY}. */
+  readonly sharedKey: boolean;
   readonly expected: Outcome;
   readonly name: string;
 }
@@ -176,6 +217,7 @@ const describeCase = (
   first: Operation,
   second: Operation,
   sameNote: boolean,
+  sharedKey: boolean,
   expected: Outcome,
 ): string => {
   const notes =
@@ -184,24 +226,33 @@ const describeCase = (
         ? ' on one note'
         : ' on separate notes'
       : '';
+  const keys = CAN_SHARE_KEY(first, second)
+    ? sharedKey
+      ? ' on one key'
+      : ' on separate keys'
+    : '';
   return expected === 'both-landed'
-    ? `should let ${first} and ${second} both land${notes}`
-    : `should not let ${second} land after ${first}${notes}`;
+    ? `should let ${first} and ${second} both land${notes}${keys}`
+    : `should not let ${second} land after ${first}${notes}${keys}`;
 };
 
 const MATRIX: readonly MatrixCase[] = OPERATIONS.flatMap((first) =>
   OPERATIONS.flatMap((second) => {
     const sharings = SPENDS[first] && SPENDS[second] ? [true, false] : [false];
-    return sharings.map((sameNote) => {
-      const expected = predict(first, second, sameNote);
-      return {
-        first,
-        second,
-        sameNote,
-        expected,
-        name: describeCase(first, second, sameNote, expected),
-      };
-    });
+    const keyings = CAN_SHARE_KEY(first, second) ? [true, false] : [false];
+    return sharings.flatMap((sameNote) =>
+      keyings.map((sharedKey) => {
+        const expected = predict(first, second, sameNote, sharedKey);
+        return {
+          first,
+          second,
+          sameNote,
+          sharedKey,
+          expected,
+          name: describeCase(first, second, sameNote, sharedKey, expected),
+        };
+      }),
+    );
   }),
 );
 
@@ -214,14 +265,21 @@ describe.skipIf(isLiveBackend())(
   () => {
     let harness: ConcurrencyHarness;
 
-    const view = async () => ledger((await harness.snapshot()) as ChargedState);
+    const view = async (): Promise<Ledger> =>
+      ledger((await harness.snapshot()) as ChargedState);
+
+    /** The audit key's list length, or `undefined` once the key is removed. */
+    const recordsIn = (state: Ledger): bigint | undefined =>
+      state.Audit__auditTrails.member(AUDIT_KEY)
+        ? state.Audit__auditTrails.lookup(AUDIT_KEY).length()
+        : undefined;
 
     /** Gives `holder` a spendable note, committed on the shared ledger. */
     const arm = async (holder: Holder): Promise<Note> =>
       harness.apply<Note>({
         actor: 'admin',
         circuitId: 'mint',
-        args: [NOTE_KEYS[holder], NOTE_VALUE],
+        args: [NOTE_KEYS[holder], NOTE_VALUE, AUDIT_KEY],
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
@@ -235,23 +293,20 @@ describe.skipIf(isLiveBackend())(
     /** The call for `operation`. A spend consumes `holder`'s `note`. */
     const callFor = async (
       operation: Operation,
-      slot: 0 | 1,
       holder: Holder,
       note: Note | undefined,
+      registry: JubjubPoint | undefined,
     ): Promise<Call> => {
       switch (operation) {
         case 'mint':
           return {
             actor: 'admin',
             circuitId: 'mint',
-            args: [NOTE_KEYS.alice, NOTE_VALUE],
+            args: [NOTE_KEYS.alice, NOTE_VALUE, AUDIT_KEY],
           };
-        case '_setAuditKey':
-          return {
-            actor: 'admin',
-            circuitId: '_setAuditKey',
-            args: [TARGETS[slot]],
-          };
+        case '_addAuditor':
+        case '_removeAuditor':
+          return { actor: 'admin', circuitId: operation, args: [registry] };
         case 'transfer':
         case 'burn':
         case 'seize': {
@@ -264,19 +319,19 @@ describe.skipIf(isLiveBackend())(
               return {
                 actor: holder,
                 circuitId: 'transfer',
-                args: [recipient, SPEND_VALUE, note, path],
+                args: [recipient, SPEND_VALUE, note, path, AUDIT_KEY],
               };
             case 'burn':
               return {
                 actor: holder,
                 circuitId: 'burn',
-                args: [SPEND_VALUE, note, path],
+                args: [SPEND_VALUE, note, path, AUDIT_KEY],
               };
             case 'seize':
               return {
                 actor: 'admin',
                 circuitId: 'seize',
-                args: [NOTE_KEYS[holder], RECOVERY, note, path],
+                args: [NOTE_KEYS[holder], RECOVERY, note, path, AUDIT_KEY],
               };
           }
         }
@@ -289,32 +344,43 @@ describe.skipIf(isLiveBackend())(
         privateState: {},
         constructorArgs: [NOTE_SALT, AUDIT_KEY],
       });
+      await harness.apply({
+        actor: 'admin',
+        circuitId: '_addAuditor',
+        args: [SPARE_KEY],
+      });
     });
 
     for (const testCase of MATRIX) {
       it(testCase.name, async () => {
+        const { first, second, sameNote, sharedKey } = testCase;
         // Same note means both calls consume alice's note; separate notes
         // means the second consumes bob's.
-        const secondHolder: Holder = testCase.sameNote ? 'alice' : 'bob';
+        const secondHolder: Holder = sameNote ? 'alice' : 'bob';
         const aliceNote =
-          SPENDS[testCase.first] ||
-          (SPENDS[testCase.second] && secondHolder === 'alice')
+          SPENDS[first] || (SPENDS[second] && secondHolder === 'alice')
             ? await arm('alice')
             : undefined;
         const bobNote =
-          SPENDS[testCase.second] && secondHolder === 'bob'
+          SPENDS[second] && secondHolder === 'bob'
             ? await arm('bob')
             : undefined;
-        const before = (await view()).Audit__auditTrail.length();
+        const armed = recordsIn(await view()) ?? 0n;
+        const firstKey = IS_REGISTRY(first)
+          ? registryKey(first, second, 0, sharedKey)
+          : undefined;
+        const secondKey = IS_REGISTRY(second)
+          ? registryKey(second, first, 1, sharedKey)
+          : undefined;
 
         const verdict = await race(
           harness,
-          await callFor(testCase.first, 0, 'alice', aliceNote),
+          await callFor(first, 'alice', aliceNote, firstKey),
           await callFor(
-            testCase.second,
-            1,
+            second,
             secondHolder,
             secondHolder === 'alice' ? aliceNote : bobNote,
+            secondKey,
           ),
         );
 
@@ -322,57 +388,56 @@ describe.skipIf(isLiveBackend())(
         if (verdict.outcome === 'second-rejected') {
           expect(verdict.reason).not.toBe('');
         }
+
         const state = await view();
-        expect(state.Audit__auditKey).toStrictEqual(
-          keyAfter(testCase.first, testCase.second, verdict.outcome),
+        const landed = verdict.outcome === 'both-landed';
+        const registered = registryAfter([
+          { operation: first, key: firstKey },
+          ...(landed ? [{ operation: second, key: secondKey }] : []),
+        ]);
+        expect(
+          KEYS.map((key) => state.Audit__auditTrails.member(key)),
+        ).toStrictEqual(
+          KEYS.map((key) => registered.some((k) => sameKey(k, key))),
         );
-        const added =
-          RECORDS[testCase.first] +
-          (verdict.outcome === 'both-landed' ? RECORDS[testCase.second] : 0n);
-        expect(state.Audit__auditTrail.length()).toBe(before + added);
-        expect(state.Core__commitments.firstFree()).toBe(
-          state.Audit__auditTrail.length(),
-        );
+        expect(state.Audit__auditTrails.size()).toBe(BigInt(registered.length));
+        if (registered.some((k) => sameKey(k, AUDIT_KEY))) {
+          expect(recordsIn(state)).toBe(
+            armed + RECORDS[first] + (landed ? RECORDS[second] : 0n),
+          );
+        }
       });
     }
 
-    // The conflict is on the key's value: a rotation that writes the key it
-    // found leaves every pinned read valid.
-    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
-      'should let an in-flight %s land after a rotation to the same key',
-      async (operation) => {
-        const note = SPENDS[operation] ? await arm('alice') : undefined;
-        const before = (await view()).Audit__auditTrail.length();
-
-        const verdict = await race(
-          harness,
-          { actor: 'admin', circuitId: '_setAuditKey', args: [AUDIT_KEY] },
-          await callFor(operation, 1, 'alice', note),
-        );
-
-        expect(verdict.outcome).toBe('both-landed');
-        const state = await view();
-        expect(state.Audit__auditKey).toStrictEqual(AUDIT_KEY);
-        expect(state.Audit__auditTrail.length()).toBe(
-          before + RECORDS[operation],
-        );
-      },
-    );
-
-    it('should not let an in-flight mint commit a note after a rotation', async () => {
+    it('should not let an in-flight mint commit a note after its key is removed', async () => {
       const verdict = await race(
         harness,
-        await callFor('_setAuditKey', 0, 'alice', undefined),
-        await callFor('mint', 1, 'alice', undefined),
+        await callFor('_removeAuditor', 'alice', undefined, AUDIT_KEY),
+        await callFor('mint', 'alice', undefined, undefined),
       );
 
       expect(verdict.outcome).toBe('second-rejected');
       const state = await view();
       expect(state.Core__commitments.firstFree()).toBe(0n);
-      expect(state.Audit__auditTrail.length()).toBe(0n);
+      expect(state.Audit__auditTrails.member(AUDIT_KEY)).toBe(false);
     });
 
-    // Two pushes built on one snapshot both land and the trail keeps both, in
+    // A removal pins nothing: built while the key was absent, it still drops
+    // the key an add landed in between.
+    it('should let a removal built before an add of its key drop that key', async () => {
+      const verdict = await race(
+        harness,
+        await callFor('_addAuditor', 'alice', undefined, FRESH_KEYS[0]),
+        await callFor('_removeAuditor', 'alice', undefined, FRESH_KEYS[0]),
+      );
+
+      expect(verdict.outcome).toBe('both-landed');
+      expect((await view()).Audit__auditTrails.member(FRESH_KEYS[0])).toBe(
+        false,
+      );
+    });
+
+    // Two pushes built on one snapshot both land and the list keeps both, in
     // landing order, each opening under the audit scalar.
     it('should keep both records when two audited spends of separate notes race', async () => {
       const aliceNote = await arm('alice');
@@ -380,18 +445,41 @@ describe.skipIf(isLiveBackend())(
 
       const verdict = await race(
         harness,
-        await callFor('burn', 0, 'alice', aliceNote),
-        await callFor('burn', 1, 'bob', bobNote),
+        await callFor('burn', 'alice', aliceNote, undefined),
+        await callFor('burn', 'bob', bobNote, undefined),
       );
 
       expect(verdict.outcome).toBe('both-landed');
-      const [bobChange, aliceChange] = [...(await view()).Audit__auditTrail];
+      const [bobChange, aliceChange] = [
+        ...(await view()).Audit__auditTrails.lookup(AUDIT_KEY),
+      ];
       const owners = [bobChange, aliceChange].map((record) => {
-        const r = composed.recoverRecord(record, AUDIT_SCALAR);
+        const r = composed.read(record, AUDIT_SCALAR);
         expect(r.value).toBe(NOTE_VALUE - SPEND_VALUE);
         return composed.ownerOf(r.ownerLo, r.ownerHi);
       });
       expect(owners).toStrictEqual([NOTE_KEYS.bob, NOTE_KEYS.alice]);
+    });
+
+    it('should let two mints recording to two keys both land', async () => {
+      const verdict = await race(
+        harness,
+        {
+          actor: 'admin',
+          circuitId: 'mint',
+          args: [NOTE_KEYS.alice, NOTE_VALUE, AUDIT_KEY],
+        },
+        {
+          actor: 'admin',
+          circuitId: 'mint',
+          args: [NOTE_KEYS.bob, NOTE_VALUE, SPARE_KEY],
+        },
+      );
+
+      expect(verdict.outcome).toBe('both-landed');
+      const state = await view();
+      expect(state.Audit__auditTrails.lookup(AUDIT_KEY).length()).toBe(1n);
+      expect(state.Audit__auditTrails.lookup(SPARE_KEY).length()).toBe(1n);
     });
   },
 );

@@ -8,13 +8,16 @@
  * Each run reads back only the records it just wrote. Sequence claims live in
  * `ConfidentialNoteFungibleTokenAudit.invariant.test.ts`.
  *
- * Runs on either backend. `recoverRecord` and `ownerOf` are pure and evaluate
+ * Runs on either backend. `read` and `ownerOf` are pure and evaluate
  * locally even on live, so their properties run 100 times anywhere. The
- * `_audit` properties deploy the standalone mock, and every record is a
+ * `_record` properties deploy the standalone mock, and every record is a
  * transaction on live, so they run twice there.
  */
 
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import {
+  ecMulGenerator,
+  type JubjubPoint,
+} from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -42,7 +45,7 @@ const ZERO = new Uint8Array(32);
 /** `Uint<128>`, the declared width of a note's value and of each limb. */
 const value = () => fc.bigInt({ min: 0n, max: U128 - 1n });
 
-/** A `Field` nonce in `[0, 2^248)`, the range `_audit` accepts. */
+/** A `Field` nonce in `[0, 2^248)`, the range `_record` accepts. */
 const nonce = () => fc.bigInt({ min: 0n, max: U248 - 1n });
 
 /** `Uint<248>`, the declared width of every pad. */
@@ -60,7 +63,7 @@ const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 /** A seed `RandPrfExpand` accepts: any 32 bytes but zero. */
 const seed = () => bytes32().filter((bytes) => bytes.some((b) => b !== 0));
 
-/** Any record `_audit` could write, and more: any non-identity `E`, any pads. */
+/** Any record `_record` could write, and more: any non-identity `E`, any pads. */
 const anyRecord = (): fc.Arbitrary<AuditRecord> =>
   fc.record({
     ephemeralPk: scalar().map((e) => ecMulGenerator(e)),
@@ -99,13 +102,22 @@ const TIMEOUT = 120_000;
 
 let token: ConfidentialNoteFungibleTokenAuditSimulator;
 
-/** The trail, newest first. */
-const records = async (): Promise<AuditRecord[]> => [
-  ...(await token.getPublicState()).Audit__auditTrail,
-];
+/** The list of `key`, newest first. */
+const records = (key: JubjubPoint): Promise<AuditRecord[]> =>
+  token.trailOf(key);
+
+/**
+ * Registers `key` unless it already is. Runs share one deployment, and a key
+ * registered twice is rejected.
+ */
+const ensureAuditor = async (key: JubjubPoint): Promise<void> => {
+  if (!(await token.getPublicState()).Audit__auditTrails.member(key)) {
+    await token._addAuditor(key);
+  }
+};
 
 // ---------------------------------------------------------------------------
-// recoverRecord and ownerOf
+// read and ownerOf
 // ---------------------------------------------------------------------------
 
 describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
@@ -114,7 +126,7 @@ describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
     () => {
       fc.assert(
         fc.property(anyRecord(), anyScalar(), (record, s) => {
-          const r = audit.recoverRecord(record, s);
+          const r = audit.read(record, s);
 
           for (const field of [r.value, r.nonce, r.ownerLo, r.ownerHi]) {
             expect(field).toBeLessThan(U248);
@@ -132,7 +144,7 @@ describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
         fc.property(anyRecord(), anyScalar(), (record, s) => {
           const placeholder = { ...record, ephemeralPk: ecMulGenerator(0n) };
 
-          expect(() => audit.recoverRecord(placeholder, s)).toThrow(
+          expect(() => audit.read(placeholder, s)).toThrow(
             'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
           );
         }),
@@ -157,14 +169,12 @@ describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
 });
 
 // ---------------------------------------------------------------------------
-// _audit
+// _record
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAudit property: _audit', () => {
+describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenAuditSimulator.create({
-      auditKey: ecMulGenerator(1n),
-    });
+    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
   });
 
   it(
@@ -179,11 +189,12 @@ describe('ConfidentialNoteFungibleTokenAudit property: _audit', () => {
           bytes32(),
           seed(),
           async (s, owner, v, n, slot, auditSeed) => {
-            await token._setAuditKey(ecMulGenerator(s));
+            const key = ecMulGenerator(s);
+            await ensureAuditor(key);
             token.wallet.auditSeed = auditSeed;
-            await token._audit(keyArm(owner), v, n, slot);
-            const [newest] = await records();
-            const r = audit.recoverRecord(newest, s);
+            await token._record(key, keyArm(owner), v, n, slot);
+            const [newest] = await records(key);
+            const r = audit.read(newest, s);
 
             expect(r).toStrictEqual({ value: v, nonce: n, ...limbsOf(owner) });
             expect(audit.ownerOf(r.ownerLo, r.ownerHi)).toStrictEqual(
@@ -210,13 +221,12 @@ describe('ConfidentialNoteFungibleTokenAudit property: _audit', () => {
           bytes32(),
           async (s, other, owner, v, n, slot) => {
             fc.pre(s !== other);
-            await token._setAuditKey(ecMulGenerator(s));
-            await token._audit(keyArm(owner), v, n, slot);
-            const [newest] = await records();
+            const key = ecMulGenerator(s);
+            await ensureAuditor(key);
+            await token._record(key, keyArm(owner), v, n, slot);
+            const [newest] = await records(key);
 
-            expect(passesFilter(audit.recoverRecord(newest, other))).toBe(
-              false,
-            );
+            expect(passesFilter(audit.read(newest, other))).toBe(false);
           },
         ),
         { numRuns: PROPERTY_RUNS },
@@ -254,11 +264,15 @@ describe('ConfidentialNoteFungibleTokenAudit property: pads under a reused seed'
     });
 
   const write = async ({ key, owner, value: v, nonce: n, slot }: Inputs) => {
-    await token._setAuditKey(ecMulGenerator(key));
-    await token._audit(keyArm(owner), v, n, slot);
+    const auditKey = ecMulGenerator(key);
+    await ensureAuditor(auditKey);
+    await token._record(auditKey, keyArm(owner), v, n, slot);
   };
 
-  /** Writes `base`, then `varied`, then `base` again, under one seed. */
+  /**
+   * Writes `base`, then `varied`, then `base` again, under one seed. A
+   * varied key sends the second record to its own list.
+   */
   const expectMoved = async (
     auditSeed: Uint8Array,
     base: Inputs,
@@ -268,16 +282,22 @@ describe('ConfidentialNoteFungibleTokenAudit property: pads under a reused seed'
     await write(base);
     await write(varied);
     await write(base);
-    const [repeat, second, first] = await records();
+    const baseList = await records(ecMulGenerator(base.key));
+    const [repeat, second, first] =
+      varied.key === base.key
+        ? baseList
+        : [
+            baseList[0],
+            (await records(ecMulGenerator(varied.key)))[0],
+            baseList[1],
+          ];
 
     expect(repeat).toStrictEqual(first);
     expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
   };
 
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenAuditSimulator.create({
-      auditKey: ecMulGenerator(1n),
-    });
+    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
   });
 
   it(

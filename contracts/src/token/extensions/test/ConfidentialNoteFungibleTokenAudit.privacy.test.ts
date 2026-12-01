@@ -14,8 +14,9 @@
  *   2. the transcript's SHAPE does not vary with the secrets,
  *   3. two runs differing only in a secret differ only in digests and pads.
  *
- * The audit key is public by design: every audited call reads it, so it is a
- * positive control here, never an absent value. The claims are about the
+ * The audit key is public by design: every audited call checks it is
+ * registered and pushes to its list, so it is a positive control here, never
+ * an absent value. The claims are about the
  * transcript, as in the preset's suite.
  */
 
@@ -51,6 +52,7 @@ import {
   NOTE_SALT,
 } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
+  AuditRecord,
   Identifier,
   Note,
 } from './simulators/ConfidentialNoteFungibleTokenAuditedSimulator.js';
@@ -112,7 +114,7 @@ class Probe {
   );
   private readonly manager: CircuitContextManager<PrivateState>;
 
-  private constructor(auditKey: JubjubPoint) {
+  private constructor(readonly auditKey: JubjubPoint) {
     this.manager = new CircuitContextManager<PrivateState>(
       this.contract,
       {},
@@ -157,7 +159,7 @@ class Probe {
 
   mint(recipientPk: Identifier, value: bigint): Promise<[Note, Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.mint(ctx, recipientPk, value),
+      this.contract.impureCircuits.mint(ctx, recipientPk, value, this.auditKey),
     );
   }
 
@@ -174,6 +176,7 @@ class Probe {
         value,
         note,
         this.pathOf(note, this.actingKey()),
+        this.auditKey,
       ),
     );
   }
@@ -185,6 +188,7 @@ class Probe {
         value,
         note,
         this.pathOf(note, this.actingKey()),
+        this.auditKey,
       ),
     );
   }
@@ -201,14 +205,26 @@ class Probe {
         recoveryPk,
         note,
         this.pathOf(note, targetPk),
+        this.auditKey,
       ),
     );
   }
 
-  setAuditKey(key: JubjubPoint): Promise<[[], Trace]> {
+  addAuditor(key: JubjubPoint): Promise<[[], Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits._setAuditKey(ctx, key),
+      this.contract.impureCircuits._addAuditor(ctx, key),
     );
+  }
+
+  removeAuditor(key: JubjubPoint): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits._removeAuditor(ctx, key),
+    );
+  }
+
+  /** The probe's audit key's list, newest first. */
+  get records(): AuditRecord[] {
+    return [...this.state.Audit__auditTrails.lookup(this.auditKey)];
   }
 
   private actingKey(): Identifier {
@@ -414,7 +430,7 @@ describe.skipIf(isLiveBackend())(
     it('should publish the audit key it reads and the record it pushes', async () => {
       const probe = await Probe.create();
       const [, t] = await probe.mint(BOB, MINTED);
-      const [record] = [...probe.state.Audit__auditTrail];
+      const [record] = probe.records;
       const published = bytesIn(t.transcript);
 
       for (const value of [
@@ -467,18 +483,18 @@ describe.skipIf(isLiveBackend())(
     it('should publish one record per output', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, MINTED);
-      expect(probe.state.Audit__auditTrail.length()).toBe(1n);
+      expect(probe.records).toHaveLength(1);
 
       probe.actAs(ALICE_SK);
       const [[out]] = await probe.transfer(BOB, MINTED, note);
-      expect(probe.state.Audit__auditTrail.length()).toBe(3n);
+      expect(probe.records).toHaveLength(3);
 
       probe.actAs(BOB_SK);
       const [zero] = await probe.burn(MINTED, out);
-      expect(probe.state.Audit__auditTrail.length()).toBe(4n);
+      expect(probe.records).toHaveLength(4);
 
       await probe.seize(BOB, RECOVERY, zero);
-      expect(probe.state.Audit__auditTrail.length()).toBe(5n);
+      expect(probe.records).toHaveLength(5);
     });
   },
 );
@@ -490,26 +506,45 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenAudit privacy: what a call writes',
   () => {
+    const NEXT_KEY = ecMulGenerator(999888777666555n);
+
+    const listOf = (state: Ledger, key: JubjubPoint): AuditRecord[] | null =>
+      state.Audit__auditTrails.member(key)
+        ? [...state.Audit__auditTrails.lookup(key)]
+        : null;
+
     const cellsOf = (state: Ledger) => ({
-      initialized: state.Audit__isInitialized,
-      key: state.Audit__auditKey,
-      records: [...state.Audit__auditTrail],
+      auditors: state.Audit__auditTrails.size(),
+      auditRecords: listOf(state, AUDIT_KEY),
+      nextRecords: listOf(state, NEXT_KEY),
       leaves: state.Core__commitments.firstFree(),
       nullifiers: state.Core__nullifiers.size(),
       issuedNonces: state.Core__issuedNonces.size(),
     });
 
-    it('should move only the key on rotation', async () => {
+    it('should move only the registry on add and remove', async () => {
       const [probe] = await aliceHolding();
       const before = cellsOf(probe.state);
-      const next = ecMulGenerator(999888777666555n);
-      await probe.setAuditKey(next);
 
-      expect(cellsOf(probe.state)).toStrictEqual({ ...before, key: next });
+      await probe.addAuditor(NEXT_KEY);
+      expect(cellsOf(probe.state)).toStrictEqual({
+        ...before,
+        auditors: 2n,
+        nextRecords: [],
+      });
+
+      await probe.removeAuditor(AUDIT_KEY);
+      expect(cellsOf(probe.state)).toStrictEqual({
+        ...before,
+        auditors: 1n,
+        auditRecords: null,
+        nextRecords: [],
+      });
     });
 
-    it('should leave the flag and the key untouched on mint, transfer, burn and seize', async () => {
+    it('should leave the registry untouched on mint, transfer, burn and seize', async () => {
       const [probe, note] = await aliceHolding();
+      await probe.addAuditor(NEXT_KEY);
       const before = cellsOf(probe.state);
 
       const [[out, change]] = await probe.transfer(BOB, SENT, note);
@@ -519,8 +554,9 @@ describe.skipIf(isLiveBackend())(
       await probe.mint(BOB, 5n);
 
       const after = cellsOf(probe.state);
-      expect(after.initialized).toBe(before.initialized);
-      expect(after.key).toStrictEqual(before.key);
+      expect(after.auditors).toBe(before.auditors);
+      expect(after.nextRecords).toStrictEqual([]);
+      expect(after.auditRecords).toHaveLength(6);
     });
   },
 );
@@ -699,9 +735,10 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    // The key read moves (both coordinates), and with it `E` and the pads.
-    // The note, its leaf and its tag stay.
-    it('should move only the key read, the ephemeral and the four pads when the audit key differs', async () => {
+    // The key moves twice, both coordinates each time: in the membership read
+    // and in the path to its list. `E` and the pads move with it. The note,
+    // its leaf and its tag stay.
+    it('should move only the key, read and indexed, the ephemeral and the four pads when the audit key differs', async () => {
       await fc.assert(
         fc.asyncProperty(anyScalar(), anyScalar(), async (first, second) => {
           fc.pre(first !== second);
@@ -711,7 +748,7 @@ describe.skipIf(isLiveBackend())(
             await mintTrace(BOB, 100n, ecMulGenerator(second)),
           );
 
-          expect(moved).toHaveLength(8);
+          expect(moved).toHaveLength(10);
           expectOpaque(moved, [100n], [BOB]);
         }),
         { numRuns: 10 },
@@ -764,6 +801,18 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
+    it('should transfer with the same transcript shape and widths for either auditor', async () => {
+      const traceFor = async (auditKey: JubjubPoint): Promise<Trace> => {
+        const [probe, note] = await aliceHolding(auditKey);
+        return (await probe.transfer(BOB, SENT, note))[1];
+      };
+
+      expectSameShape(
+        await traceFor(AUDIT_KEY),
+        await traceFor(ecMulGenerator(999888777666555n)),
+      );
+    });
+
     it('should publish byte-identical transcripts for identical inputs', async () => {
       const [left] = await transferTrace(BOB, SENT);
       const [right] = await transferTrace(BOB, SENT);
@@ -782,14 +831,16 @@ describe.skipIf(isLiveBackend())(
   () => {
     // Every crossing of the privacy boundary is one `disclose()`. Pinning the
     // exact set means a new one fails a test instead of relying on review.
-    it('should disclose only at the two reviewed sites', () => {
+    it('should disclose only at the four reviewed sites', () => {
       const sites = codeLines(EXTENSION_SOURCE).filter((line) =>
         line.includes('disclose('),
       );
 
       expect(sites).toStrictEqual([
-        '_auditKey = disclose(newAuditKey);',
-        '_auditTrail.pushFront(disclose(record));',
+        'const key = disclose(auditKey);',
+        '_auditTrails.remove(disclose(auditKey));',
+        'const key = disclose(auditKey);',
+        '_auditTrails.lookup(key).pushFront(disclose(record));',
       ]);
     });
 
@@ -797,15 +848,13 @@ describe.skipIf(isLiveBackend())(
       expect(EXTENSION_SOURCE).not.toMatch(/disclose\(\s*wit_/);
     });
 
-    it('should declare only the flag, the key and the trail', () => {
+    it('should declare only the map of audit trails', () => {
       const ledgerFields = codeLines(EXTENSION_SOURCE).filter((line) =>
         /^export (sealed )?ledger /.test(line),
       );
 
       expect(ledgerFields).toStrictEqual([
-        'export ledger _isInitialized: Boolean;',
-        'export ledger _auditKey: JubjubPoint;',
-        'export ledger _auditTrail: List<AuditRecord>;',
+        'export ledger _auditTrails: Map<JubjubPoint, List<AuditRecord>>;',
       ]);
     });
 
@@ -820,18 +869,19 @@ describe.skipIf(isLiveBackend())(
       expect(calls).toHaveLength(6);
       expect(messages).toStrictEqual([
         'ConfidentialNoteFungibleTokenAudit: identity audit key',
-        'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
+        'ConfidentialNoteFungibleTokenAudit: auditor already registered',
+        'ConfidentialNoteFungibleTokenAudit: unknown auditor',
         'ConfidentialNoteFungibleTokenAudit: contract owner',
         'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
-        'ConfidentialNoteFungibleTokenAudit: contract not initialized',
-        'ConfidentialNoteFungibleTokenAudit: contract already initialized',
+        'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
       ]);
     });
 
     // A conditional push would make the record count a private predicate's
-    // shadow. The standalone mock's constructor branches on `inits` by design.
+    // shadow.
     it.each([
       { source: 'the extension', code: EXTENSION_SOURCE },
+      { source: 'the standalone mock', code: STANDALONE_SOURCE },
       { source: 'the composed mock', code: COMPOSED_SOURCE },
     ])('should keep $source free of branches and loops', ({ code }) => {
       const branching = codeLines(code).filter(
@@ -841,6 +891,14 @@ describe.skipIf(isLiveBackend())(
       expect(branching).toStrictEqual([]);
     });
 
+    it('should record every output of the composed mock unconditionally', () => {
+      const records = codeLines(COMPOSED_SOURCE).filter((line) =>
+        line.startsWith('Audit__record('),
+      );
+
+      expect(records).toHaveLength(5);
+    });
+
     // `auditScalar` never enters an on-chain circuit: the only circuit taking
     // a scalar is pure, in the extension and in both mocks.
     it.each([
@@ -848,16 +906,14 @@ describe.skipIf(isLiveBackend())(
       { source: 'the standalone mock', code: STANDALONE_SOURCE },
       { source: 'the composed mock', code: COMPOSED_SOURCE },
     ])(
-      'should take the audit scalar in pure recoverRecord only, in $source',
+      'should take the audit scalar in pure read only, in $source',
       ({ code }) => {
         const scalarCircuits = signaturesOf(code).filter((signature) =>
           signature.includes('JubjubScalar'),
         );
 
         expect(scalarCircuits).toHaveLength(1);
-        expect(scalarCircuits[0]).toMatch(
-          /^export pure circuit recoverRecord\(/,
-        );
+        expect(scalarCircuits[0]).toMatch(/^export pure circuit read\(/);
       },
     );
   },

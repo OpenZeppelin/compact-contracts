@@ -72,7 +72,8 @@ const ConfidentialNoteFungibleTokenAuditedSimulatorBase = createSimulator<
  *
  * The caller's secret and the seed are witness inputs: set them on
  * {@link wallet}. A spend takes the note and its path entries as arguments,
- * see {@link pathOf}. Every created note gets one `Audit__auditTrail` record.
+ * see {@link pathOf}. Every created note gets one record in the list of the
+ * `auditKey` the call names.
  */
 export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialNoteFungibleTokenAuditedSimulatorBase {
   /** The private inputs the witnesses answer with. Mutate between calls. */
@@ -104,14 +105,23 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     return simulator;
   }
 
-  /** Replaces the audit key. Ungated. */
-  public _setAuditKey(newAuditKey: JubjubPoint): Promise<[]> {
-    return this.circuits.impure._setAuditKey(newAuditKey);
+  /** Registers `auditKey` with an empty list. Ungated. */
+  public _addAuditor(auditKey: JubjubPoint): Promise<[]> {
+    return this.circuits.impure._addAuditor(auditKey);
   }
 
-  /** Mints `value` to `recipientPk` and audits it. Ungated. */
-  public mint(recipientPk: Identifier, value: bigint): Promise<Note> {
-    return this.circuits.impure.mint(recipientPk, value);
+  /** Drops `auditKey` and its list. Ungated. */
+  public _removeAuditor(auditKey: JubjubPoint): Promise<[]> {
+    return this.circuits.impure._removeAuditor(auditKey);
+  }
+
+  /** Mints `value` to `recipientPk` and audits it to `auditKey`. Ungated. */
+  public mint(
+    recipientPk: Identifier,
+    value: bigint,
+    auditKey: JubjubPoint,
+  ): Promise<Note> {
+    return this.circuits.impure.mint(recipientPk, value, auditKey);
   }
 
   /** Spends the caller's `note` into a recipient note plus change, both audited. */
@@ -120,8 +130,15 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    auditKey: JubjubPoint,
   ): Promise<[Note, Note]> {
-    return this.circuits.impure.transfer(recipientPk, value, note, path);
+    return this.circuits.impure.transfer(
+      recipientPk,
+      value,
+      note,
+      path,
+      auditKey,
+    );
   }
 
   /** Burns `value` from the caller's `note` and audits the change. */
@@ -129,8 +146,9 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    auditKey: JubjubPoint,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path);
+    return this.circuits.impure.burn(value, note, path, auditKey);
   }
 
   /** Consumes `targetPk`'s `note` and re-mints its value to `recoveryPk`, audited. Ungated. */
@@ -139,8 +157,21 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     recoveryPk: Identifier,
     note: Note,
     path: MerkleTreePathEntry[],
+    auditKey: JubjubPoint,
   ): Promise<Note> {
-    return this.circuits.impure.seize(targetPk, recoveryPk, note, path);
+    return this.circuits.impure.seize(
+      targetPk,
+      recoveryPk,
+      note,
+      path,
+      auditKey,
+    );
+  }
+
+  /** The records written to `auditKey`, newest first. Empty for an unregistered key. */
+  public async trailOf(auditKey: JubjubPoint): Promise<AuditRecord[]> {
+    const trails = (await this.getPublicState()).Audit__auditTrails;
+    return trails.member(auditKey) ? [...trails.lookup(auditKey)] : [];
   }
 
   /**
