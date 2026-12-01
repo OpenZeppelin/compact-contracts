@@ -1,8 +1,8 @@
 /**
- * Privacy claims for the ConfidentialNoteFungibleTokenFreeze extension, as
- * executable assertions.
+ * Privacy claims for the core + `Freezelist` composition, as executable
+ * assertions. A note is frozen under `left(nullifierOf(note))`.
  *
- * The probe drives the composed mock (core + freeze) directly so every call
+ * The probe drives the composed mock directly so every call
  * keeps its `proofData`:
  *
  *   publicTranscript          the ledger operations the transaction publishes
@@ -230,6 +230,12 @@ const encoded = (bytes: Uint8Array): string => {
   return hex(bytes.subarray(0, end));
 };
 
+/**
+ * The atoms a `_frozen` key publishes: `is_left` (true), the nullifier, then
+ * the zero right arm, trimmed to empty.
+ */
+const frozenKey = (nf: Uint8Array): string[] => ['01', encoded(nf), ''];
+
 /** Every byte string appearing anywhere in a transcript or aligned value. */
 const bytesIn = (node: unknown, found: string[] = []): string[] => {
   if (node instanceof Uint8Array) {
@@ -250,12 +256,12 @@ const shapeOf = (transcript: Op<AlignedValue>[]): string[] =>
   transcript.map(opKind);
 
 /**
- * The mock's cell indices, as published: the three core fields, then
+ * The mock's cell indices, as published: the core's seven fields, then
  * `Freeze__frozen`. A zero index is published as the empty string.
  */
 const CELL = {
   nullifiers: '01',
-  frozen: '03',
+  frozen: '07',
 } as const;
 
 /** The cell an `idx` op addresses, or undefined for any other op. */
@@ -319,9 +325,6 @@ const anyRecipient = () =>
 const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
-const EXTENSION_SOURCE = sourceOf(
-  '../ConfidentialNoteFungibleTokenFreeze.compact',
-);
 const COMPOSED_SOURCE = sourceOf(
   './mocks/MockConfidentialNoteFungibleTokenFreezable.compact',
 );
@@ -343,7 +346,7 @@ const codeLines = (source: string): string[] =>
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze privacy: the freeze mutators',
+  'ConfidentialNoteFungibleTokenFreezable privacy: the freeze mutators',
   () => {
     it.each([
       {
@@ -364,11 +367,12 @@ describe.skipIf(isLiveBackend())(
         const [, trace] = await call(probe, nf);
 
         expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-          [encoded(nf)],
+          frozenKey(nf),
         ]);
-        expect(unaccounted(trace, [CELL.frozen, encoded(nf)])).toStrictEqual(
-          [],
-        );
+        expect(bytesIn(trace.transcript)).toStrictEqual([
+          CELL.frozen,
+          ...frozenKey(nf),
+        ]);
         expect(trace.privateOutputs).toStrictEqual([]);
       },
     );
@@ -388,7 +392,7 @@ describe.skipIf(isLiveBackend())(
 
             expect(bytesIn(trace.transcript)).toStrictEqual([
               CELL.frozen,
-              encoded(nf),
+              ...frozenKey(nf),
             ]);
           },
         ),
@@ -404,11 +408,12 @@ describe.skipIf(isLiveBackend())(
       const [frozen, trace] = await probe.isFrozen(nf);
 
       expect(frozen).toBe(true);
+      // The key, then the answer: true.
       expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-        [encoded(nf), '01'],
+        [...frozenKey(nf), '01'],
       ]);
       expect(
-        unaccounted(trace, [CELL.frozen, encoded(nf), '01']),
+        unaccounted(trace, [CELL.frozen, ...frozenKey(nf), '01']),
       ).toStrictEqual([]);
       expect(shapeOf(trace.transcript)).not.toContain('ins');
       expect(shapeOf(trace.transcript)).not.toContain('rem');
@@ -421,7 +426,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze privacy: the check on a spend',
+  'ConfidentialNoteFungibleTokenFreezable privacy: the check on a spend',
   () => {
     it.each([
       {
@@ -437,13 +442,15 @@ describe.skipIf(isLiveBackend())(
       'should read the nullifier the core inserts and nothing else in a $circuit',
       async ({ spend }) => {
         const [probe, note] = await aliceHolding();
-        const nf = encoded(composed.nullifierOf(note));
+        const rawNf = composed.nullifierOf(note);
+        const nf = encoded(rawNf);
 
         const [, trace] = await spend(probe, note);
 
-        // One lookup of `_frozen`: the nullifier, answered "not frozen".
+        // One lookup of `_frozen`: the key of the nullifier, then the answer
+        // "not frozen" (false, trimmed to empty).
         expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-          [nf, ''],
+          [...frozenKey(rawNf), ''],
         ]);
         // The core's double-spend check, then its insert, carry the same value.
         expect(accessesOf(trace.transcript, CELL.nullifiers)).toStrictEqual([
@@ -477,7 +484,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze privacy: the stated leak',
+  'ConfidentialNoteFungibleTokenFreezable privacy: the stated leak',
   () => {
     it('should publish at the freeze the nullifier a later seize inserts', async () => {
       const [probe, note] = await aliceHolding();
@@ -485,7 +492,8 @@ describe.skipIf(isLiveBackend())(
 
       const [, seized] = await probe.seize(ALICE, RECOVERY, note);
 
-      const [[published]] = accessesOf(frozen.transcript, CELL.frozen);
+      // The key's second atom is the nullifier.
+      const [[, published]] = accessesOf(frozen.transcript, CELL.frozen);
       expect(accessesOf(seized.transcript, CELL.nullifiers)).toContainEqual([
         published,
       ]);
@@ -499,7 +507,8 @@ describe.skipIf(isLiveBackend())(
 
       const [, spent] = await probe.burn(30n, note, ALICE);
 
-      const [[published]] = accessesOf(frozen.transcript, CELL.frozen);
+      // The key's second atom is the nullifier.
+      const [[, published]] = accessesOf(frozen.transcript, CELL.frozen);
       expect(accessesOf(spent.transcript, CELL.nullifiers)).toContainEqual([
         published,
       ]);
@@ -512,7 +521,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze privacy: indistinguishability',
+  'ConfidentialNoteFungibleTokenFreezable privacy: indistinguishability',
   () => {
     const anyAmount = () => fc.bigInt({ min: 0n, max: U128 - 1n });
     const anyHolding = () => fc.bigInt({ min: 1n, max: U128 - 1n });
@@ -662,52 +671,10 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze privacy: the disclose surface',
+  'ConfidentialNoteFungibleTokenFreezable privacy: the disclose surface',
   () => {
-    it('should disclose only at the four reviewed sites', () => {
-      const sites = codeLines(EXTENSION_SOURCE).filter((line) =>
-        line.includes('disclose('),
-      );
-
-      expect(sites).toStrictEqual([
-        'return _frozen.member(disclose(nf));',
-        'assert(!_frozen.member(disclose(nullifierOf(note))), "ConfidentialNoteFungibleTokenFreeze: note frozen");',
-        '_frozen.insert(disclose(nf));',
-        '_frozen.remove(disclose(nf));',
-      ]);
-    });
-
-    it('should not disclose a witness value directly', () => {
-      expect(EXTENSION_SOURCE).not.toMatch(/disclose\(\s*wit_/);
-    });
-
-    it('should fail its one assert with a fixed message under the module prefix', () => {
-      const code = codeLines(EXTENSION_SOURCE).join('\n');
-      const messages = [
-        ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
-      ].map(([, message]) => message);
-
-      expect(code.match(/\bassert\(/g) ?? []).toHaveLength(1);
-      expect(messages).toStrictEqual([
-        'ConfidentialNoteFungibleTokenFreeze: note frozen',
-      ]);
-    });
-
-    it('should write no public state outside the frozen set', () => {
-      const ledgerFields = codeLines(EXTENSION_SOURCE).filter((line) =>
-        /^export (sealed )?ledger /.test(line),
-      );
-
-      expect(ledgerFields).toStrictEqual([
-        'export ledger _frozen: Set<Bytes<32>>;',
-      ]);
-    });
-
-    it.each([
-      { file: 'the extension', source: EXTENSION_SOURCE },
-      { file: 'the composed mock', source: COMPOSED_SOURCE },
-    ])('should keep $file free of branches and loops', ({ source }) => {
-      const branching = codeLines(source).filter(
+    it('should keep the composed mock free of branches and loops', () => {
+      const branching = codeLines(COMPOSED_SOURCE).filter(
         (line) => /\bif\s*\(/.test(line) || /\bfor\s*\(/.test(line),
       );
 
@@ -729,7 +696,9 @@ describe.skipIf(isLiveBackend())(
       for (const body of bodies.filter((b) =>
         b.includes('Freeze_assertNotFrozen('),
       )) {
-        expect(body).toContain('Freeze_assertNotFrozen(note);');
+        expect(body).toContain(
+          'Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));',
+        );
       }
     });
   },

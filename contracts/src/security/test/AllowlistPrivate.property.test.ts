@@ -1,5 +1,5 @@
 /**
- * Stateless properties of the allowlist extension.
+ * Stateless properties of `AllowlistPrivate`.
  *
  * The unit suite states each claim at hand-picked points. This states the same
  * claims over generated accounts, paths and list sizes, so they hold where
@@ -16,19 +16,18 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { pureCircuits as allowlist } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlist/contract/index.js';
+import { pureCircuits as allowlist } from '../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenAllowlistSimulator,
+  AllowlistPrivateSimulator,
   type Identifier,
   slotOf,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistSimulator.js';
+} from './simulators/AllowlistPrivateSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type
 // ---------------------------------------------------------------------------
 
-const NOT_ALLOWED =
-  'ConfidentialNoteFungibleTokenAllowlist: account not allowed';
+const NOT_ALLOWED = 'AllowlistPrivate: account not allowed';
 
 const DEPTH = 32;
 
@@ -79,8 +78,8 @@ const PROPERTY_RUNS = 15;
 /** A fresh list holding `accounts`, in order. */
 const listOf = async (
   accounts: Identifier[],
-): Promise<ConfidentialNoteFungibleTokenAllowlistSimulator> => {
-  const list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+): Promise<AllowlistPrivateSimulator> => {
+  const list = await AllowlistPrivateSimulator.create();
   for (const a of accounts) {
     await list._allow(a);
   }
@@ -91,7 +90,7 @@ const listOf = async (
 // leafOf
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist property: leafOf', () => {
+describe('AllowlistPrivate property: leafOf', () => {
   it('should ignore the inactive arm, whatever it holds', () => {
     fc.assert(
       fc.property(account(), bytes32(), (a, garbage) => {
@@ -145,7 +144,7 @@ describe('ConfidentialNoteFungibleTokenAllowlist property: leafOf', () => {
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenAllowlist property: assertAllowed',
+  'AllowlistPrivate property: assertAllowed',
   () => {
     it('should pass no generated path, for a member or a non-member', async () => {
       await fc.assert(
@@ -193,44 +192,39 @@ describe.skipIf(isLiveBackend())(
 // _disallow
 // ---------------------------------------------------------------------------
 
-describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenAllowlist property: _disallow',
-  () => {
-    it('should clear the proven slot and only it, for any list size and slot', async () => {
-      await fc.assert(
-        fc.asyncProperty(
-          sizeAndSlot().chain(([size, slot]) =>
-            fc.tuple(fc.constant(slot), distinctAccounts(size)),
-          ),
-          async ([slot, accounts]) => {
-            const list = await listOf(accounts);
-            const removed = accounts[slot];
-            const before = await list.getPublicState();
-            const firstFree = before.Allowlist__allowed.firstFree();
-            const members = [...before.Allowlist__members].map(hex).sort();
-
-            await list._disallow(removed, await list.allowPathOf(removed));
-
-            const after = await list.getPublicState();
-            expect(
-              after.Allowlist__allowed.findPathForLeaf(
-                allowlist.leafOf(removed),
-              ),
-            ).toBeUndefined();
-            expect(after.Allowlist__allowed.firstFree()).toBe(firstFree);
-            expect([...after.Allowlist__members].map(hex).sort()).toStrictEqual(
-              members.filter((leaf) => leaf !== hex(allowlist.leafOf(removed))),
-            );
-            for (const [i, a] of accounts.entries()) {
-              if (i === slot) continue;
-              const path = await list.allowPathOf(a);
-              expect(slotOf(path)).toBe(BigInt(i));
-              await list.assertAllowed(a, path);
-            }
-          },
+describe.skipIf(isLiveBackend())('AllowlistPrivate property: _disallow', () => {
+  it('should clear the proven slot and only it, for any list size and slot', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        sizeAndSlot().chain(([size, slot]) =>
+          fc.tuple(fc.constant(slot), distinctAccounts(size)),
         ),
-        { numRuns: PROPERTY_RUNS },
-      );
-    }, 120_000);
-  },
-);
+        async ([slot, accounts]) => {
+          const list = await listOf(accounts);
+          const removed = accounts[slot];
+          const before = await list.getPublicState();
+          const firstFree = before.Allowlist__allowed.firstFree();
+          const members = [...before.Allowlist__members].map(hex).sort();
+
+          await list._disallow(removed, await list.allowPathOf(removed));
+
+          const after = await list.getPublicState();
+          expect(
+            after.Allowlist__allowed.findPathForLeaf(allowlist.leafOf(removed)),
+          ).toBeUndefined();
+          expect(after.Allowlist__allowed.firstFree()).toBe(firstFree);
+          expect([...after.Allowlist__members].map(hex).sort()).toStrictEqual(
+            members.filter((leaf) => leaf !== hex(allowlist.leafOf(removed))),
+          );
+          for (const [i, a] of accounts.entries()) {
+            if (i === slot) continue;
+            const path = await list.allowPathOf(a);
+            expect(slotOf(path)).toBe(BigInt(i));
+            await list.assertAllowed(a, path);
+          }
+        },
+      ),
+      { numRuns: PROPERTY_RUNS },
+    );
+  }, 120_000);
+});

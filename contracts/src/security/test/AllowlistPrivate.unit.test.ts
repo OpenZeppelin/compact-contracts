@@ -2,18 +2,12 @@ import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { pureCircuits as allowlist } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlist/contract/index.js';
-import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { pureCircuits as allowlist } from '../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenAllowlistedSimulator,
-  type Note,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistedSimulator.js';
-import {
-  ConfidentialNoteFungibleTokenAllowlistSimulator,
+  AllowlistPrivateSimulator,
   type Identifier,
   slotOf,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistSimulator.js';
+} from './simulators/AllowlistPrivateSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -55,11 +49,9 @@ const MEMBERS = ['M0', 'M1', 'M2', 'M3', 'M4', 'M5'].map(keyAccount);
 const OUTSIDER = keyAccount('OUTSIDER');
 
 const ERR = {
-  notAllowed: 'ConfidentialNoteFungibleTokenAllowlist: account not allowed',
-  zeroAccount: 'ConfidentialNoteFungibleTokenAllowlist: zero account',
-  alreadyAllowed:
-    'ConfidentialNoteFungibleTokenAllowlist: account already allowed',
-  spent: 'ConfidentialNoteFungibleToken: note already spent',
+  notAllowed: 'AllowlistPrivate: account not allowed',
+  zeroAccount: 'AllowlistPrivate: zero account',
+  alreadyAllowed: 'AllowlistPrivate: account already allowed',
 } as const;
 
 /** Any 32 entries: no live leaf has this path. */
@@ -80,9 +72,9 @@ const flipAt = (
 /** 64 calls; on live the project's own timeout applies. */
 const FLIPPED_PATH_TIMEOUT = isLiveBackend() ? undefined : 30_000;
 
-let list: ConfidentialNoteFungibleTokenAllowlistSimulator;
+let list: AllowlistPrivateSimulator;
 
-/** Every cell the extension publishes, in a form `toStrictEqual` compares. */
+/** Every cell the module publishes, in a form `toStrictEqual` compares. */
 const cells = async () => {
   const state = await list.getPublicState();
   return {
@@ -122,7 +114,7 @@ const pathAtSlot = async (
 const foreignPath = async (
   account: Identifier,
 ): Promise<MerkleTreePathEntry[]> => {
-  const other = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+  const other = await AllowlistPrivateSimulator.create();
   await other._allow(account);
   return other.allowPathOf(account);
 };
@@ -140,9 +132,9 @@ const pathsOf = (accounts: Identifier[]): Promise<MerkleTreePathEntry[][]> =>
 // A fresh deployment
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: a fresh deployment', () => {
+describe('AllowlistPrivate: a fresh deployment', () => {
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
   });
 
   it('should start with no member and no leaf', async () => {
@@ -184,9 +176,9 @@ describe('ConfidentialNoteFungibleTokenAllowlist: a fresh deployment', () => {
 // _allow
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: _allow', () => {
+describe('AllowlistPrivate: _allow', () => {
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
   });
 
   it('should add one leaf at the first free slot and record it as live', async () => {
@@ -259,9 +251,9 @@ describe('ConfidentialNoteFungibleTokenAllowlist: _allow', () => {
 // assertAllowed
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: assertAllowed', () => {
+describe('AllowlistPrivate: assertAllowed', () => {
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
     await allowAll(MEMBERS);
   });
 
@@ -334,7 +326,7 @@ describe('ConfidentialNoteFungibleTokenAllowlist: assertAllowed', () => {
  * others keep theirs at their old slots. Slots 1 and 4 are asymmetric under
  * the index fold, so a reversed bit order tombstones another slot.
  */
-describe('ConfidentialNoteFungibleTokenAllowlist: _disallow at index 1 and 4', () => {
+describe('AllowlistPrivate: _disallow at index 1 and 4', () => {
   let captured: MerkleTreePathEntry[][];
 
   /** Asserts every account in `live` has a fresh path at its original slot that passes. */
@@ -365,7 +357,7 @@ describe('ConfidentialNoteFungibleTokenAllowlist: _disallow at index 1 and 4', (
   };
 
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
     await allowAll(MEMBERS);
     captured = await pathsOf(MEMBERS);
   });
@@ -441,9 +433,9 @@ describe('ConfidentialNoteFungibleTokenAllowlist: _disallow at index 1 and 4', (
 // _disallow: fails closed
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: _disallow fails closed', () => {
+describe('AllowlistPrivate: _disallow fails closed', () => {
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
     await allowAll(MEMBERS);
   });
 
@@ -522,9 +514,9 @@ describe('ConfidentialNoteFungibleTokenAllowlist: _disallow fails closed', () =>
 // Re-allowing a removed account
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: re-allowing a removed account', () => {
+describe('AllowlistPrivate: re-allowing a removed account', () => {
   beforeEach(async () => {
-    list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+    list = await AllowlistPrivateSimulator.create();
     await allowAll(MEMBERS);
     await list._disallow(MEMBERS[1], await list.allowPathOf(MEMBERS[1]));
   });
@@ -558,7 +550,7 @@ describe('ConfidentialNoteFungibleTokenAllowlist: re-allowing a removed account'
 // leafOf
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenAllowlist: leafOf', () => {
+describe('AllowlistPrivate: leafOf', () => {
   it('should ignore the inactive arm', () => {
     for (const account of [keyAccount('A'), contractAccount('A')]) {
       expect(allowlist.leafOf(nonCanonical(account))).toStrictEqual(
@@ -572,326 +564,4 @@ describe('ConfidentialNoteFungibleTokenAllowlist: leafOf', () => {
       allowlist.leafOf(contractAccount('A')),
     );
   });
-
-  it('should agree between the standalone and the composed mock', () => {
-    for (const account of [keyAccount('A'), contractAccount('A')]) {
-      expect(composed.leafOf(account)).toStrictEqual(allowlist.leafOf(account));
-    }
-  });
 });
-
-// ---------------------------------------------------------------------------
-// Composed with the core
-// ---------------------------------------------------------------------------
-
-/**
- * Every check fails with the same message, so each rejection below is paired
- * with the call that passes once the one input under test is corrected.
- */
-describe('ConfidentialNoteFungibleTokenAllowlist: composed with the core', () => {
-  const ALICE_SK = bytes32('ALICE');
-  const BOB_SK = bytes32('BOB');
-  const CAROL_SK = bytes32('CAROL');
-  const MALLORY_SK = bytes32('MALLORY');
-  const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-  const BOB = composed.deriveIdentifier(BOB_SK, NOTE_SALT);
-  const CAROL = composed.deriveIdentifier(CAROL_SK, NOTE_SALT);
-  const MALLORY = composed.deriveIdentifier(MALLORY_SK, NOTE_SALT);
-
-  let token: ConfidentialNoteFungibleTokenAllowlistedSimulator;
-  let note: Note;
-
-  const actAs = (sk: Uint8Array): void => {
-    token.wallet.secretKey = sk;
-  };
-
-  /** Every cell the mock publishes, in a form `toStrictEqual` compares. */
-  const state = async () => {
-    const s = await token.getPublicState();
-    return {
-      commitments: s.Core__commitments.firstFree(),
-      nullifiers: s.Core__nullifiers.size(),
-      issuedNonces: s.Core__issuedNonces.size(),
-      allowRoot: s.Allowlist__allowed.root(),
-      allowFirstFree: s.Allowlist__allowed.firstFree(),
-      members: [...s.Allowlist__members].map(hex).sort(),
-    };
-  };
-
-  const isCommitted = async (n: Note, ownerPk: Identifier): Promise<boolean> =>
-    (await token.getPublicState()).Core__commitments.findPathForLeaf(
-      composed.commitOf(n, ownerPk),
-    ) !== undefined;
-
-  /** Asserts `call` fails the allowlist and leaves the ledger as it was. */
-  const expectNotAllowed = async (call: () => Promise<unknown>) => {
-    const before = await state();
-    await expectRejection(call(), ERR.notAllowed);
-    expect(await state()).toStrictEqual(before);
-  };
-
-  beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenAllowlistedSimulator.create();
-    for (const account of [ALICE, BOB, CAROL]) {
-      await token._allow(account);
-    }
-    note = await token.mint(ALICE, 100n, await token.allowPathOf(ALICE));
-    actAs(ALICE_SK);
-  });
-
-  describe('mint', () => {
-    it('should mint to a listed recipient', async () => {
-      expect(note.value).toBe(100n);
-      expect(await isCommitted(note, ALICE)).toBe(true);
-    });
-
-    it.each([
-      { label: 'a zero path', path: async () => ZERO_PATH },
-      { label: "a member's path", path: () => token.allowPathOf(BOB) },
-    ])('should not mint to a non-member with $label', async ({ path }) => {
-      const allowPath = await path();
-      await expectNotAllowed(() => token.mint(MALLORY, 10n, allowPath));
-    });
-
-    it('should find no commitment path for a note never minted', async () => {
-      await expect(
-        token.pathOf({ value: 1n, nonce: 1n }, ALICE),
-      ).rejects.toThrow('pathOf: commitment not found in tree');
-    });
-  });
-
-  describe('transfer', () => {
-    it('should move value between two members', async () => {
-      const [out, change] = await token.transfer(
-        BOB,
-        30n,
-        note,
-        await token.pathOf(note, ALICE),
-        await token.allowPathOf(ALICE),
-        await token.allowPathOf(BOB),
-      );
-
-      expect(out.value).toBe(30n);
-      expect(change.value).toBe(70n);
-      expect(await isCommitted(out, BOB)).toBe(true);
-      expect(await isCommitted(change, ALICE)).toBe(true);
-    });
-
-    it.each([
-      { label: 'a zero path', path: async () => ZERO_PATH },
-      { label: "a member's path", path: () => token.allowPathOf(BOB) },
-    ])('should not transfer to a non-member with $label', async ({ path }) => {
-      const notePath = await token.pathOf(note, ALICE);
-      const spenderPath = await token.allowPathOf(ALICE);
-      const recipientPath = await path();
-
-      await expectNotAllowed(() =>
-        token.transfer(
-          MALLORY,
-          30n,
-          note,
-          notePath,
-          spenderPath,
-          recipientPath,
-        ),
-      );
-      await token.transfer(
-        BOB,
-        30n,
-        note,
-        notePath,
-        spenderPath,
-        await token.allowPathOf(BOB),
-      );
-    });
-
-    // Only the acting secret differs from the passing call, so the spender
-    // check is the one that fired.
-    it("should not let a non-member spend with a member's path", async () => {
-      const notePath = await token.pathOf(note, ALICE);
-      const alicePath = await token.allowPathOf(ALICE);
-      const bobPath = await token.allowPathOf(BOB);
-      actAs(MALLORY_SK);
-
-      await expectNotAllowed(() =>
-        token.transfer(BOB, 30n, note, notePath, alicePath, bobPath),
-      );
-      actAs(ALICE_SK);
-      await token.transfer(BOB, 30n, note, notePath, alicePath, bobPath);
-    });
-
-    it("should not let a member spend with another member's path", async () => {
-      const notePath = await token.pathOf(note, ALICE);
-      const bobPath = await token.allowPathOf(BOB);
-
-      await expectNotAllowed(() =>
-        token.transfer(BOB, 30n, note, notePath, bobPath, bobPath),
-      );
-      await token.transfer(
-        BOB,
-        30n,
-        note,
-        notePath,
-        await token.allowPathOf(ALICE),
-        bobPath,
-      );
-    });
-
-    it('should not spend one note twice', async () => {
-      const notePath = await token.pathOf(note, ALICE);
-      const alicePath = await token.allowPathOf(ALICE);
-      const bobPath = await token.allowPathOf(BOB);
-      await token.transfer(BOB, 30n, note, notePath, alicePath, bobPath);
-      const before = await state();
-
-      await expectRejection(
-        token.transfer(BOB, 30n, note, notePath, alicePath, bobPath),
-        ERR.spent,
-      );
-      await expectRejection(
-        token.burn(30n, note, notePath, alicePath),
-        ERR.spent,
-      );
-      expect(await state()).toStrictEqual(before);
-    });
-  });
-
-  describe('burn', () => {
-    it('should burn for a listed spender', async () => {
-      const change = await token.burn(
-        30n,
-        note,
-        await token.pathOf(note, ALICE),
-        await token.allowPathOf(ALICE),
-      );
-
-      expect(change.value).toBe(70n);
-      expect(await isCommitted(change, ALICE)).toBe(true);
-    });
-
-    it("should not burn with another member's path", async () => {
-      const notePath = await token.pathOf(note, ALICE);
-      const bobPath = await token.allowPathOf(BOB);
-
-      await expectNotAllowed(() => token.burn(30n, note, notePath, bobPath));
-      await token.burn(30n, note, notePath, await token.allowPathOf(ALICE));
-    });
-  });
-
-  describe('after a removal', () => {
-    let carolNote: Note;
-    let stale: Record<'alice' | 'bob' | 'carol', MerkleTreePathEntry[]>;
-
-    beforeEach(async () => {
-      carolNote = await token.mint(CAROL, 50n, await token.allowPathOf(CAROL));
-      stale = {
-        alice: await token.allowPathOf(ALICE),
-        bob: await token.allowPathOf(BOB),
-        carol: await token.allowPathOf(CAROL),
-      };
-      await token._disallow(CAROL, stale.carol);
-    });
-
-    it('should leave the removed member no path', async () => {
-      await expect(token.allowPathOf(CAROL)).rejects.toThrow(
-        'allowPathOf: leaf not found in tree',
-      );
-    });
-
-    /**
-     * Carol's two candidate paths: the one she held before her removal, and
-     * the current tree's path for her old slot (index 2).
-     */
-    const carolPaths = async (): Promise<MerkleTreePathEntry[][]> => {
-      const atSlot = (
-        await token.getPublicState()
-      ).Allowlist__allowed.pathForLeaf(2n, composed.leafOf(CAROL)).path;
-      expect(slotOf(atSlot)).toBe(2n);
-      return [stale.carol, atSlot];
-    };
-
-    it('should not let the removed member spend', async () => {
-      const notePath = await token.pathOf(carolNote, CAROL);
-      const alicePath = await token.allowPathOf(ALICE);
-      actAs(CAROL_SK);
-
-      for (const carolPath of await carolPaths()) {
-        await expectNotAllowed(() =>
-          token.transfer(ALICE, 10n, carolNote, notePath, carolPath, alicePath),
-        );
-        await expectNotAllowed(() =>
-          token.burn(10n, carolNote, notePath, carolPath),
-        );
-      }
-    });
-
-    it('should not let the removed member receive', async () => {
-      const notePath = await token.pathOf(note, ALICE);
-      const alicePath = await token.allowPathOf(ALICE);
-
-      for (const carolPath of await carolPaths()) {
-        await expectNotAllowed(() => token.mint(CAROL, 10n, carolPath));
-        await expectNotAllowed(() =>
-          token.transfer(CAROL, 10n, note, notePath, alicePath, carolPath),
-        );
-      }
-    });
-
-    it('should fail the other members on their earlier paths', async () => {
-      const notePath = await token.pathOf(note, ALICE);
-
-      await expectNotAllowed(() =>
-        token.transfer(BOB, 10n, note, notePath, stale.alice, stale.bob),
-      );
-      await expectNotAllowed(() => token.mint(BOB, 10n, stale.bob));
-    });
-
-    it('should let the other members go on with fresh paths', async () => {
-      const [out] = await token.transfer(
-        BOB,
-        10n,
-        note,
-        await token.pathOf(note, ALICE),
-        await token.allowPathOf(ALICE),
-        await token.allowPathOf(BOB),
-      );
-      actAs(BOB_SK);
-      const change = await token.burn(
-        10n,
-        out,
-        await token.pathOf(out, BOB),
-        await token.allowPathOf(BOB),
-      );
-
-      expect(change.value).toBe(0n);
-      await token.mint(ALICE, 5n, await token.allowPathOf(ALICE));
-    });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Fallback witnesses
-// ---------------------------------------------------------------------------
-
-// `_create` skips `create`'s wiring, so the factory's fallback wallet answers:
-// a fresh random secret that matches no listed account.
-describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenAllowlist: fallback witnesses',
-  () => {
-    it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const alice = composed.deriveIdentifier(bytes32('ALICE'), NOTE_SALT);
-      const bare =
-        (await ConfidentialNoteFungibleTokenAllowlistedSimulator._create([
-          NOTE_SALT,
-        ])) as ConfidentialNoteFungibleTokenAllowlistedSimulator;
-      await bare._allow(alice);
-      const alicePath = await bare.allowPathOf(alice);
-      const note = await bare.mint(alice, 100n, alicePath);
-
-      await expectRejection(
-        bare.burn(30n, note, await bare.pathOf(note, alice), alicePath),
-        ERR.notAllowed,
-      );
-    });
-  },
-);

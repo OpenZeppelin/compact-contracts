@@ -7,22 +7,18 @@ import {
   type ContractAddress,
   type Either,
   ledger,
-  Contract as MockAllowlist,
+  Contract as MockAllowlistPrivate,
   pureCircuits,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlist/contract/index.js';
+} from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
-export type ConfidentialNoteFungibleTokenAllowlistPrivateState = Record<
-  string,
-  never
->;
-export const ConfidentialNoteFungibleTokenAllowlistPrivateState: ConfidentialNoteFungibleTokenAllowlistPrivateState =
-  {};
-export const ConfidentialNoteFungibleTokenAllowlistWitnesses = () => ({});
+type EmptyPrivateState = Record<string, never>;
+const EmptyPrivateState: EmptyPrivateState = {};
+const emptyWitnesses = () => ({});
 
 /** The slot a path leads from: bit `i` is set when entry `i` is a right child. */
 export const slotOf = (path: MerkleTreePathEntry[]): bigint =>
@@ -32,46 +28,36 @@ export const slotOf = (path: MerkleTreePathEntry[]): bigint =>
   );
 
 type Ledger = ReturnType<typeof ledger>;
-type Witnesses = ReturnType<
-  typeof ConfidentialNoteFungibleTokenAllowlistWitnesses
->;
+type Witnesses = ReturnType<typeof emptyWitnesses>;
 
-const ConfidentialNoteFungibleTokenAllowlistSimulatorBase = createSimulator<
-  ConfidentialNoteFungibleTokenAllowlistPrivateState,
+const AllowlistPrivateSimulatorBase = createSimulator<
+  EmptyPrivateState,
   Ledger,
   Witnesses,
-  MockAllowlist<ConfidentialNoteFungibleTokenAllowlistPrivateState>,
+  MockAllowlistPrivate<EmptyPrivateState>,
   readonly []
 >({
   contractFactory: (witnesses) =>
-    new MockAllowlist<ConfidentialNoteFungibleTokenAllowlistPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => ConfidentialNoteFungibleTokenAllowlistPrivateState,
+    new MockAllowlistPrivate<EmptyPrivateState>(witnesses),
+  defaultPrivateState: () => EmptyPrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ConfidentialNoteFungibleTokenAllowlistWitnesses(),
-  artifactName: 'MockConfidentialNoteFungibleTokenAllowlist',
+  witnessesFactory: () => emptyWitnesses(),
+  artifactName: 'MockAllowlistPrivate',
 });
 
 /**
- * ConfidentialNoteFungibleTokenAllowlist (standalone) simulator, at depth 32.
+ * AllowlistPrivate simulator, at depth 32.
  *
  * A membership check takes the account's path as an argument, see
  * {@link allowPathOf}.
  */
-export class ConfidentialNoteFungibleTokenAllowlistSimulator extends ConfidentialNoteFungibleTokenAllowlistSimulatorBase {
+export class AllowlistPrivateSimulator extends AllowlistPrivateSimulatorBase {
   static async create(
-    options: SimulatorOptions<
-      ConfidentialNoteFungibleTokenAllowlistPrivateState,
-      Witnesses
-    > = {},
-  ): Promise<ConfidentialNoteFungibleTokenAllowlistSimulator> {
+    options: SimulatorOptions<EmptyPrivateState, Witnesses> = {},
+  ): Promise<AllowlistPrivateSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    return super.create(
-      [],
-      options,
-    ) as Promise<ConfidentialNoteFungibleTokenAllowlistSimulator>;
+    return super.create([], options) as Promise<AllowlistPrivateSimulator>;
   }
 
   /** Asserts that `account` is a member, by `path`. */

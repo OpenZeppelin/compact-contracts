@@ -1,40 +1,42 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/extensions/ConfidentialNoteFungibleTokenAllowlist.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (security/AllowlistPrivate.compact)
 
 pragma language_version >= 0.28.0;
 
 /**
- * @module ConfidentialNoteFungibleTokenAllowlist
- * @description Extension that restricts a `ConfidentialNoteFungibleToken`
- * to a list of accounts, with membership proven in zero knowledge against a
- * Merkle tree of account leaves. An observer learns that some member acted,
- * never which one. It imports no token module: the composer calls
- * `assertAllowed` beside the core's `_mint`, `_transfer` and `_burn`.
+ * @module AllowlistPrivate
+ * @description A permit-list keyed by an account, with membership proven in
+ * zero knowledge against a Merkle tree of account leaves. An observer learns
+ * that some member acted, never which one.
+ *
+ * This module is a membership mechanism, not a policy. It holds no access
+ * control and no notion of when the list applies: the composer gates `_allow`
+ * and `_disallow`, and calls `assertAllowed` for each account its policy
+ * covers.
  *
  * ```compact
- * import "./ConfidentialNoteFungibleTokenAllowlist"<32> prefix Allowlist_;
+ * import "./AllowlistPrivate"<32> prefix Allowlist_;
  *
- * export circuit transfer(recipientPk: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
- *                         note: Core_Note, path: Vector<32, MerkleTreePathEntry>,
- *                         spenderAllowPath: Vector<32, MerkleTreePathEntry>,
- *                         recipientAllowPath: Vector<32, MerkleTreePathEntry>): [Core_Note, Core_Note] {
- *   const caller = AuthPrfPseudonym_authenticate(_noteSalt);
- *   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
- *   Allowlist_assertAllowed(recipientPk, recipientAllowPath);
- *   return Core__transfer(caller.identifier, recipientPk, value, note, path);
+ * export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
+ *                         callerPath: Vector<32, MerkleTreePathEntry>,
+ *                         toPath: Vector<32, MerkleTreePathEntry>): [] {
+ *   const caller = AuthPrfPseudonym_authenticate(_salt);
+ *   Allowlist_assertAllowed(caller.identifier, callerPath);
+ *   Allowlist_assertAllowed(to, toPath);
+ *   // The gated transfer, on the same `caller.identifier` and `to`.
  * }
  * ```
  *
  * @dev Notation:
- * - `leaf = persistentHash(pad(32, "CNFT:allowlist:leaf"), canonicalize(account))`,
+ * - `leaf = persistentHash(pad(32, "AllowlistPrivate:leaf"), canonicalize(account))`,
  *   computed by `leafOf`. One leaf per member in `_allowed`.
  * - A path is the `depth` sibling entries from a leaf to a root. `path[0]` is
  *   the leaf level.
  *
  * @dev Parameterization:
- * `depth` is the allowlist tree's own depth, independent of the core's. It
- * caps lifetime additions at `2^depth` and sets the cost of every membership
- * proof.
+ * `depth` is the tree's depth, independent of any other tree the composer
+ * holds. It caps lifetime additions at `2^depth` and sets the cost of every
+ * membership proof.
  *
  * @dev Compatibility:
  * The leaf tag, the preimage layout `(domain, account)` and `depth` are wire
@@ -59,7 +61,7 @@ pragma language_version >= 0.28.0;
  *   is listed.
  *
  * @notice Security:
- * - `assertAllowed` binds the `account` it is given. For a spender, the
+ * - `assertAllowed` binds the `account` it is given. For the caller, the
  *   composer passes the authenticated `caller.identifier`.
  * - `_allow` and `_disallow` are ungated. The composer's access control gates
  *   them.
@@ -67,9 +69,9 @@ pragma language_version >= 0.28.0;
  *   the only live position and one `_disallow` removes the account.
  * - `_disallow` tombstones the slot its proven path leads to, then resets the
  *   root history: every path built before the removal stops verifying.
- * - A non-canonical recipient passes `assertAllowed`, while the core commits
- *   the raw `Either`, so the note is unspendable. The composer must reject a
- *   non-canonical recipient before the core call.
+ * - `assertAllowed` accepts a non-canonical account as its canonical form. A
+ *   composer that stores or commits the raw value must reject a non-canonical
+ *   account first.
  *
  * @notice Concurrency:
  * - `assertAllowed` pins "root in history". It survives a later `_allow` and
@@ -84,10 +86,10 @@ pragma language_version >= 0.28.0;
  * @notice Composition:
  * - Call `assertAllowed` once per account the policy covers. Each call takes
  *   one path and publishes one root.
- * - `mint`: the recipient. `transfer`: the spender, and the recipient to keep
- *   value off non-member keys. `burn`: the spender. A seize path takes no
- *   line.
- * - Checks run before the core call, so a failed check rejects the whole
+ * - For a token: `mint` checks the recipient, `transfer` the spender, and the
+ *   recipient to keep value off non-member accounts, `burn` the spender. An
+ *   administrative seizure takes no line.
+ * - Checks run before the gated call, so a failed check rejects the whole
  *   transaction.
  *
  * @notice Client-side duties:
@@ -99,25 +101,24 @@ pragma language_version >= 0.28.0;
  * @notice Scalability:
  * - A tombstoned slot is never reused, so lifetime additions are capped at
  *   `2^depth`.
- * - A removed member keeps its notes. Under a spender check they cannot move
- *   until the account is allowed again or the notes are seized.
+ * - A removed member keeps its assets. Under a spender check they cannot move
+ *   until the account is allowed again or an administrator moves them.
  *
  * @dev Performance:
- * `assertAllowed` pays one leaf hash and `depth` path hashes. A composed
- * `transfer` with both checks pays two membership proofs beside the core's.
- * Per-circuit `k` and rows are on each `@constraints` line, measured at
- * `depth = 32`.
+ * `assertAllowed` pays one leaf hash and `depth` path hashes. A circuit that
+ * checks two accounts pays two membership proofs. Per-circuit `k` and rows
+ * are on each `@constraints` line, measured at `depth = 32`.
  */
-module ConfidentialNoteFungibleTokenAllowlist<#depth> {
+module AllowlistPrivate<#depth> {
   import CompactStandardLibrary;
 
-  import { Identifier } from "../../identifier/Identifier";
+  import { Identifier } from "../identifier/Identifier";
 
-  import "../../utils/Utils" prefix Utils_;
+  import "../utils/Utils" prefix Utils_;
 
   /**
    * @description The preimage `leafOf` hashes.
-   * @type {Bytes<32>} domain - `pad(32, "CNFT:allowlist:leaf")`.
+   * @type {Bytes<32>} domain - `pad(32, "AllowlistPrivate:leaf")`.
    * @type {Either<Bytes<32>, ContractAddress>} account - The canonical
    * account.
    */
@@ -150,7 +151,7 @@ module ConfidentialNoteFungibleTokenAllowlist<#depth> {
    */
   export pure circuit leafOf(account: Identifier): Bytes<32> {
     return persistentHash<LeafPreimage>(LeafPreimage {
-      domain: pad(32, "CNFT:allowlist:leaf"),
+      domain: pad(32, "AllowlistPrivate:leaf"),
       account: Utils_canonicalize<Bytes<32>, ContractAddress>(account)
     });
   }
@@ -185,7 +186,7 @@ module ConfidentialNoteFungibleTokenAllowlist<#depth> {
    */
   export circuit assertAllowed(account: Identifier, path: Vector<depth, MerkleTreePathEntry>): [] {
     assert(_allowed.checkRoot(disclose(rootOf(leafOf(account), path))),
-           "ConfidentialNoteFungibleTokenAllowlist: account not allowed");
+           "AllowlistPrivate: account not allowed");
   }
 
   /**
@@ -206,10 +207,10 @@ module ConfidentialNoteFungibleTokenAllowlist<#depth> {
    * @return {[]} - Empty tuple.
    */
   export circuit _allow(account: Identifier): [] {
-    assert(!Utils_isTargetZero(account), "ConfidentialNoteFungibleTokenAllowlist: zero account");
+    assert(!Utils_isTargetZero(account), "AllowlistPrivate: zero account");
     const leaf = leafOf(account);
     assert(!_members.member(disclose(leaf)),
-           "ConfidentialNoteFungibleTokenAllowlist: account already allowed");
+           "AllowlistPrivate: account already allowed");
     _members.insert(disclose(leaf));
     _allowed.insert(disclose(leaf));
   }
@@ -239,7 +240,7 @@ module ConfidentialNoteFungibleTokenAllowlist<#depth> {
   export circuit _disallow(account: Identifier, path: Vector<depth, MerkleTreePathEntry>): [] {
     const leaf = leafOf(account);
     assert(_allowed.checkRoot(disclose(rootOf(leaf, path))),
-           "ConfidentialNoteFungibleTokenAllowlist: account not allowed");
+           "AllowlistPrivate: account not allowed");
     // path[0] is the leaf level: bit i of the index is set when entry i is a right child.
     const index = fold((acc: [Field, Field], entry: MerkleTreePathEntry): [Field, Field] =>
                          [acc[0] + (entry.goes_left ? 0 as Field : acc[1] as Field), acc[1] * 2],

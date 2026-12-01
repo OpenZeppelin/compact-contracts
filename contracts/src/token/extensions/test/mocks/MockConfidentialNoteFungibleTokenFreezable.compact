@@ -1,8 +1,8 @@
 // TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
-// the Freeze extension the way a deployed token would: `transfer` and `burn`
-// check the input note against `_frozen`, `seize` does not. `mint`, `seize`,
-// `_freeze` and `_unfreeze` are ungated, so anyone can create value, freeze
-// any note and seize any note. DO NOT deploy this mock.
+// `Freezelist`. A note is frozen under `left(nullifierOf(note))`: `transfer` and
+// `burn` check it, `seize` does not. `mint`, `seize`, `_freeze` and `_unfreeze`
+// are ungated, so anyone can create value, freeze any note and seize any note.
+// DO NOT deploy this mock.
 //
 // A spender authenticates under `_noteSalt` and passes the input note and its
 // path entries as arguments. Every circuit returns the notes it created.
@@ -14,7 +14,7 @@ import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudo
 import "../../../../crypto/randomness/RandPrfExpand" prefix RandPrfExpand_;
 import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
 import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../ConfidentialNoteFungibleTokenFreeze" prefix Freeze_;
+import "../../../../security/Freezelist" prefix Freeze_;
 
 export { ContractAddress, Either, Core_Note };
 
@@ -38,7 +38,7 @@ export circuit transfer(
   path: Vector<32, MerkleTreePathEntry>,
 ): [Core_Note, Core_Note] {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-  Freeze_assertNotFrozen(note);
+  Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));
   return Core__transfer(caller.identifier, recipientPk, value, note, path);
 }
 
@@ -48,20 +48,20 @@ export circuit burn(
   path: Vector<32, MerkleTreePathEntry>,
 ): Core_Note {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-  Freeze_assertNotFrozen(note);
+  Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));
   return Core__burn(caller.identifier, value, note, path);
 }
 
 export circuit _freeze(nf: Bytes<32>): [] {
-  return Freeze__freeze(nf);
+  return Freeze__freeze(left<Bytes<32>, ContractAddress>(nf));
 }
 
 export circuit _unfreeze(nf: Bytes<32>): [] {
-  return Freeze__unfreeze(nf);
+  return Freeze__unfreeze(left<Bytes<32>, ContractAddress>(nf));
 }
 
 export circuit isFrozen(nf: Bytes<32>): Boolean {
-  return Freeze_isFrozen(nf);
+  return Freeze_isFrozen(left<Bytes<32>, ContractAddress>(nf));
 }
 
 // No freeze line: a frozen note can still be seized. The output carries the

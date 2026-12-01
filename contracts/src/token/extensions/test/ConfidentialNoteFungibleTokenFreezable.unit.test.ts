@@ -2,14 +2,12 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
-import { pureCircuits as standalone } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreeze/contract/index.js';
 import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
   ConfidentialNoteFungibleTokenFreezableSimulator,
   type Identifier,
   type Note,
 } from './simulators/ConfidentialNoteFungibleTokenFreezableSimulator.js';
-import { ConfidentialNoteFungibleTokenFreezeSimulator } from './simulators/ConfidentialNoteFungibleTokenFreezeSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -25,130 +23,39 @@ const bytes32 = (label: string): Uint8Array => {
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
 const ERR = {
-  frozen: 'ConfidentialNoteFungibleTokenFreeze: note frozen',
+  frozen: 'Freezelist: frozen',
   rootNotRecognized: 'ConfidentialNoteFungibleToken: input root not recognized',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
 } as const;
 
-const NOTE: Note = { value: 100n, nonce: 7n };
-const SAME_NONCE: Note = { value: 5n, nonce: NOTE.nonce };
-const OTHER_NONCE: Note = { value: NOTE.value, nonce: NOTE.nonce + 1n };
-const NF = standalone.nullifierOf(NOTE);
 const UNKNOWN_NF = bytes32('UNKNOWN-NULLIFIER');
 
-/** The frozen set, sorted, in a form `toStrictEqual` compares. */
-const frozenOf = (set: Iterable<Uint8Array>): string[] =>
-  [...set].map(hex).sort();
+const ZERO = new Uint8Array(32);
 
-// ---------------------------------------------------------------------------
-// Standalone module
-// ---------------------------------------------------------------------------
-
-describe('ConfidentialNoteFungibleTokenFreeze: standalone', () => {
-  let freeze: ConfidentialNoteFungibleTokenFreezeSimulator;
-
-  const frozen = async (): Promise<string[]> =>
-    frozenOf((await freeze.getPublicState()).Freeze__frozen);
-
-  beforeEach(async () => {
-    freeze = await ConfidentialNoteFungibleTokenFreezeSimulator.create();
-  });
-
-  it('should start with no frozen note', async () => {
-    expect(await frozen()).toStrictEqual([]);
-    expect(await freeze.isFrozen(NF)).toBe(false);
-    await freeze.assertNotFrozen(NOTE);
-  });
-
-  it('should report a frozen nullifier and leave the set unchanged', async () => {
-    await freeze._freeze(NF);
-    const before = await frozen();
-
-    expect(await freeze.isFrozen(NF)).toBe(true);
-    expect(await freeze.isFrozen(UNKNOWN_NF)).toBe(false);
-    expect(await frozen()).toStrictEqual(before);
-  });
-
-  it('should reject a note once its nullifier is frozen', async () => {
-    await freeze._freeze(NF);
-
-    await expectRejection(freeze.assertNotFrozen(NOTE), ERR.frozen);
-  });
-
-  it('should accept the note again after _unfreeze', async () => {
-    await freeze._freeze(NF);
-    await freeze._unfreeze(NF);
-
-    await freeze.assertNotFrozen(NOTE);
-    expect(await freeze.isFrozen(NF)).toBe(false);
-  });
-
-  it('should derive the nullifier from the nonce alone', async () => {
-    expect(await freeze.nullifierOf(SAME_NONCE)).toStrictEqual(NF);
-    expect(await freeze.nullifierOf(OTHER_NONCE)).not.toStrictEqual(NF);
-  });
-
-  it('should freeze every note that shares the nonce, whatever its value', async () => {
-    await freeze._freeze(NF);
-
-    await expectRejection(freeze.assertNotFrozen(SAME_NONCE), ERR.frozen);
-  });
-
-  it('should leave a note with another nonce unfrozen', async () => {
-    await freeze._freeze(NF);
-
-    await freeze.assertNotFrozen(OTHER_NONCE);
-  });
-
-  it('should freeze one nullifier once however often it is frozen', async () => {
-    await freeze._freeze(NF);
-    await freeze._freeze(NF);
-
-    expect(await frozen()).toStrictEqual([hex(NF)]);
-  });
-
-  it('should unfreeze a twice-frozen note with one _unfreeze', async () => {
-    await freeze._freeze(NF);
-    await freeze._freeze(NF);
-    await freeze._unfreeze(NF);
-
-    expect(await frozen()).toStrictEqual([]);
-    await freeze.assertNotFrozen(NOTE);
-  });
-
-  it('should accept _unfreeze of a nullifier that is not frozen', async () => {
-    await freeze._freeze(UNKNOWN_NF);
-
-    await freeze._unfreeze(NF);
-
-    expect(await frozen()).toStrictEqual([hex(UNKNOWN_NF)]);
-  });
-
-  it('should accept a nullifier no note derives', async () => {
-    await freeze._freeze(UNKNOWN_NF);
-
-    expect(await frozen()).toStrictEqual([hex(UNKNOWN_NF)]);
-    await freeze.assertNotFrozen(NOTE);
-  });
-
-  it('should unfreeze one nullifier and keep another frozen', async () => {
-    const otherNf = standalone.nullifierOf(OTHER_NONCE);
-    await freeze._freeze(NF);
-    await freeze._freeze(otherNf);
-
-    await freeze._unfreeze(NF);
-
-    expect(await frozen()).toStrictEqual([hex(otherNf)]);
-    await freeze.assertNotFrozen(NOTE);
-    await expectRejection(freeze.assertNotFrozen(OTHER_NONCE), ERR.frozen);
-  });
+/** The canonical `_frozen` entry of a nullifier: `left(nf)`, right arm zero. */
+const frozenEntryOf = (nf: Uint8Array): Identifier => ({
+  is_left: true,
+  left: nf,
+  right: { bytes: ZERO },
 });
+
+/** The nullifier a `_frozen` entry holds, as hex. Throws on a non-canonical entry. */
+const nullifierIn = (entry: Identifier): string => {
+  if (!entry.is_left || entry.right.bytes.some((byte) => byte !== 0)) {
+    throw new Error(`not a canonical left entry: ${hex(entry.right.bytes)}`);
+  }
+  return hex(entry.left);
+};
+
+/** A set of 32-byte values, sorted, in a form `toStrictEqual` compares. */
+const sortedHex = (set: Iterable<Uint8Array>): string[] =>
+  [...set].map(hex).sort();
 
 // ---------------------------------------------------------------------------
 // Composed with the core
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenFreeze: composed with the core', () => {
+describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () => {
   const ALICE_SK = bytes32('ALICE');
   const BOB_SK = bytes32('BOB');
   const RECOVERY_SK = bytes32('RECOVERY');
@@ -164,9 +71,9 @@ describe('ConfidentialNoteFungibleTokenFreeze: composed with the core', () => {
     const state = await token.getPublicState();
     return {
       commitments: state.Core__commitments.firstFree(),
-      nullifiers: frozenOf(state.Core__nullifiers),
+      nullifiers: sortedHex(state.Core__nullifiers),
       issuedNonces: state.Core__issuedNonces.size(),
-      frozen: frozenOf(state.Freeze__frozen),
+      frozen: [...state.Freeze__frozen].map(nullifierIn).sort(),
     };
   };
 
@@ -187,7 +94,7 @@ describe('ConfidentialNoteFungibleTokenFreeze: composed with the core', () => {
 
   const isFrozen = async (n: Note): Promise<boolean> =>
     (await token.getPublicState()).Freeze__frozen.member(
-      composed.nullifierOf(n),
+      frozenEntryOf(composed.nullifierOf(n)),
     );
 
   const freezeNote = (n: Note): Promise<[]> =>
@@ -327,11 +234,47 @@ describe('ConfidentialNoteFungibleTokenFreeze: composed with the core', () => {
   });
 
   describe('the nullifier', () => {
+    it('should derive the nullifier from the nonce alone', () => {
+      const nf = composed.nullifierOf(note);
+
+      expect(
+        composed.nullifierOf({ value: 5n, nonce: note.nonce }),
+      ).toStrictEqual(nf);
+      expect(
+        composed.nullifierOf({ ...note, nonce: note.nonce + 1n }),
+      ).not.toStrictEqual(nf);
+    });
+
+    // A freeze and a check derived wrong in the same way pass every behavioural
+    // case, so this pins the stored entry and both sides of the gate.
+    it('should freeze a note under the left arm of its nullifier and stop only its owner', async () => {
+      const nf = composed.nullifierOf(note);
+      const path = await token.pathOf(note, ALICE);
+
+      await token._freeze(nf);
+
+      expect([...(await token.getPublicState()).Freeze__frozen]).toStrictEqual([
+        frozenEntryOf(nf),
+      ]);
+      await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
+      await expectRejection(token.burn(30n, note, path), ERR.frozen);
+      const seized = await token.seize(ALICE, RECOVERY, note, path);
+      expect(await isCommitted(seized, RECOVERY)).toBe(true);
+    });
+
+    it('should not stop a spend when another value of the note is frozen', async () => {
+      await token._freeze(composed.commitOf(note, ALICE));
+
+      await token.burn(30n, note, await token.pathOf(note, ALICE));
+
+      expect(await isSpent(note)).toBe(true);
+    });
+
     it('should derive the nullifier a burn adds to the core', async () => {
       const nf = await token.nullifierOf(note);
       await token.burn(100n, note, await token.pathOf(note, ALICE));
 
-      expect(nf).toStrictEqual(standalone.nullifierOf(note));
+      expect(nf).toStrictEqual(composed.nullifierOf(note));
       expect((await cells()).nullifiers).toStrictEqual([hex(nf)]);
     });
 
@@ -444,7 +387,7 @@ describe('ConfidentialNoteFungibleTokenFreeze: composed with the core', () => {
 // `_create` skips `create`'s wiring, so the factory's fallback wallet answers:
 // a fresh random secret that owns no leaf.
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze: fallback witnesses',
+  'ConfidentialNoteFungibleTokenFreezable: fallback witnesses',
   () => {
     it('should fall back to a fresh random secret without explicit witnesses', async () => {
       const alice = composed.deriveIdentifier(bytes32('ALICE'), NOTE_SALT);

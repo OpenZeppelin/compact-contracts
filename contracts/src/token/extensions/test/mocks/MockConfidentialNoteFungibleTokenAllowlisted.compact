@@ -1,6 +1,6 @@
 // TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
-// the Allowlist extension at depth 32: `mint` checks the recipient, `transfer`
-// the spender and the recipient, `burn` the spender. `mint`, `_allow` and
+// `AllowlistPrivate` at depth 32: `mint` checks the recipient, `transfer` the
+// spender and the recipient, `burn` the spender. `mint`, `_allow` and
 // `_disallow` are ungated, so anyone can create value or edit the list. DO NOT
 // deploy this mock.
 //
@@ -13,7 +13,7 @@ import CompactStandardLibrary;
 import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
 import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
 import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../ConfidentialNoteFungibleTokenAllowlist"<32> prefix Allowlist_;
+import "../../../../security/AllowlistPrivate"<32> prefix Allowlist_;
 
 export { ContractAddress, Either };
 

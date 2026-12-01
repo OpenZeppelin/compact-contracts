@@ -1,5 +1,5 @@
 /**
- * Stateful invariants of the core + freeze composition, over generated
+ * Stateful invariants of the core + `Freezelist` composition, over generated
  * operation sequences.
  *
  * The unit suite pins each rule on one note. This suite checks that the rules
@@ -62,8 +62,23 @@ const other = (name: Name): Name => (name === 'ALICE' ? 'BOB' : 'ALICE');
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
+/** The canonical `_frozen` entry of a nullifier: `left(nf)`, right arm zero. */
+const frozenEntryOf = (nf: Uint8Array): Identifier => ({
+  is_left: true,
+  left: nf,
+  right: { bytes: new Uint8Array(32) },
+});
+
+/** The nullifier a `_frozen` entry holds, as hex. Throws on a non-canonical entry. */
+const nullifierIn = (entry: Identifier): string => {
+  if (!entry.is_left || entry.right.bytes.some((byte) => byte !== 0)) {
+    throw new Error(`not a canonical left entry: ${hex(entry.right.bytes)}`);
+  }
+  return hex(entry.left);
+};
+
 const ERR = {
-  frozen: 'ConfidentialNoteFungibleTokenFreeze: note frozen',
+  frozen: 'Freezelist: frozen',
   insufficient: 'ConfidentialNoteFungibleToken: insufficient note value',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
 } as const;
@@ -150,7 +165,7 @@ interface Model {
 const nfOf = (note: Note): string => hex(composed.nullifierOf(note));
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze: invariants under generated op sequences',
+  'ConfidentialNoteFungibleTokenFreezable: invariants under generated op sequences',
   () => {
     let token: ConfidentialNoteFungibleTokenFreezableSimulator;
 
@@ -163,7 +178,7 @@ describe.skipIf(isLiveBackend())(
         commitments: ledgerState.Core__commitments.firstFree(),
         nullifiers: [...ledgerState.Core__nullifiers].map(hex).sort(),
         issuedNonces: ledgerState.Core__issuedNonces.size(),
-        frozen: [...ledgerState.Freeze__frozen].map(hex).sort(),
+        frozen: [...ledgerState.Freeze__frozen].map(nullifierIn).sort(),
       };
     };
 
@@ -202,7 +217,7 @@ describe.skipIf(isLiveBackend())(
       for (const held of model.notes) {
         const nf = composed.nullifierOf(held.note);
         expect(ledgerState.Core__nullifiers.member(nf)).toBe(held.spent);
-        expect(ledgerState.Freeze__frozen.member(nf)).toBe(
+        expect(ledgerState.Freeze__frozen.member(frozenEntryOf(nf))).toBe(
           model.frozen.has(hex(nf)),
         );
         expect(
@@ -258,7 +273,9 @@ describe.skipIf(isLiveBackend())(
 
           expect(seized.value).toBe(held.note.value);
           expect(
-            (await state()).Freeze__frozen.member(composed.nullifierOf(seized)),
+            (await state()).Freeze__frozen.member(
+              frozenEntryOf(composed.nullifierOf(seized)),
+            ),
           ).toBe(false);
           held.spent = true;
           credit(model, recovery, seized);

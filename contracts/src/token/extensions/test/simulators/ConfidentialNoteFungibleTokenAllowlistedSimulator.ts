@@ -61,8 +61,8 @@ const ConfidentialNoteFungibleTokenAllowlistedSimulatorBase = createSimulator<
 });
 
 /**
- * ConfidentialNoteFungibleTokenAllowlisted simulator: the core and the
- * Allowlist extension, both at depth 32.
+ * ConfidentialNoteFungibleTokenAllowlisted simulator: the core and
+ * `AllowlistPrivate`, both at depth 32.
  *
  * The caller's secret and the nonce seed are witness inputs: set them on
  * {@link wallet}. A spend takes the note and its path entries as arguments

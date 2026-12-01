@@ -1,5 +1,5 @@
 /**
- * Concurrency claims for the core + freeze composition.
+ * Concurrency claims for the core + `Freezelist` composition.
  *
  * Every case builds two calls against one snapshot, lands the first, then
  * applies the second. See `#test-utils/concurrency/types.ts` for why that
@@ -250,7 +250,7 @@ const FROZEN_MATRIX = matrix(ON_FROZEN, true, (first, second) =>
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreeze: concurrency',
+  'ConfidentialNoteFungibleTokenFreezable: concurrency',
   () => {
     let harness: ConcurrencyHarness;
 
@@ -321,7 +321,11 @@ describe.skipIf(isLiveBackend())(
       const state = await view();
       const nf = composed.nullifierOf(note);
       return {
-        frozen: state.Freeze__frozen.member(nf),
+        frozen: state.Freeze__frozen.member({
+          is_left: true,
+          left: nf,
+          right: { bytes: new Uint8Array(32) },
+        }),
         spent: state.Core__nullifiers.member(nf),
       };
     };

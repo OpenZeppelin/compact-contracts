@@ -1,5 +1,5 @@
 /**
- * Stateful invariants of the allowlist extension, over generated sequences of
+ * Stateful invariants of `AllowlistPrivate`, over generated sequences of
  * `_allow`, `_disallow` and `assertAllowed` on a pool of six accounts.
  *
  * A shadow model holds, per account, whether it is live and the slot it was
@@ -24,12 +24,12 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { pureCircuits as allowlist } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlist/contract/index.js';
+import { pureCircuits as allowlist } from '../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenAllowlistSimulator,
+  AllowlistPrivateSimulator,
   type Identifier,
   slotOf,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistSimulator.js';
+} from './simulators/AllowlistPrivateSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Accounts
@@ -48,9 +48,8 @@ const account = (label: string): Identifier => {
 const ACCOUNTS = Array.from({ length: POOL }, (_, i) => account(`A${i}`));
 
 const ERR = {
-  notAllowed: 'ConfidentialNoteFungibleTokenAllowlist: account not allowed',
-  alreadyAllowed:
-    'ConfidentialNoteFungibleTokenAllowlist: account already allowed',
+  notAllowed: 'AllowlistPrivate: account not allowed',
+  alreadyAllowed: 'AllowlistPrivate: account already allowed',
 } as const;
 
 const ZERO_PATH: MerkleTreePathEntry[] = Array.from({ length: 32 }, () => ({
@@ -95,9 +94,9 @@ interface Model {
 }
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenAllowlist: invariants under generated op sequences',
+  'AllowlistPrivate: invariants under generated op sequences',
   () => {
-    let list: ConfidentialNoteFungibleTokenAllowlistSimulator;
+    let list: AllowlistPrivateSimulator;
 
     const cells = async () => {
       const state = await list.getPublicState();
@@ -243,7 +242,7 @@ describe.skipIf(isLiveBackend())(
     it('should keep the ledger consistent with the model after every step', async () => {
       await fc.assert(
         fc.asyncProperty(sequence(12), async (ops) => {
-          list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+          list = await AllowlistPrivateSimulator.create();
           const model = freshModel();
           await checkInvariants(model);
 
@@ -269,7 +268,7 @@ describe.skipIf(isLiveBackend())(
 
       await fc.assert(
         fc.asyncProperty(churn, async (ops) => {
-          list = await ConfidentialNoteFungibleTokenAllowlistSimulator.create();
+          list = await AllowlistPrivateSimulator.create();
           const model = freshModel();
           for (let who = 0; who < POOL; who++) {
             await step({ kind: 'allow', who }, model);

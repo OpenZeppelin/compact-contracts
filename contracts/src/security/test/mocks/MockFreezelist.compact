@@ -1,0 +1,27 @@
+// TEST-ONLY. Mock for `Freezelist`: `_freeze` and `_unfreeze` are re-exported
+// ungated, so anyone can freeze any identifier. DO NOT deploy this mock.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../Freezelist" prefix Freezelist_;
+
+export { ContractAddress, Either };
+
+export { Freezelist__frozen };
+
+export circuit isFrozen(id: Either<Bytes<32>, ContractAddress>): Boolean {
+  return Freezelist_isFrozen(id);
+}
+
+export circuit assertNotFrozen(id: Either<Bytes<32>, ContractAddress>): [] {
+  return Freezelist_assertNotFrozen(id);
+}
+
+export circuit _freeze(id: Either<Bytes<32>, ContractAddress>): [] {
+  return Freezelist__freeze(id);
+}
+
+export circuit _unfreeze(id: Either<Bytes<32>, ContractAddress>): [] {
+  return Freezelist__unfreeze(id);
+}
