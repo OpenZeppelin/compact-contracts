@@ -134,6 +134,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - Contract is not initialized.
    * - Neither salt is zero, and the two differ.
    * - `issuer` is not a ContractAddress.
+   * - `issuer` is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} issuer - The first issuer,
    * `deriveIdentifier(issuerSalt, secretKey)` computed off-chain.
@@ -315,6 +316,10 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description The current issuer.
    *
    * @constraints k=7, rows=99
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
    *
    * @return {Either<Bytes<32>, ContractAddress>} - The owner id.
    */

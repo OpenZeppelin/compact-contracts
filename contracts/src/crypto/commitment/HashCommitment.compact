@@ -41,6 +41,9 @@ pragma language_version >= 0.28.0;
  * - One tag per purpose, and one message type per tag. Under one tag, two
  *   message types whose fields concatenate to the same bytes commit to the
  *   same digest.
+ * - Canonicalize `message` first. A type with more than one encoding of one
+ *   value, such as an `Either` with a non-zero inactive arm, commits each
+ *   encoding to a different digest.
  * - Hiding needs `randomness` with the entropy of 32 bytes from a CSPRNG,
  *   fresh per commitment. A guessable one lets an observer test candidate
  *   messages, and a repeated message and randomness repeat the digest.
