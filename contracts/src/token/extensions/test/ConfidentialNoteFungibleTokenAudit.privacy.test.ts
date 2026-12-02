@@ -344,27 +344,73 @@ const expectSameShape = (left: Trace, right: Trace): void => {
   );
 };
 
+/**
+ * A byte string that differs between two runs, with both sides. `position` is
+ * `<op index>:<op kind>:<byte string index within the op>`.
+ */
+type Moved = { position: string; left: string; right: string };
+
 /** The byte strings that move between two otherwise identical runs. */
-const drift = (a: Trace, b: Trace): string[] => {
-  const left = bytesIn(a.transcript);
-  const right = bytesIn(b.transcript);
-  expect(left).toHaveLength(right.length);
-  return left.filter((value, i) => value !== right[i]);
+const drift = (a: Trace, b: Trace): Moved[] => {
+  expect(shapeOf(a.transcript)).toStrictEqual(shapeOf(b.transcript));
+  const left = a.transcript.map((op) => bytesIn(op));
+  const right = b.transcript.map((op) => bytesIn(op));
+  expect(left.map((operands) => operands.length)).toStrictEqual(
+    right.map((operands) => operands.length),
+  );
+  return left.flatMap((operands, op) =>
+    operands.flatMap((value, index) =>
+      value === right[op][index]
+        ? []
+        : [
+            {
+              position: `${op}:${opKind(a.transcript[op])}:${index}`,
+              left: value,
+              right: right[op][index],
+            },
+          ],
+    ),
+  );
 };
 
+/** Asserts the moved positions are exactly `expected`, in any order. */
+const expectMovedAt = (moved: Moved[], expected: string[]): void => {
+  expect(moved.map(({ position }) => position).sort()).toStrictEqual(
+    [...expected].sort(),
+  );
+};
+
+/** A pushed `AuditRecord`: `E.x`, `E.y`, then the four ciphertexts. */
+const recordAt = (op: number): string[] =>
+  [0, 1, 2, 3, 4, 5].map((index) => `${op}:push:${index}`);
+
+// `drift` positions in the composed mock's transcripts, recorded by running.
+const MINT_TAG = ['2:push:0', '6:push:0']; // read, then inserted
+const MINT_LEAF = ['14:push:0'];
+const MINT_KEY_X = ['29:push:0', '32:idx:1']; // membership read, list path
+const MINT_KEY_Y = ['29:push:1', '32:idx:2'];
+const MINT_RECORD = recordAt(36);
+const TRANSFER_OUT_TAG = ['21:push:0', '25:push:0'];
+const TRANSFER_OUT_LEAF = ['33:push:0'];
+const TRANSFER_CHANGE_LEAF = ['60:push:0'];
+const TRANSFER_OUT_RECORD = recordAt(82);
+const TRANSFER_CHANGE_RECORD = recordAt(100);
+
 /**
- * Nothing that moved is the encoding of a secret the runs differed in.
- * Width is a structural bound only: a digest or a pad is at most 32 bytes.
+ * Nothing that moved, on either side, is the encoding of a secret the runs
+ * differed in. Width is a structural bound only: a digest or a pad is at most
+ * 32 bytes.
  */
 const expectOpaque = (
-  moved: string[],
+  moved: Moved[],
   values: bigint[],
   owners: Identifier[] = [],
 ): void => {
-  for (const value of moved) {
+  const sides = moved.flatMap(({ left, right }) => [left, right]);
+  for (const value of sides) {
     expect(value.length).toBeLessThanOrEqual(64);
   }
-  expectAbsent(moved, values, owners);
+  expectAbsent(sides, values, owners);
 };
 
 const sourceOf = (relative: string): string =>
@@ -698,7 +744,7 @@ describe.skipIf(isLiveBackend())(
 
           const moved = drift(await mintTrace(BOB, a), await mintTrace(BOB, b));
 
-          expect(moved).toHaveLength(7);
+          expectMovedAt(moved, [...MINT_LEAF, ...MINT_RECORD]);
           expectOpaque(moved, [a, b], [BOB]);
         }),
         { numRuns: 10 },
@@ -717,7 +763,7 @@ describe.skipIf(isLiveBackend())(
             await mintTrace(second, 100n),
           );
 
-          expect(moved).toHaveLength(9);
+          expectMovedAt(moved, [...MINT_TAG, ...MINT_LEAF, ...MINT_RECORD]);
           expectOpaque(moved, [100n], [first, second]);
         }),
         { numRuns: 10 },
@@ -726,23 +772,35 @@ describe.skipIf(isLiveBackend())(
 
     // The key moves twice, both coordinates each time: in the membership read
     // and in the path to its list. `E` and the pads move with it. The note,
-    // its leaf and its tag stay.
+    // its leaf and its tag stay. Inverse keys share `y`, so they are excluded.
     it('should move only the key, read and indexed, the ephemeral and the four pads when the audit key differs', async () => {
       await fc.assert(
         fc.asyncProperty(anyScalar(), anyScalar(), async (first, second) => {
           fc.pre(first !== second);
+          fc.pre((first + second) % L !== 0n);
 
           const moved = drift(
             await mintTrace(BOB, 100n, ecMulGenerator(first)),
             await mintTrace(BOB, 100n, ecMulGenerator(second)),
           );
 
-          expect(moved).toHaveLength(10);
+          expectMovedAt(moved, [...MINT_KEY_X, ...MINT_KEY_Y, ...MINT_RECORD]);
           expectOpaque(moved, [100n], [BOB]);
         }),
         { numRuns: 10 },
       );
     }, 60_000);
+
+    // `a` and `L - a` give `P` and `-P`, which share `y`.
+    it('should move only the key x-coordinate, the ephemeral and the four pads when the audit key is inverted', async () => {
+      const moved = drift(
+        await mintTrace(BOB, 100n, ecMulGenerator(1n)),
+        await mintTrace(BOB, 100n, ecMulGenerator(L - 1n)),
+      );
+
+      expectMovedAt(moved, [...MINT_KEY_X, ...MINT_RECORD]);
+      expectOpaque(moved, [100n], [BOB]);
+    });
 
     // Neither output nonce binds the amount, so both tags stay. Each ephemeral
     // binds its note's value, so each leg moves its leaf, its ephemeral and
@@ -756,7 +814,12 @@ describe.skipIf(isLiveBackend())(
           const [right] = await transferTrace(BOB, b);
           const moved = drift(left, right);
 
-          expect(moved).toHaveLength(14);
+          expectMovedAt(moved, [
+            ...TRANSFER_OUT_LEAF,
+            ...TRANSFER_CHANGE_LEAF,
+            ...TRANSFER_OUT_RECORD,
+            ...TRANSFER_CHANGE_RECORD,
+          ]);
           expectOpaque(
             moved,
             [a, b, MINTED - a, MINTED - b, outA.nonce, changeA.nonce],
@@ -782,7 +845,11 @@ describe.skipIf(isLiveBackend())(
             const [right] = await transferTrace(second, value);
             const moved = drift(left, right);
 
-            expect(moved).toHaveLength(9);
+            expectMovedAt(moved, [
+              ...TRANSFER_OUT_TAG,
+              ...TRANSFER_OUT_LEAF,
+              ...TRANSFER_OUT_RECORD,
+            ]);
             expectOpaque(moved, [value], [ALICE, first, second]);
           },
         ),
