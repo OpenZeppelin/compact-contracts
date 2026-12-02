@@ -130,11 +130,11 @@ const cells = async (sim = token) => {
   return {
     issuerSalt: hex(state.Token__issuerSalt),
     noteSalt: hex(state.Token__noteSalt),
-    commitments: state.Token_Core__commitments.firstFree(),
-    nullifiers: state.Token_Core__nullifiers.size(),
-    issuedNonces: state.Token_Core__issuedNonces.size(),
-    initialized: state.Token_Ownable__isInitialized,
-    owner: state.Token_Ownable__owner,
+    commitments: state.Token__commitments.firstFree(),
+    nullifiers: state.Token__nullifiers.size(),
+    issuedNonces: state.Token__issuedNonces.size(),
+    initialized: state.Token__isInitialized,
+    owner: state.Token__owner,
   };
 };
 
@@ -150,12 +150,12 @@ const issue = (recipientPk: Identifier, value: bigint): Promise<Note> => {
 };
 
 const isCommitted = async (note: Note, ownerPk: Identifier): Promise<boolean> =>
-  (await token.getPublicState()).Token_Core__commitments.findPathForLeaf(
+  (await token.getPublicState()).Token__commitments.findPathForLeaf(
     preset.commitOf(note, ownerPk),
   ) !== undefined;
 
 const isSpent = async (note: Note): Promise<boolean> =>
-  (await token.getPublicState()).Token_Core__nullifiers.member(
+  (await token.getPublicState()).Token__nullifiers.member(
     preset.nullifierOf(note),
   );
 
@@ -910,9 +910,7 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
 
     expect(leaf).toStrictEqual(preset.commitOf(note, ALICE));
     expect(
-      (await token.getPublicState()).Token_Core__commitments.findPathForLeaf(
-        leaf,
-      ),
+      (await token.getPublicState()).Token__commitments.findPathForLeaf(leaf),
     ).toBeDefined();
   });
 
@@ -939,7 +937,7 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
 
     expect(nullifier).toStrictEqual(preset.nullifierOf(note));
     expect(
-      (await token.getPublicState()).Token_Core__nullifiers.member(nullifier),
+      (await token.getPublicState()).Token__nullifiers.member(nullifier),
     ).toBe(true);
   });
 

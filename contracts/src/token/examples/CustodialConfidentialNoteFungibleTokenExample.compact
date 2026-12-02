@@ -17,18 +17,18 @@ import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Core_Note };
+export { Token_Note };
 
 // Surface the preset's salts and the core's and `Ownable`'s state so
 // `ledger()` readers see every field.
 export {
   Token__issuerSalt,
   Token__noteSalt,
-  Token_Core__commitments,
-  Token_Core__nullifiers,
-  Token_Core__issuedNonces,
-  Token_Ownable__owner,
-  Token_Ownable__isInitialized,
+  Token__commitments,
+  Token__nullifiers,
+  Token__issuedNonces,
+  Token__owner,
+  Token__isInitialized,
 };
 
 /**
@@ -74,13 +74,13 @@ constructor(
  * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
  * account under `_noteSalt`.
  * @param {Uint<128>} value - The amount to create.
- * @return {Token_Core_Note} - The new note, returned as a local private
+ * @return {Token_Note} - The new note, returned as a local private
  * result.
  */
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
-): Token_Core_Note {
+): Token_Note {
   return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
 }
 
@@ -91,18 +91,18 @@ export circuit mint(
  * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
  * account under `_noteSalt`.
  * @param {Uint<128>} value - The amount to send.
- * @param {Token_Core_Note} note - The note to spend.
+ * @param {Token_Note} note - The note to spend.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the input note's commitment.
- * @return {[Token_Core_Note, Token_Core_Note]} - The recipient's note and the
+ * @return {[Token_Note, Token_Note]} - The recipient's note and the
  * caller's change note.
  */
 export circuit transfer(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
-): [Token_Core_Note, Token_Core_Note] {
+): [Token_Note, Token_Note] {
   return Token_transfer(recipientPk, value, note, path, wit_SecretKey(), wit_Seed());
 }
 
@@ -111,16 +111,16 @@ export circuit transfer(
  * and `wit_Seed`.
  *
  * @param {Uint<128>} value - The amount to burn.
- * @param {Token_Core_Note} note - The note to spend.
+ * @param {Token_Note} note - The note to spend.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the input note's commitment.
- * @return {Token_Core_Note} - The caller's change note.
+ * @return {Token_Note} - The caller's change note.
  */
 export circuit burn(
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
-): Token_Core_Note {
+): Token_Note {
   return Token_burn(value, note, path, wit_SecretKey(), wit_Seed());
 }
 
@@ -165,13 +165,13 @@ export pure circuit deriveIdentifier(
 /**
  * @description The note's commitment, for viewers recomputing a leaf.
  *
- * @param {Token_Core_Note} note - The note to commit to.
+ * @param {Token_Note} note - The note to commit to.
  * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key,
  * canonicalized before hashing.
  * @return {Bytes<32>} - The commitment stored in the tree.
  */
 export pure circuit commitOf(
-  note: Token_Core_Note,
+  note: Token_Note,
   pk: Either<Bytes<32>, ContractAddress>,
 ): Bytes<32> {
   return Token_commitOf(note, pk);
@@ -180,9 +180,9 @@ export pure circuit commitOf(
 /**
  * @description The note's nullifier, for viewers watching a spend.
  *
- * @param {Token_Core_Note} note - The note to nullify.
+ * @param {Token_Note} note - The note to nullify.
  * @return {Bytes<32>} - The nullifier published when the note is spent.
  */
-export pure circuit nullifierOf(note: Token_Core_Note): Bytes<32> {
+export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
   return Token_nullifierOf(note);
 }

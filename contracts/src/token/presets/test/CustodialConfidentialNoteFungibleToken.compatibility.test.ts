@@ -151,7 +151,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
     });
 
     expect(hex((await token.owner()).left)).toBe(PINNED_ACCOUNT);
-    expect(hex((await token.getPublicState()).Token_Ownable__owner.left)).toBe(
+    expect(hex((await token.getPublicState()).Token__owner.left)).toBe(
       PINNED_ACCOUNT,
     );
     await expect(
@@ -448,30 +448,21 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
   /**
    * `Ledger` is the generated reader and holds only exported slots. The keys
-   * carry the import prefixes the mock re-exports them under.
+   * carry the `Token_` prefix the mock imports the preset under.
    */
   it('should export exactly the slots the generated Ledger type exposes', () => {
-    const PREFIX_BY_INDEX = [
-      'Token_',
-      'Token_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Ownable_',
-      'Token_Ownable_',
-    ];
     const exported = ledgerSlots(mock)
       .filter(({ exported }) => exported)
-      .map(({ index, name }) => `${PREFIX_BY_INDEX[index]}${name}`);
+      .map(({ name }) => `Token_${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
-      Token_Core__commitments: true,
-      Token_Core__issuedNonces: true,
-      Token_Core__nullifiers: true,
-      Token_Ownable__isInitialized: true,
-      Token_Ownable__owner: true,
+      Token__commitments: true,
+      Token__isInitialized: true,
+      Token__issuedNonces: true,
       Token__issuerSalt: true,
       Token__noteSalt: true,
+      Token__nullifiers: true,
+      Token__owner: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

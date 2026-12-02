@@ -72,11 +72,11 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     expect(state.Token__issuerSalt).toStrictEqual(ISSUER_SALT);
     expect(state.Token__noteSalt).toStrictEqual(NOTE_SALT);
-    expect(state.Token_Core__commitments.firstFree()).toStrictEqual(0n);
-    expect(state.Token_Core__nullifiers.isEmpty()).toStrictEqual(true);
-    expect(state.Token_Core__issuedNonces.isEmpty()).toStrictEqual(true);
-    expect(state.Token_Ownable__isInitialized).toStrictEqual(true);
-    expect(state.Token_Ownable__owner).toStrictEqual(ISSUER);
+    expect(state.Token__commitments.firstFree()).toStrictEqual(0n);
+    expect(state.Token__nullifiers.isEmpty()).toStrictEqual(true);
+    expect(state.Token__issuedNonces.isEmpty()).toStrictEqual(true);
+    expect(state.Token__isInitialized).toStrictEqual(true);
+    expect(state.Token__owner).toStrictEqual(ISSUER);
   });
 
   it('should report the owner the constructor registered', async () => {
@@ -85,9 +85,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
   it('should mint for the issuer and let the holder transfer the note', async () => {
     const note = await ex.circuits.impure.mint(ALICE, 100n);
-    const path = (
-      await ex.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
+    const path = (await ex.getPublicState()).Token__commitments.findPathForLeaf(
       pureCircuits.commitOf(note, ALICE),
     );
     if (path === undefined) throw new Error('test setup: note not committed');
@@ -102,7 +100,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     expect([out.value, change.value]).toStrictEqual([30n, 70n]);
     expect(
-      (await ex.getPublicState()).Token_Core__nullifiers.member(
+      (await ex.getPublicState()).Token__nullifiers.member(
         pureCircuits.nullifierOf(note),
       ),
     ).toStrictEqual(true);

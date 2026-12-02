@@ -26,7 +26,7 @@ pragma language_version >= 0.28.0;
  * export circuit mint(
  *   recipientPk: Either<Bytes<32>, ContractAddress>,
  *   value: Uint<128>
- * ): Token_Core_Note {
+ * ): Token_Note {
  *   return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
  * }
  * ```
@@ -101,11 +101,15 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
   import "../../utils/Utils" prefix Utils_;
 
-  // The composed modules' state and the note type, re-exported so an
-  // implementing contract can surface every ledger field under its own key.
-  // The circuits stay behind the prefixes above.
-  export { Core_Note, Core__commitments, Core__nullifiers, Core__issuedNonces };
-  export { Ownable__owner, Ownable__isInitialized };
+  import { Note, _commitments, _nullifiers, _issuedNonces }
+    from "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>>;
+  import { _owner, _isInitialized } from "../../access/Ownable";
+
+  // The composed modules' fields and the note type, re-exported by name: a
+  // contract importing the preset under a prefix sees `<prefix>_commitments`,
+  // `<prefix>_owner` and so on. The circuits stay behind the prefixes above.
+  export { Note, _commitments, _nullifiers, _issuedNonces };
+  export { _owner, _isInitialized };
 
   /**
    * @description The domain the issuer authenticates under. Set once by
@@ -171,14 +175,14 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @param {Bytes<32>} secretKey - The issuer's secret key.
    * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
    * secret and fresh for each call.
-   * @return {Core_Note} - The new note, returned as a local private result.
+   * @return {Note} - The new note, returned as a local private result.
    */
   export circuit mint(
                    recipientPk: Identifier,
                    value: Uint<128>,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
-                   ): Core_Note {
+                   ): Note {
     const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
     Ownable_assertOnlyOwner(caller);
     assert(recipientPk.is_left,
@@ -210,23 +214,23 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
    * account under `_noteSalt`.
    * @param {Uint<128>} value - The amount to send.
-   * @param {Core_Note} note - The note to spend.
+   * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
    * @param {Bytes<32>} secretKey - The caller's secret key.
    * @param {Bytes<32>} secretSeed - The seed both nonces expand from: 32 bytes
    * from a CSPRNG, secret and fresh for each call.
-   * @return {[Core_Note, Core_Note]} - The recipient's note and the caller's
+   * @return {[Note, Note]} - The recipient's note and the caller's
    * change note.
    */
   export circuit transfer(
                    recipientPk: Identifier,
                    value: Uint<128>,
-                   note: Core_Note,
+                   note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
-                   ): [Core_Note, Core_Note] {
+                   ): [Note, Note] {
     assert(recipientPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
     assert(!Utils_isTargetZero(recipientPk),
@@ -259,21 +263,21 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The seed is not zero.
    *
    * @param {Uint<128>} value - The amount to burn.
-   * @param {Core_Note} note - The note to spend.
+   * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
    * @param {Bytes<32>} secretKey - The caller's secret key.
    * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
    * secret and fresh for each call.
-   * @return {Core_Note} - The caller's change note.
+   * @return {Note} - The caller's change note.
    */
   export circuit burn(
                    value: Uint<128>,
-                   note: Core_Note,
+                   note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
-                   ): Core_Note {
+                   ): Note {
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
@@ -336,13 +340,13 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description The note's `commitOf`, for viewers recomputing a commitment.
    *
-   * @param {Core_Note} note - The note to commit to.
+   * @param {Note} note - The note to commit to.
    * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key,
    * canonicalized before hashing.
    * @return {Bytes<32>} - The commitment stored in the tree.
    */
   export pure circuit commitOf(
-                        note: Core_Note,
+                        note: Note,
                         pk: Identifier
                         ): Bytes<32> {
     return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(
@@ -354,10 +358,10 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description The note's `nullifierOf`, for viewers watching a spend.
    *
-   * @param {Core_Note} note - The note to nullify.
+   * @param {Note} note - The note to nullify.
    * @return {Bytes<32>} - The nullifier published when the note is spent.
    */
-  export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
+  export pure circuit nullifierOf(note: Note): Bytes<32> {
     return ConfidentialNoteFungibleTokenUtils_nullifierOf(note);
   }
 }

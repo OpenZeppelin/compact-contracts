@@ -13,16 +13,16 @@ import "../../CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Core_Note };
+export { Token_Note };
 
 export {
   Token__issuerSalt,
   Token__noteSalt,
-  Token_Core__commitments,
-  Token_Core__nullifiers,
-  Token_Core__issuedNonces,
-  Token_Ownable__owner,
-  Token_Ownable__isInitialized,
+  Token__commitments,
+  Token__nullifiers,
+  Token__issuedNonces,
+  Token__owner,
+  Token__isInitialized,
 };
 
 witness wit_SecretKey(): Bytes<32>;
@@ -51,24 +51,24 @@ constructor(
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
-): Token_Core_Note {
+): Token_Note {
   return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
 }
 
 export circuit transfer(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
-): [Token_Core_Note, Token_Core_Note] {
+): [Token_Note, Token_Note] {
   return Token_transfer(recipientPk, value, note, path, wit_SecretKey(), wit_Seed());
 }
 
 export circuit burn(
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
-): Token_Core_Note {
+): Token_Note {
   return Token_burn(value, note, path, wit_SecretKey(), wit_Seed());
 }
 
@@ -90,12 +90,12 @@ export pure circuit deriveIdentifier(
 }
 
 export pure circuit commitOf(
-  note: Token_Core_Note,
+  note: Token_Note,
   pk: Either<Bytes<32>, ContractAddress>,
 ): Bytes<32> {
   return Token_commitOf(note, pk);
 }
 
-export pure circuit nullifierOf(note: Token_Core_Note): Bytes<32> {
+export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
   return Token_nullifierOf(note);
 }

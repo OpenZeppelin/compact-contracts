@@ -233,7 +233,7 @@ describe.skipIf(isLiveBackend())(
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
-      const path = (await view()).Token_Core__commitments.findPathForLeaf(
+      const path = (await view()).Token__commitments.findPathForLeaf(
         preset.commitOf(note, NOTE_KEYS[holder]),
       );
       if (path === undefined) throw new Error('test setup: note not committed');
@@ -325,7 +325,7 @@ describe.skipIf(isLiveBackend())(
                 reason: reasonFor(testCase.first, testCase.second),
               },
         );
-        expect((await view()).Token_Ownable__owner).toStrictEqual(
+        expect((await view()).Token__owner).toStrictEqual(
           ownerAfter(testCase.first, testCase.second, verdict.outcome),
         );
       });
@@ -348,8 +348,8 @@ describe.skipIf(isLiveBackend())(
 
         expect(verdict).toStrictEqual({ outcome: 'both-landed' });
         const state = await view();
-        expect(state.Token_Ownable__owner).toStrictEqual(owner);
-        expect(state.Token_Core__commitments.firstFree()).toBe(leaves);
+        expect(state.Token__owner).toStrictEqual(owner);
+        expect(state.Token__commitments.firstFree()).toBe(leaves);
       },
     );
 
@@ -364,7 +364,7 @@ describe.skipIf(isLiveBackend())(
         outcome: 'second-rejected',
         reason: REASON.ownerMoved,
       });
-      expect((await view()).Token_Core__commitments.firstFree()).toBe(0n);
+      expect((await view()).Token__commitments.firstFree()).toBe(0n);
     });
   },
 );

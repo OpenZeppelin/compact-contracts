@@ -185,7 +185,7 @@ class Probe {
   /** The path entries of `note` under the acting secret's note key. */
   private pathOf(note: Note): MerkleTreePathEntry[] {
     const owner = preset.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
-    const path = this.state.Token_Core__commitments.findPathForLeaf(
+    const path = this.state.Token__commitments.findPathForLeaf(
       preset.commitOf(note, owner),
     );
     if (path === undefined) {
@@ -284,8 +284,8 @@ const publicBefore = (state: Ledger): string[] => [
   ...CELL_INDICES,
   encoded(state.Token__issuerSalt),
   encoded(state.Token__noteSalt),
-  state.Token_Ownable__isInitialized ? '01' : '',
-  ...encodingsOfAccount(state.Token_Ownable__owner),
+  state.Token__isInitialized ? '01' : '',
+  ...encodingsOfAccount(state.Token__owner),
 ];
 
 /** Published values the allowed set does not account for. */
@@ -307,8 +307,8 @@ const expectSecretAbsent = (trace: Trace, secret: Uint8Array): void => {
 const cellsOf = (state: Ledger) => ({
   issuerSalt: hex(state.Token__issuerSalt),
   noteSalt: hex(state.Token__noteSalt),
-  initialized: state.Token_Ownable__isInitialized,
-  owner: state.Token_Ownable__owner,
+  initialized: state.Token__isInitialized,
+  owner: state.Token__owner,
 });
 
 /**

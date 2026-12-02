@@ -9,7 +9,7 @@ import {
   ledger,
   Contract as MockCustodial,
   pureCircuits,
-  type Token_Core_Note,
+  type Token_Note,
 } from '../../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
   type CustodialConfidentialNoteFungibleTokenPrivateState,
@@ -25,7 +25,7 @@ import {
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
-export type Note = Token_Core_Note;
+export type Note = Token_Note;
 
 type Ledger = ReturnType<typeof ledger>;
 type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
@@ -190,9 +190,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   ): Promise<MerkleTreePathEntry[]> {
     const path = (
       await this.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
-      pureCircuits.commitOf(note, ownerPk),
-    );
+    ).Token__commitments.findPathForLeaf(pureCircuits.commitOf(note, ownerPk));
     if (path === undefined) {
       throw new Error('pathOf: commitment not found in tree');
     }
