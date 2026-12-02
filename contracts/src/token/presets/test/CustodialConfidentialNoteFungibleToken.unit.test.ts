@@ -1360,16 +1360,61 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     expect(await cells()).toStrictEqual(before);
   });
 
-  it('should not seize a note under a key it is not committed to', async () => {
-    const path = await token.pathOf(note, ALICE);
-    const before = await cells();
+  it.each(ZERO_RECIPIENTS)(
+    'should not seize to $label and leave the note unspent',
+    async ({ recipient }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
 
-    await expectRejection(
-      token.seize(BOB, CAROL, note, path),
-      ERR.rootNotRecognized,
+      await expectRejection(
+        token.seize(ALICE, recipient, note, path),
+        ERR.invalidRecipient,
+      );
+      expect(await cells()).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it('should commit a note seized to a non-canonical recovery key under the canonical key', async () => {
+    const seized = await seizeTo(nonCanonical(CAROL));
+    const [newest] = await token.trailOf(AUDIT_KEY);
+
+    expect(await token.readAuditRecord(newest, AUDIT_SCALAR)).toStrictEqual(
+      openingOf(seized, CAROL),
     );
-    expect(await cells()).toStrictEqual(before);
+    actAs(CAROL_SK);
+    await token.burn(100n, seized, await token.pathOf(seized, CAROL));
+    expect(await isSpent(seized)).toBe(true);
   });
+
+  it('should seize under a non-canonical form of the target key', async () => {
+    const path = await token.pathOf(note, ALICE);
+
+    const seized = await token.seize(nonCanonical(ALICE), CAROL, note, path);
+
+    expect(await isSpent(note)).toBe(true);
+    expect(await isCommitted(seized, CAROL)).toBe(true);
+  });
+
+  it.each([
+    { label: 'another key', target: BOB },
+    {
+      label: 'another key with data in the unused arm',
+      target: nonCanonical(BOB),
+    },
+  ])(
+    'should not seize a note under $label it is not committed to',
+    async ({ target }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        token.seize(target, CAROL, note, path),
+        ERR.rootNotRecognized,
+      );
+      expect(await cells()).toStrictEqual(before);
+    },
+  );
 
   // Seizing does not unfreeze: the spent note's entry stays in the frozen set.
   it('should seize a frozen note and leave its freeze entry', async () => {

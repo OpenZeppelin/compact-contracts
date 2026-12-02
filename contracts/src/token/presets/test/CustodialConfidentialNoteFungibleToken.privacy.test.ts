@@ -1138,7 +1138,7 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(10);
+      expect(calls).toHaveLength(11);
       expect(messages).toStrictEqual([
         'CustodialConfidentialNoteFungibleToken: issuer salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: note salt must not be zero',
@@ -1155,6 +1155,7 @@ describe.skipIf(isLiveBackend())(
 
     // The slot is hashed into each record's ephemeral: one distinct slot per
     // new note, in source order.
+        'CustodialConfidentialNoteFungibleToken: invalid recipient',
     it('should record each new note under its own slot', () => {
       const slots = [
         ...codeLines(PRESET_SOURCE)

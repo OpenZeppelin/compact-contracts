@@ -83,8 +83,8 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
  *   handover to a wrong id, ends minting for good.
- * - `mint` and `transfer` reject a contract or zero recipient: no circuit
- *   here could spend its note.
+ * - `mint`, `transfer` and `seize` reject a contract or zero recipient: no
+ *   circuit here could spend its note.
  * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts are `sealed`.
  * - The allowlist gates the recipient of `mint` and `transfer` only. Change
@@ -393,17 +393,17 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    *
    * - Contract is initialized.
    * - The caller is the issuer.
-   * - `note` is committed under `targetPk` and unspent.
+   * - `note` is committed under the canonical form of `targetPk` and unspent.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `recoveryPk` is not a ContractAddress. It is not checked against the
-   *   allowlist.
+   * - `recoveryPk` is not a ContractAddress and not zero. It is not checked
+   *   against the allowlist.
    * - `auditKey` is registered.
    * - The seed is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} targetPk - The owner key the
-   * note is committed to.
+   * note is committed to, canonicalized before hashing.
    * @param {Either<Bytes<32>, ContractAddress>} recoveryPk - The account
-   * under `_noteSalt` that receives the value.
+   * under `_noteSalt` that receives the value, committed in canonical form.
    * @param {Note} note - The note to take.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the note's commitment.
@@ -426,9 +426,12 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
     assert(recoveryPk.is_left,
            "CustodialConfidentialNoteFungibleToken: contract recipient");
-    Core__consumeNote(note, targetPk, path);
-    const seized = Core__mint(recoveryPk, note.value, secretSeed);
-    Audit__record(auditKey, recoveryPk, seized.value, seized.nonce, pad(32, "Custodial:seize"),
+    assert(!Utils_isTargetZero(recoveryPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    const recovery = Utils_canonicalize<Bytes<32>, ContractAddress>(recoveryPk);
+    Core__consumeNote(note, Utils_canonicalize<Bytes<32>, ContractAddress>(targetPk), path);
+    const seized = Core__mint(recovery, note.value, secretSeed);
+    Audit__record(auditKey, recovery, seized.value, seized.nonce, pad(32, "Custodial:seize"),
                   secretSeed);
     return seized;
   }
