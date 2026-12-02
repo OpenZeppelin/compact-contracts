@@ -15,6 +15,7 @@ import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudo
 import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
 import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
 import "../../../../security/AllowlistPrivate"<32> prefix Allowlist_;
+import "../../../../utils/Utils" prefix CommonUtils_;
 
 export { ContractAddress, Either };
 
@@ -55,8 +56,9 @@ export circuit mint(
   value: Uint<128>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
 ): Core_Note {
-  Allowlist_assertAllowed(recipientPk, recipientAllowPath);
-  return Core__mint(recipientPk, value, wit_Seed());
+  const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+  Allowlist_assertAllowed(recipient, recipientAllowPath);
+  return Core__mint(recipient, value, wit_Seed());
 }
 
 export circuit transfer(
@@ -69,8 +71,9 @@ export circuit transfer(
 ): [Core_Note, Core_Note] {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
-  Allowlist_assertAllowed(recipientPk, recipientAllowPath);
-  return Core__transfer(caller.identifier, recipientPk, value, note, path, wit_Seed());
+  const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+  Allowlist_assertAllowed(recipient, recipientAllowPath);
+  return Core__transfer(caller.identifier, recipient, value, note, path, wit_Seed());
 }
 
 export circuit burn(

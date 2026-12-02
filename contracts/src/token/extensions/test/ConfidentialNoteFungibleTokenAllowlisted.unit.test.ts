@@ -41,6 +41,12 @@ const contractAccount = (label: string): Identifier => ({
   right: { bytes: bytes32(label) },
 });
 
+/** `account` with data planted in its unused arm. */
+const nonCanonical = (account: Identifier): Identifier =>
+  account.is_left
+    ? { ...account, right: { bytes: bytes32('JUNK') } }
+    : { ...account, left: bytes32('JUNK') };
+
 const ERR = {
   notAllowed: 'AllowlistPrivate: account not allowed',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
@@ -137,6 +143,24 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       await expectNotAllowed(() => token.mint(MALLORY, 10n, allowPath));
     });
 
+    it('should let the recipient spend a note minted to a non-canonical form of its key', async () => {
+      const minted = await token.mint(
+        nonCanonical(BOB),
+        40n,
+        await token.allowPathOf(BOB),
+      );
+
+      expect(await isCommitted(minted, BOB)).toBe(true);
+      actAs(BOB_SK);
+      const change = await token.burn(
+        40n,
+        minted,
+        await token.pathOf(minted, BOB),
+        await token.allowPathOf(BOB),
+      );
+      expect(change.value).toBe(0n);
+    });
+
     it('should find no commitment path for a note never minted', async () => {
       await expect(
         token.pathOf({ value: 1n, nonce: 1n }, ALICE),
@@ -159,6 +183,27 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       expect(change.value).toBe(70n);
       expect(await isCommitted(out, BOB)).toBe(true);
       expect(await isCommitted(change, ALICE)).toBe(true);
+    });
+
+    it('should let the recipient spend a note transferred to a non-canonical form of its key', async () => {
+      const [out] = await token.transfer(
+        nonCanonical(BOB),
+        30n,
+        note,
+        await token.pathOf(note, ALICE),
+        await token.allowPathOf(ALICE),
+        await token.allowPathOf(BOB),
+      );
+
+      expect(await isCommitted(out, BOB)).toBe(true);
+      actAs(BOB_SK);
+      const change = await token.burn(
+        30n,
+        out,
+        await token.pathOf(out, BOB),
+        await token.allowPathOf(BOB),
+      );
+      expect(change.value).toBe(0n);
     });
 
     it.each([

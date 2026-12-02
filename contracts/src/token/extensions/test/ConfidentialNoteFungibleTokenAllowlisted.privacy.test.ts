@@ -373,9 +373,9 @@ describe.skipIf(isLiveBackend())(
       );
 
       expect(checks).toStrictEqual([
-        'Allowlist_assertAllowed(recipientPk, recipientAllowPath);',
+        'Allowlist_assertAllowed(recipient, recipientAllowPath);',
         'Allowlist_assertAllowed(caller.identifier, spenderAllowPath);',
-        'Allowlist_assertAllowed(recipientPk, recipientAllowPath);',
+        'Allowlist_assertAllowed(recipient, recipientAllowPath);',
         'Allowlist_assertAllowed(caller.identifier, spenderAllowPath);',
       ]);
     });
