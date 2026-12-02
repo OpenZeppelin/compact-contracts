@@ -143,6 +143,16 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
     expect(await feedLength()).toBe(0n);
   });
 
+  it('should not accept a zero seed', async () => {
+    token.wallet.deliverySeed = new Uint8Array(32);
+
+    await expectRejection(
+      token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT),
+      'ConfidentialNoteFungibleTokenDelivery: zero seed',
+    );
+    expect(await feedLength()).toBe(0n);
+  });
+
   // Fresh seeds: the same note twice is two unrelated entries that open to one
   // note. A second delivery creates nothing and invalidates nothing.
   it('should give two deliveries of one note distinct ephemerals', async () => {
@@ -207,7 +217,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: recoverNote', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The ephemeral is `RandPrfExpand.derive(tag, slot, [nonce, encPk, value])`,
+ * The ephemeral is `PrfExpand.expand(tag, slot, [nonce, encPk, value], seed)`,
  * so with the seed pinned the slot, the nonce, the key and the value are the
  * inputs left to separate two entries.
  */

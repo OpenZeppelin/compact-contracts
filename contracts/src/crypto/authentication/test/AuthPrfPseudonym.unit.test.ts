@@ -76,29 +76,29 @@ describe('AuthPrfPseudonym', () => {
       for (const label of ['ALICE_SK', 'BOB_SK', 'CHARLIE_SK']) {
         const sk = bytes32(label);
 
-        expect(await auth.deriveIdentifier(sk, SALT)).toEqual(
+        expect(await auth.deriveIdentifier(SALT, sk)).toEqual(
           buildAccount(sk, SALT),
         );
       }
     });
 
     it('should return a left account with a zero right arm', async () => {
-      const account = await auth.deriveIdentifier(SK, SALT);
+      const account = await auth.deriveIdentifier(SALT, SK);
 
       expect(account.is_left).toBe(true);
       expect(account.right).toEqual({ bytes: ZERO });
     });
 
     it('should be deterministic for the same secret key and salt', async () => {
-      expect(await auth.deriveIdentifier(SK, SALT)).toEqual(
-        await auth.deriveIdentifier(SK, SALT),
+      expect(await auth.deriveIdentifier(SALT, SK)).toEqual(
+        await auth.deriveIdentifier(SALT, SK),
       );
     });
 
     it('should produce distinct accounts for distinct keys', async () => {
       const accounts = await Promise.all(
         ['A', 'B', 'C'].map((label) =>
-          auth.deriveIdentifier(bytes32(label), SALT),
+          auth.deriveIdentifier(SALT, bytes32(label)),
         ),
       );
 
@@ -110,14 +110,14 @@ describe('AuthPrfPseudonym', () => {
     });
 
     it('should produce a different account with a different salt', async () => {
-      expect(await auth.deriveIdentifier(SK, OTHER_SALT)).not.toEqual(
-        await auth.deriveIdentifier(SK, SALT),
+      expect(await auth.deriveIdentifier(OTHER_SALT, SK)).not.toEqual(
+        await auth.deriveIdentifier(SALT, SK),
       );
     });
 
     // No guard: an all-zero secret key still derives.
     it('should accept a zero-byte secret key', async () => {
-      expect(await auth.deriveIdentifier(ZERO, SALT)).toEqual(
+      expect(await auth.deriveIdentifier(SALT, ZERO)).toEqual(
         buildAccount(ZERO, SALT),
       );
     });
@@ -132,7 +132,7 @@ describe('AuthPrfPseudonym', () => {
 
     it('should equal deriveIdentifier over the witness key', async () => {
       expect((await auth.authenticate(SALT)).identifier).toEqual(
-        await auth.deriveIdentifier(SK, SALT),
+        await auth.deriveIdentifier(SALT, SK),
       );
     });
 
@@ -215,17 +215,15 @@ describe('AuthPrfPseudonym', () => {
 
     // Called with no deployment and no contract state.
     it('should run deriveIdentifier off-chain to the same account', async () => {
-      expect(pureCircuits.deriveIdentifier(SK, SALT)).toEqual(
-        await auth.deriveIdentifier(SK, SALT),
+      expect(pureCircuits.deriveIdentifier(SALT, SK)).toEqual(
+        await auth.deriveIdentifier(SALT, SK),
       );
     });
 
-    it('should declare one witness and hold no ledger or assert', () => {
+    it('should declare no witness and hold no ledger or assert', () => {
       const code = codeLines(AUTH_SOURCE);
 
-      expect(code.filter((line) => /\bwitness\b/.test(line))).toStrictEqual([
-        'witness wit_AuthPrfPseudonymSK(): Bytes<32>;',
-      ]);
+      expect(code.filter((line) => /\bwitness\b/.test(line))).toStrictEqual([]);
       expect(code.filter((line) => /\bledger\b/.test(line))).toStrictEqual([]);
       expect(code.join('\n')).not.toMatch(/\bassert\(/);
     });

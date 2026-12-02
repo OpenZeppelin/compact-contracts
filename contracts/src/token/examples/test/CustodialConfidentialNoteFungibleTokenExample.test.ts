@@ -32,9 +32,9 @@ const secretKey = (label: string): Uint8Array => {
 
 const ISSUER_SK = secretKey('ISSUER');
 const ALICE_SK = secretKey('ALICE');
-const ISSUER = pureCircuits.deriveIdentifier(ISSUER_SK, ISSUER_SALT);
-const ALICE = pureCircuits.deriveIdentifier(ALICE_SK, NOTE_SALT);
-const BOB = pureCircuits.deriveIdentifier(secretKey('BOB'), NOTE_SALT);
+const ISSUER = pureCircuits.deriveIdentifier(ISSUER_SALT, ISSUER_SK);
+const ALICE = pureCircuits.deriveIdentifier(NOTE_SALT, ALICE_SK);
+const BOB = pureCircuits.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
 
 /** The witnesses answer from this wallet; a case sets the acting secret. */
 const wallet: CustodialWallet = { secretKey: ISSUER_SK };

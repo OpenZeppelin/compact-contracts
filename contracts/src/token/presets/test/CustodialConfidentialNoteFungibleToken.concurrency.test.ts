@@ -60,17 +60,17 @@ const NAMES = ['issuer', 'alice', 'bob'] as const;
 
 type Holder = 'alice' | 'bob';
 
-const ISSUER = preset.deriveIdentifier(labelledSecret('issuer'), ISSUER_SALT);
+const ISSUER = preset.deriveIdentifier(ISSUER_SALT, labelledSecret('issuer'));
 
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: preset.deriveIdentifier(labelledSecret('alice'), NOTE_SALT),
-  bob: preset.deriveIdentifier(labelledSecret('bob'), NOTE_SALT),
+  alice: preset.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
+  bob: preset.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
 };
 
 /** Two candidate ids, so two handovers built on one snapshot stay distinguishable. */
 const TARGETS = [
-  preset.deriveIdentifier(labelledSecret('first-successor'), ISSUER_SALT),
-  preset.deriveIdentifier(labelledSecret('second-successor'), ISSUER_SALT),
+  preset.deriveIdentifier(ISSUER_SALT, labelledSecret('first-successor')),
+  preset.deriveIdentifier(ISSUER_SALT, labelledSecret('second-successor')),
 ] as const;
 
 const NOTE_VALUE = 100n;

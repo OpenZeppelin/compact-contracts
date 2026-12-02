@@ -14,6 +14,8 @@ import "../../NonFungibleToken" prefix NonFungibleToken_;
 
 export { ContractAddress, Either, Maybe };
 
+witness wit_SecretKey(): Bytes<32>;
+
 /**
  * @description `init` is a param for testing.
  * If `init` is true, initialize the contract with `_name` and `_symbol`.
@@ -55,7 +57,7 @@ export circuit approve(
   tokenId: Uint<128>
 ): [] {
   return NonFungibleToken_approve(
-    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken"), wit_SecretKey()),
     to,
     tokenId
   );
@@ -70,7 +72,7 @@ export circuit setApprovalForAll(
   approved: Boolean
 ): [] {
   return NonFungibleToken_setApprovalForAll(
-    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken"), wit_SecretKey()),
     operator,
     approved
   );
@@ -89,7 +91,7 @@ export circuit transferFrom(
   tokenId: Uint<128>
 ): [] {
   return NonFungibleToken_transferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken"), wit_SecretKey()),
     fromAddress,
     to,
     tokenId
@@ -178,7 +180,7 @@ export circuit _unsafeTransferFrom(
   tokenId: Uint<128>
 ): [] {
   return NonFungibleToken__unsafeTransferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockNonFungibleToken"), wit_SecretKey()),
     fromAddress,
     to,
     tokenId

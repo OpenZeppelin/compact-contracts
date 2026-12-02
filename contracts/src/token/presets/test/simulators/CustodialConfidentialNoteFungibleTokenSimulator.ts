@@ -113,7 +113,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
     const simulator = (await super.create(
       [
-        issuer ?? pureCircuits.deriveIdentifier(wallet.secretKey, salt),
+        issuer ?? pureCircuits.deriveIdentifier(salt, wallet.secretKey),
         salt,
         noteSalt ?? NOTE_SALT,
         inits ?? 1n,
@@ -164,10 +164,10 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   }
 
   public deriveIdentifier(
-    secretKey: Uint8Array,
     salt: Uint8Array,
+    secretKey: Uint8Array,
   ): Promise<Identifier> {
-    return this.circuits.pure.deriveIdentifier(secretKey, salt);
+    return this.circuits.pure.deriveIdentifier(salt, secretKey);
   }
 
   public commitOf(note: Note, pk: Identifier): Promise<Uint8Array> {

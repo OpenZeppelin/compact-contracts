@@ -176,7 +176,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The ephemeral is `RandPrfExpand.derive(tag, slot, [nonce, encPk, value])`,
+ * The ephemeral is `PrfExpand.expand(tag, slot, [nonce, encPk, value], seed)`,
  * so with the seed planted the slot, the nonce, the key and the value are the
  * inputs left to separate two entries. Each run repeats its first delivery to
  * show the seed held.

@@ -33,6 +33,8 @@ const BOB = core.derivePk(BOB_SK, INSTANCE_SALT);
 const CAROL = core.derivePk(CAROL_SK, INSTANCE_SALT);
 
 const FIXED_SEED = secretKey('FIXED-NONCE-SEED');
+const ZERO_SEED = new Uint8Array(32);
+const ZERO_SEED_ERROR = 'ConfidentialNoteFungibleToken: zero seed';
 
 let token: ConfidentialNoteFungibleTokenSimulator;
 
@@ -222,6 +224,31 @@ describe('ConfidentialNoteFungibleToken: nonce hygiene', () => {
     expect(await isCommitted(first, ALICE)).toBe(true);
     expect(await isSpent(first)).toBe(false);
   });
+
+  it('should reject a zero seed on _mint and commit nothing', async () => {
+    token.wallet.nonceSeed = ZERO_SEED;
+
+    await expect(token._mint(ALICE, 100n)).rejects.toThrow(ZERO_SEED_ERROR);
+    expect(await commitmentCount()).toBe(0n);
+    expect(await issuedCount()).toBe(0n);
+  });
+
+  it.each([
+    { circuit: 'burn', call: () => token.burn(30n) },
+    { circuit: 'transfer', call: () => token.transfer(BOB, 30n) },
+  ])(
+    'should reject a zero seed on $circuit and leave the note unspent',
+    async ({ call }) => {
+      const note = await token._mint(ALICE, 100n);
+      spendAs(ALICE_SK, note);
+      token.wallet.nonceSeed = ZERO_SEED;
+
+      await expect(call()).rejects.toThrow(ZERO_SEED_ERROR);
+      expect(await isSpent(note)).toBe(false);
+      expect(await commitmentCount()).toBe(1n);
+      expect(await issuedCount()).toBe(1n);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------

@@ -78,11 +78,11 @@ const ALICE_SK = bytes32('ALICE');
 const SALT = bytes32('SALT');
 const NOTE: Note = { value: 100n, nonce: 7n };
 
-/** `deriveIdentifier(ALICE_SK, SALT).left`, as the AuthPrfPseudonym suite pins it. */
+/** `deriveIdentifier(SALT, ALICE_SK).left`, as the AuthPrfPseudonym suite pins it. */
 const PINNED_ACCOUNT =
   '0xb0d976468fe705dd047a9a088de6db65ea11414fcdc60681fb8fc66b4ab50cc6';
 
-/** `commitOf(NOTE, deriveIdentifier(ALICE_SK, SALT))`. */
+/** `commitOf(NOTE, deriveIdentifier(SALT, ALICE_SK))`. */
 const PINNED_COMMITMENT =
   '0x873deefc1a89b7276ecfe6ba85b9bc692ae7c21a4c9647e17f6d4de71aae3f8e';
 
@@ -131,13 +131,13 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
   // Pure circuits: no deployment, so these run on either backend.
 
   it('should derive the pinned account for a known secret and salt', () => {
-    expect(hex(preset.deriveIdentifier(ALICE_SK, SALT).left)).toBe(
+    expect(hex(preset.deriveIdentifier(SALT, ALICE_SK).left)).toBe(
       PINNED_ACCOUNT,
     );
   });
 
   it('should match a persistentHash over the tag, salt and secret key', () => {
-    expect(preset.deriveIdentifier(ALICE_SK, SALT)).toStrictEqual(
+    expect(preset.deriveIdentifier(SALT, ALICE_SK)).toStrictEqual(
       referenceAccount(ALICE_SK, SALT),
     );
   });
@@ -155,7 +155,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
       PINNED_ACCOUNT,
     );
     await expect(
-      token.mint(preset.deriveIdentifier(ALICE_SK, NOTE_SALT), 1n),
+      token.mint(preset.deriveIdentifier(NOTE_SALT, ALICE_SK), 1n),
     ).resolves.toMatchObject({ value: 1n });
   });
 });
@@ -172,7 +172,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
 describe('CustodialConfidentialNoteFungibleToken compatibility: note digests', () => {
   it('should commit a known note to the pinned digest', () => {
     expect(
-      hex(preset.commitOf(NOTE, preset.deriveIdentifier(ALICE_SK, SALT))),
+      hex(preset.commitOf(NOTE, preset.deriveIdentifier(SALT, ALICE_SK))),
     ).toBe(PINNED_COMMITMENT);
   });
 
@@ -357,8 +357,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       pure: true,
       proof: false,
       arguments: [
-        { name: 'secretKey', type: BYTES_32 },
         { name: 'salt', type: BYTES_32 },
+        { name: 'secretKey', type: BYTES_32 },
       ],
       'result-type': ACCOUNT,
     },
@@ -408,12 +408,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   // A wallet implements the witnesses by name, so names and types are surface.
   it('should declare only the secret-key and seed witnesses', () => {
     expect(mock.witnesses).toStrictEqual([
-      { name: 'wit_RandPrfExpandSeed', arguments: [], 'result type': BYTES_32 },
-      {
-        name: 'wit_AuthPrfPseudonymSK',
-        arguments: [],
-        'result type': BYTES_32,
-      },
+      { name: 'wit_SecretKey', arguments: [], 'result type': BYTES_32 },
+      { name: 'wit_Seed', arguments: [], 'result type': BYTES_32 },
     ]);
   });
 

@@ -69,9 +69,9 @@ export class AuthPrfPseudonymSimulator extends AuthPrfPseudonymSimulatorBase {
 
   /** @description `AuthPrfPseudonym.deriveIdentifier`. */
   public deriveIdentifier(
-    secretKey: Uint8Array,
     salt: Uint8Array,
+    secretKey: Uint8Array,
   ): Promise<Identifier> {
-    return this.circuits.pure.deriveIdentifier(secretKey, salt);
+    return this.circuits.pure.deriveIdentifier(salt, secretKey);
   }
 }

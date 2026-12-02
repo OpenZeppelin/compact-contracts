@@ -7,18 +7,21 @@ pragma language_version >= 0.28.0;
  * @module AuthPrfPseudonym
  * @description Authenticates a caller by knowledge of a secret key. The
  * account is the `crypto/prf/PrfPseudonym` pseudonym of that secret under
- * the salt. The modules that take a `Caller` read no secret key: an
+ * the salt. The modules that take a `Caller` take no secret key: an
  * authenticator does.
  *
- * The composing contract calls `authenticate(salt)` and passes the returned
- * caller to the modules that take one.
+ * The composing contract calls `authenticate(salt, secretKey)` and passes the
+ * returned caller to the modules that take one. A parameter named
+ * `secret...` is sensitive: the composing contract takes it as a circuit
+ * argument, or reads it from a witness it declares.
  *
  * ```compact
  * export circuit transfer(
  *   to: Either<Bytes<32>, ContractAddress>,
- *   value: Uint<128>
+ *   value: Uint<128>,
+ *   secretKey: Bytes<32>
  * ): Boolean {
- *   const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+ *   const caller = AuthPrfPseudonym_authenticate(_callerSalt, secretKey);
  *   Ownable_assertOnlyOwner(caller);
  *   return FungibleToken_transfer(caller, to, value);
  * }
@@ -34,17 +37,25 @@ pragma language_version >= 0.28.0;
  * A deployed contract never takes the caller as a parameter of an exported
  * circuit. See the warning on `Caller` in the `Identifier` module.
  *
+ * @notice Secret key:
+ * - 32 bytes from a CSPRNG. A guessable key is found offline.
+ * - No circuit checks it: the account it derives is the identity, so there
+ *   is no earlier on-chain value to compare against.
+ * - Losing it loses the identity. Leaking it lets anyone impersonate the
+ *   caller.
+ *
  * @notice Scope:
- * - `authenticate` replaces the witness that identified the caller. A module
- *   may keep witnesses for its own data. They carry no identity.
+ * - `authenticate` identifies the caller, and this module declares no
+ *   witness. A module may keep witnesses for its own data. They carry no
+ *   identity.
  * - A module that takes no caller identifies its user by itself. A contract
  *   driving one next to a caller-taking module holds two unrelated identities
  *   and binds them itself.
  *
  * @notice Not enforced:
- * Compact cannot force a witness to be read once per transaction. A contract
- * that calls `authenticate` twice can pass one account to a gate and
- * another to an effect. Authenticate once per circuit and reuse the value.
+ * Nothing forces one key per transaction. A contract that calls
+ * `authenticate` twice can pass one account to a gate and another to an
+ * effect. Authenticate once per circuit and reuse the value.
  *
  * @dev Performance:
  * The derivation is one `persistentHash` over three 32-byte words, paid by
@@ -52,8 +63,8 @@ pragma language_version >= 0.28.0;
  * pays it once.
  *
  * @dev Contract callers:
- * A calling contract holds no secret key and cannot supply this witness, so
- * this module yields `left` accounts only.
+ * A calling contract holds no secret key, so this module yields `left`
+ * accounts only.
  */
 module AuthPrfPseudonym {
   import CompactStandardLibrary;
@@ -63,30 +74,18 @@ module AuthPrfPseudonym {
   import "../prf/PrfPseudonym" prefix PrfPseudonym_;
 
   /**
-   * @witness wit_AuthPrfPseudonymSK
-   * @description Returns the caller's secret key. No circuit checks it: the
-   * account it derives is the identity, so there is no earlier on-chain
-   * value to compare against.
-   *
-   * @returns {Bytes<32>} secretKey - A 32-byte cryptographically secure random
-   * value. Losing it loses the identity. Leaking it lets anyone impersonate
-   * the caller.
-   */
-  witness wit_AuthPrfPseudonymSK(): Bytes<32>;
-
-  /**
    * @description `left(PrfPseudonym.derivePseudonym(tag, salt, secretKey))`:
    * the account behind a secret key. Pure, so a wallet or a deploy script
    * computes it off-chain with no proof.
    *
+   * @param {Bytes<32>} salt - The per-deployment salt.
    * @param {Bytes<32>} secretKey - The caller's secret: 32 bytes from a
    * CSPRNG. A guessable key is found offline.
-   * @param {Bytes<32>} salt - The per-deployment salt.
    * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left`.
    */
   export pure circuit deriveIdentifier(
-                        secretKey: Bytes<32>,
-                        salt: Bytes<32>
+                        salt: Bytes<32>,
+                        secretKey: Bytes<32>
                         ): Identifier {
     return left<Bytes<32>, ContractAddress>(
              PrfPseudonym_derivePseudonym<Bytes<32>>(
@@ -111,11 +110,13 @@ module AuthPrfPseudonym {
    * identities.
    *
    * @param {Bytes<32>} salt - The per-deployment salt.
+   * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
+   * CSPRNG, never disclosed.
    * @return {Caller} - The authenticated caller.
    */
-  export circuit authenticate(salt: Bytes<32>): Caller {
+  export circuit authenticate(salt: Bytes<32>, secretKey: Bytes<32>): Caller {
     return Caller {
-      identifier: deriveIdentifier(wit_AuthPrfPseudonymSK(), salt)
+      identifier: deriveIdentifier(salt, secretKey)
     };
   }
 
@@ -130,9 +131,11 @@ module AuthPrfPseudonym {
    * constructor argument (an initial owner) can be derived under this salt.
    * Such a contract calls `authenticate` with a stored salt.
    *
+   * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
+   * CSPRNG, never disclosed.
    * @return {Caller} - The authenticated caller.
    */
-  export circuit authenticateForThisContract(): Caller {
-    return authenticate(kernel.self().bytes);
+  export circuit authenticateForThisContract(secretKey: Bytes<32>): Caller {
+    return authenticate(kernel.self().bytes, secretKey);
   }
 }

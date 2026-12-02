@@ -13,13 +13,13 @@ const context = (): WitnessContext<Ledger, PrivateState> =>
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
-describe('ConfidentialNoteFungibleTokenDeliveryWitnesses: wit_RandPrfExpandSeed', () => {
+describe('ConfidentialNoteFungibleTokenDeliveryWitnesses: wit_Seed', () => {
   it('should return 32 bytes', () => {
     const witnesses = ConfidentialNoteFungibleTokenDeliveryWitnesses<Ledger>(
       createDeliveryWallet(),
     );
 
-    const [, seed] = witnesses.wit_RandPrfExpandSeed(context());
+    const [, seed] = witnesses.wit_Seed(context());
 
     expect(seed).toBeInstanceOf(Uint8Array);
     expect(seed.length).toBe(32);
@@ -32,7 +32,7 @@ describe('ConfidentialNoteFungibleTokenDeliveryWitnesses: wit_RandPrfExpandSeed'
     const seen = new Set<string>();
 
     for (let i = 0; i < 10; i++) {
-      const [, seed] = witnesses.wit_RandPrfExpandSeed(context());
+      const [, seed] = witnesses.wit_Seed(context());
       seen.add(hex(seed));
     }
 
@@ -45,8 +45,8 @@ describe('ConfidentialNoteFungibleTokenDeliveryWitnesses: wit_RandPrfExpandSeed'
       deliverySeed: planted,
     });
 
-    const [, first] = witnesses.wit_RandPrfExpandSeed(context());
-    const [, second] = witnesses.wit_RandPrfExpandSeed(context());
+    const [, first] = witnesses.wit_Seed(context());
+    const [, second] = witnesses.wit_Seed(context());
 
     expect(first).toStrictEqual(planted);
     expect(second).toStrictEqual(planted);
@@ -58,7 +58,7 @@ describe('ConfidentialNoteFungibleTokenDeliveryWitnesses: wit_RandPrfExpandSeed'
     );
     const ctx = context();
 
-    const [state] = witnesses.wit_RandPrfExpandSeed(ctx);
+    const [state] = witnesses.wit_Seed(ctx);
 
     expect(state).toBe(ctx.privateState);
   });

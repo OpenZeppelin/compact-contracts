@@ -48,6 +48,8 @@ export {
   Supply__totalSupply
 };
 
+witness wit_SecretKey(): Bytes<32>;
+
 // ─── Constructor ─────────────────────────────────────────────────────────
 
 constructor(
@@ -89,20 +91,20 @@ export circuit isRegistered(account: Bytes<32>): Boolean {
 
 export circuit registerWithKey(pk: JubjubPoint): Bytes<32> {
   return Token_registerWithKey(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     pk
   );
 }
 
 export circuit sweep(): Bytes<32> {
   return Token_sweep(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"))
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey())
   );
 }
 
 export circuit clearMemos(expectedEpoch: Uint<64>): [] {
   return Token_clearMemos(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     expectedEpoch
   );
 }
@@ -111,7 +113,7 @@ export circuit clearMemos(expectedEpoch: Uint<64>): [] {
 
 export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
   return Token_transfer(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     to,
     value
   );
@@ -119,7 +121,7 @@ export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
 
 export circuit _move(to: Bytes<32>, value: Uint<128>): Bytes<32> {
   return Token__move(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     to,
     value
   );
@@ -127,7 +129,7 @@ export circuit _move(to: Bytes<32>, value: Uint<128>): Bytes<32> {
 
 export circuit approve(spender: Bytes<32>, value: Uint<128>): Bytes<32> {
   return Token_approve(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     spender,
     value
   );
@@ -139,7 +141,7 @@ export circuit transferFrom(
     value: Uint<128>
 ): Bytes<32> {
   return Token_transferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     fromAddress,
     to,
     value
@@ -155,7 +157,7 @@ export circuit mint(account: Bytes<32>, value: Uint<128>): [] {
 
 export circuit burn(value: Uint<128>): Bytes<32> {
   const accountId = Token__burn(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     value
   );
   Supply__subSupply(value);
@@ -164,7 +166,7 @@ export circuit burn(value: Uint<128>): Bytes<32> {
 
 export circuit burnFrom(fromAddress: Bytes<32>, value: Uint<128>): Bytes<32> {
   const spenderId = Token__burnFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply")),
+    AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     fromAddress,
     value
   );

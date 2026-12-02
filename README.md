@@ -207,9 +207,8 @@ Every `@constraints` annotation in the library is a ZKIR v3 measurement.
 Key generation for a circuit that produces Jubjub points without taking a Jubjub
 scalar or point as an input still fails upstream; see [Known issues](CHANGELOG.md#known-issues).
 
-`@constraints` on a circuit that takes a `Caller` excludes authentication, and
-on one that takes a `Blinding` the blinding read. A deployed circuit adds the
-cost of each `authenticate` and `RandBlinding.read` call it makes.
+`@constraints` on a circuit that takes a `Caller` excludes authentication. A
+deployed circuit adds the cost of each `authenticate` call it makes.
 
 ## Development
 

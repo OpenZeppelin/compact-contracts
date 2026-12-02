@@ -77,12 +77,12 @@ describe('AuthPrfPseudonymWitnesses', () => {
     >;
   }
 
-  describe('wit_AuthPrfPseudonymSK', () => {
+  describe('wit_SecretKey', () => {
     it('should return a tuple of [privateState, secretKey]', () => {
       const state = AuthPrfPseudonymPrivateState.withSecretKey(SECRET_KEY);
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_SecretKey(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(SECRET_KEY);
@@ -92,7 +92,7 @@ describe('AuthPrfPseudonymWitnesses', () => {
       const state = AuthPrfPseudonymPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState] = witnesses.wit_SecretKey(ctx);
       expect(returnedState).toBe(state);
     });
 
@@ -100,7 +100,7 @@ describe('AuthPrfPseudonymWitnesses', () => {
       const state = AuthPrfPseudonymPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [, returnedSK] = witnesses.wit_SecretKey(ctx);
       expect(returnedSK).toBeInstanceOf(Uint8Array);
       expect(returnedSK.length).toBe(32);
     });
@@ -109,7 +109,7 @@ describe('AuthPrfPseudonymWitnesses', () => {
       const state = AuthPrfPseudonymPrivateState.withSecretKey(SECRET_KEY);
       const ctx = makeContext(state);
 
-      const [, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [, returnedSK] = witnesses.wit_SecretKey(ctx);
       returnedSK.fill(0xff);
 
       expect(state.secretKey).toEqual(SECRET_KEY);
@@ -119,7 +119,7 @@ describe('AuthPrfPseudonymWitnesses', () => {
       const state = AuthPrfPseudonymPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_SecretKey(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(state.secretKey);
@@ -143,8 +143,8 @@ describe('AuthPrfPseudonymWitnesses factory', () => {
       AuthPrfPseudonymPrivateState
     >;
 
-    const [stateA, skA] = a.wit_AuthPrfPseudonymSK(ctx);
-    const [stateB, skB] = b.wit_AuthPrfPseudonymSK(ctx);
+    const [stateA, skA] = a.wit_SecretKey(ctx);
+    const [stateB, skB] = b.wit_SecretKey(ctx);
 
     expect(stateA).toBe(stateB);
     expect(skA).toEqual(skB);
