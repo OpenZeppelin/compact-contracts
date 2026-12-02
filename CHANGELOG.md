@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `identifier/extensions/IdentifierCommitment`: the pure `commit(domain, publicKey, secretBlinding)` returns an `IdentifierCommitment` (`Bytes<32>`), a hiding commitment to an account's key, `persistentCommit` over `{domain, publicKey}` with `secretBlinding`. (#1243)
 - Add `crypto/prf/PrfExpand`: `expand<T>(domain, slot, context, secretSeed)` derives independent values from one seed. (#1244)
 - Add `crypto/commitment/HashCommitment`: `commit<M>(domain, message, randomness)` commits to a message under a mandatory purpose tag. (#1244)
-- Add the `CustodialConfidentialNoteFungibleToken<#depth>` preset and its example: the issuer, the `Ownable` owner, mints notes, and holders transfer and burn their own. Callers authenticate through `AuthPrfPseudonym` under two salts, one for the issuer and one for note ownership. Each circuit takes `secretKey` and `secretSeed` as its last parameters, and the example reads them from `wit_SecretKey` and `wit_Seed`. (#1244)
+- Add the `CustodialConfidentialNoteFungibleToken<#depth>` preset and its example: the issuer, the `Ownable` owner, mints notes, and holders transfer and burn their own. Callers authenticate through `AuthPrfPseudonym` under two salts, one for the issuer and one for note ownership. `mint`, `transfer` and `burn` take `secretKey` and `secretSeed` as their last parameters, and `transferOwnership` takes `secretKey`. The example reads them from `wit_SecretKey` and `wit_Seed`. (#1244)
 
 ### Changed (breaking)
 
