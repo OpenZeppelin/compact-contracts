@@ -5,23 +5,12 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
 const SOURCE = readFileSync(
   new URL('../Freezelist.compact', import.meta.url),
   'utf8',
 );
-
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 describe('Freezelist privacy: the disclose surface', () => {
   // `assertNotFrozen` reads through `isFrozen`, so it adds no site.
@@ -53,7 +42,7 @@ describe('Freezelist privacy: the disclose surface', () => {
 
   it('should write no public state outside the frozen set', () => {
     const ledgerFields = codeLines(SOURCE).filter((line) =>
-      /^export (sealed )?ledger /.test(line),
+      /^(export\s+)?(sealed\s+)?ledger\s/.test(line),
     );
 
     expect(ledgerFields).toStrictEqual([

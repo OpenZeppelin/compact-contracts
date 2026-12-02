@@ -30,6 +30,7 @@ import {
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   pureCircuits as composed,
   type Ledger,
@@ -328,18 +329,6 @@ const sourceOf = (relative: string): string =>
 const COMPOSED_SOURCE = sourceOf(
   './mocks/MockConfidentialNoteFungibleTokenFreezable.compact',
 );
-
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 // ---------------------------------------------------------------------------
 // What a freeze publishes

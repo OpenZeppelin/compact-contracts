@@ -10,23 +10,12 @@
 import { readFileSync } from 'node:fs';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
 const CORE_SOURCE = readFileSync(
   new URL('../ConfidentialNoteFungibleToken.compact', import.meta.url),
   'utf8',
 );
-
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 /**
  * The metadata part of the core: from the `_isInitialized` declaration to the
@@ -67,7 +56,7 @@ describe.skipIf(isLiveBackend())(
 
     it('should declare the flag and three sealed fields only', () => {
       const ledgerFields = CODE.filter((line) =>
-        /^export (sealed )?ledger /.test(line),
+        /^(export\s+)?(sealed\s+)?ledger\s/.test(line),
       );
 
       expect(ledgerFields).toStrictEqual([

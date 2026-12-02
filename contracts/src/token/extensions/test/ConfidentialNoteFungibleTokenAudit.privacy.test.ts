@@ -40,6 +40,7 @@ import {
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   pureCircuits as composed,
   type Ledger,
@@ -378,18 +379,6 @@ const STANDALONE_SOURCE = sourceOf(
 const COMPOSED_SOURCE = sourceOf(
   './mocks/MockConfidentialNoteFungibleTokenAudited.compact',
 );
-
-/** Source lines that are code, not doc or line comments. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 /** Every circuit signature, with wrapped parameter lists joined onto one line. */
 const signaturesOf = (source: string): string[] =>
@@ -850,7 +839,7 @@ describe.skipIf(isLiveBackend())(
 
     it('should declare only the map of audit trails', () => {
       const ledgerFields = codeLines(EXTENSION_SOURCE).filter((line) =>
-        /^export (sealed )?ledger /.test(line),
+        /^(export\s+)?(sealed\s+)?ledger\s/.test(line),
       );
 
       expect(ledgerFields).toStrictEqual([

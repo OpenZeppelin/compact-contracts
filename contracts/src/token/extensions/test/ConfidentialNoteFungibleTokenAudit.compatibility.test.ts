@@ -25,6 +25,7 @@ import {
   type NameOf,
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   pureCircuits as audit,
   type Circuits,
@@ -92,18 +93,6 @@ const PINNED_RECORD: AuditRecord = {
 
 const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
-
-/** Source lines that are code, not doc or line comments. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 /**
  * The distinct `pad(32, "...")` literals in a source's code, in order of

@@ -23,6 +23,7 @@ import {
   type NameOf,
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   pureCircuits as allowlist,
   type Circuits,
@@ -86,18 +87,6 @@ const OTHER_SOURCES: readonly string[] = readdirSync(SRC_DIR, {
       file.endsWith('.compact') && file !== 'security/AllowlistPrivate.compact',
   )
   .map((file) => readFileSync(new URL(file, SRC_DIR), 'utf8'));
-
-/** Source lines with doc and line comments dropped: header examples are not tags. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 /** The distinct `pad(32, "...")` literals in a source's code, in order of appearance. */
 const tagsOf = (source: string): string[] => [

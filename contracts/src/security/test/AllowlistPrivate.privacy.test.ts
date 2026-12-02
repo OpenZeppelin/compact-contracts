@@ -39,6 +39,7 @@ import {
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   pureCircuits as allowlist,
   Contract as MockAllowlistPrivate,
@@ -212,18 +213,6 @@ const sourceOf = (relative: string): string =>
 
 const MODULE_SOURCE = sourceOf('../AllowlistPrivate.compact');
 
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
-
 // ---------------------------------------------------------------------------
 // The membership check
 // ---------------------------------------------------------------------------
@@ -383,7 +372,7 @@ describe.skipIf(isLiveBackend())(
 
     it('should write no public state outside the tree and the member set', () => {
       const ledgerFields = codeLines(MODULE_SOURCE).filter((line) =>
-        /^export (sealed )?ledger /.test(line),
+        /^(export\s+)?(sealed\s+)?ledger\s/.test(line),
       );
 
       expect(ledgerFields).toStrictEqual([

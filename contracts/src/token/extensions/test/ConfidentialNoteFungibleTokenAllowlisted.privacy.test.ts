@@ -33,6 +33,7 @@ import {
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import {
   type Ledger as ComposedLedger,
   pureCircuits as composed,
@@ -258,18 +259,6 @@ const sourceOf = (relative: string): string =>
 const COMPOSED_SOURCE = sourceOf(
   './mocks/MockConfidentialNoteFungibleTokenAllowlisted.compact',
 );
-
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 // ---------------------------------------------------------------------------
 // Composed with the core: the shape does not depend on the member or amount
