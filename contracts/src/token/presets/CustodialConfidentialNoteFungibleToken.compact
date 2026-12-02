@@ -678,7 +678,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
 
   /**
    * @description Opens an audit record with the auditor's scalar, off-chain.
-   * Nothing is checked: see `read` in `ConfidentialNoteFungibleTokenAudit`.
+   * Rejects an identity ephemeral. The plaintext is not authenticated: check
+   * its range and its commitment. See `read` in
+   * `ConfidentialNoteFungibleTokenAudit`.
    *
    * @param {AuditRecord} record - A record from the auditor's list.
    * @param {JubjubScalar} auditScalar - The secret behind the auditor's key.
