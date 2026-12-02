@@ -283,10 +283,10 @@ class Probe {
   }
 }
 
-/** A probe with a note of 100 minted to alice, acting as alice. */
-const aliceHolding = async (): Promise<[Probe, Note]> => {
+/** A probe with a note of `amount` minted to alice, acting as alice. */
+const aliceHolding = async (amount = 100n): Promise<[Probe, Note]> => {
   const probe = await Probe.create();
-  const [note] = await probe.mint(ALICE, 100n);
+  const [note] = await probe.mint(ALICE, amount);
   probe.actAs(ALICE_SK);
   return [probe, note];
 };
@@ -773,6 +773,10 @@ describe.skipIf(isLiveBackend())(
   () => {
     const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
+    // Above 2^64, so no cell index, tree index or counter shares an encoding.
+    const HELD = 10n ** 21n + 1n;
+    const SENT = 3n * 10n ** 20n;
+
     /** Each note-creating circuit with the owners of the notes it creates. */
     const CREATING: ReadonlyArray<{
       circuit: string;
@@ -785,7 +789,7 @@ describe.skipIf(isLiveBackend())(
         circuit: 'mint',
         call: async () => {
           const probe = await Probe.create();
-          const [note, trace] = await probe.mint(BOB, 5n);
+          const [note, trace] = await probe.mint(BOB, HELD);
           return [probe, trace, [note]];
         },
         owners: [BOB],
@@ -794,8 +798,8 @@ describe.skipIf(isLiveBackend())(
       {
         circuit: 'transfer',
         call: async () => {
-          const [probe, note] = await aliceHolding();
-          const [[out, change], trace] = await probe.transfer(BOB, 30n, note);
+          const [probe, note] = await aliceHolding(HELD);
+          const [[out, change], trace] = await probe.transfer(BOB, SENT, note);
           return [probe, trace, [out, change]];
         },
         owners: [BOB, ALICE],
@@ -804,8 +808,8 @@ describe.skipIf(isLiveBackend())(
       {
         circuit: 'burn',
         call: async () => {
-          const [probe, note] = await aliceHolding();
-          const [change, trace] = await probe.burn(30n, note);
+          const [probe, note] = await aliceHolding(HELD);
+          const [change, trace] = await probe.burn(SENT, note);
           return [probe, trace, [change]];
         },
         owners: [ALICE],
@@ -814,7 +818,7 @@ describe.skipIf(isLiveBackend())(
       {
         circuit: 'seize',
         call: async () => {
-          const [probe, note] = await aliceHolding();
+          const [probe, note] = await aliceHolding(HELD);
           const [seized, trace] = await probe.seize(note, RECOVERY);
           return [probe, trace, [seized]];
         },
@@ -852,6 +856,7 @@ describe.skipIf(isLiveBackend())(
           expect(published).not.toContain(encoded(owner.left));
         }
         for (const note of notes) {
+          expect(fieldAppearsIn(published, note.value)).toBe(false);
           expect(fieldAppearsIn(published, note.nonce)).toBe(false);
         }
       },
@@ -1150,12 +1155,12 @@ describe.skipIf(isLiveBackend())(
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
         'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: invalid recipient',
       ]);
     });
 
     // The slot is hashed into each record's ephemeral: one distinct slot per
     // new note, in source order.
-        'CustodialConfidentialNoteFungibleToken: invalid recipient',
     it('should record each new note under its own slot', () => {
       const slots = [
         ...codeLines(PRESET_SOURCE)
