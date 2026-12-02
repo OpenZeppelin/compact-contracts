@@ -211,6 +211,46 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     );
   });
 
+  it('should let the holder burn a note the issuer unfreezes', async () => {
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
+    const nullifier = pureCircuits.nullifierOf(note);
+    await ex.circuits.impure.freeze(nullifier);
+    await ex.circuits.impure.unfreeze(nullifier);
+    wallet.secretKey = ALICE_SK;
+
+    const change = await ex.circuits.impure.burn(30n, note, path, AUDIT_KEY);
+
+    expect(change.value).toStrictEqual(70n);
+    expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(false);
+  });
+
+  it('should not mint to an account the issuer disallows', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const allowPath = await allowPathOf(ALICE);
+    await ex.circuits.impure.disallow(ALICE, allowPath);
+
+    expect([...(await ex.getPublicState()).Token__members]).toStrictEqual([]);
+    await expectRejection(
+      ex.circuits.impure.mint(ALICE, 100n, allowPath, AUDIT_KEY),
+      'AllowlistPrivate: account not allowed',
+    );
+  });
+
+  it('should not mint under an auditor key the issuer removes', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const allowPath = await allowPathOf(ALICE);
+    await ex.circuits.impure.removeAuditor(AUDIT_KEY);
+
+    expect(
+      (await ex.getPublicState()).Token__auditTrails.member(AUDIT_KEY),
+    ).toStrictEqual(false);
+    await expectRejection(
+      ex.circuits.impure.mint(ALICE, 100n, allowPath, AUDIT_KEY),
+      'ConfidentialNoteFungibleTokenAudit: unknown auditor',
+    );
+  });
+
   it('should surface the audit trails in ledger() and open a record with readAuditRecord', async () => {
     const note = await mintTo(ALICE);
 

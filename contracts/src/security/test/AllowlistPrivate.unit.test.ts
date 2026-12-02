@@ -142,6 +142,7 @@ describe('AllowlistPrivate: a fresh deployment', () => {
 
     expect(state.Allowlist__members.isEmpty()).toBe(true);
     expect(state.Allowlist__allowed.firstFree()).toBe(0n);
+    expect(state.Allowlist__allowed.isFull()).toBe(false);
     expect(await freshPath(OUTSIDER)).toBeUndefined();
   });
 
@@ -179,6 +180,14 @@ describe('AllowlistPrivate: a fresh deployment', () => {
 describe('AllowlistPrivate: _allow', () => {
   beforeEach(async () => {
     list = await AllowlistPrivateSimulator.create();
+  });
+
+  it('should recognize the root an added leaf produces and no other', async () => {
+    await allowAll(MEMBERS.slice(0, 1));
+
+    const tree = (await list.getPublicState()).Allowlist__allowed;
+    expect(tree.checkRoot(tree.root())).toBe(true);
+    expect(tree.checkRoot({ field: 1n })).toBe(false);
   });
 
   it('should add one leaf at the first free slot and record it as live', async () => {
