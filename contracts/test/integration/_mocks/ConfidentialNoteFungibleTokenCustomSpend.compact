@@ -1,17 +1,22 @@
-// TEST-ONLY. A composer with its own output shape: `spend` pairs
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `_mintNote` is UNGATED so a spec can
+// seed notes: re-exporting it is a permissionless mint. DO NOT deploy or use
+// this contract in any production application.
+
+// Top-level contract composing the ConfidentialNoteFungibleToken core at depth
+// 32 with `Field` owner keys, under its own output shape: `spend` pairs
 // `_consumeNote` with `_mintNote` over caller-built outputs and asserts
-// conservation itself, which the core leaves to the composer. It reads its
-// inputs the way MockConfidentialNoteFungibleToken does.
-//
-// `_mintNote` is UNGATED so a suite can seed notes: re-exporting it is a
-// permissionless mint. DO NOT deploy this mock.
+// conservation itself, which the core leaves to the composer. The caller's key
+// is `derivePseudonym("CNFT:pk", _instanceSalt, sk)`, and the secret key,
+// input note and Merkle path come from witnesses.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../crypto/prf/PrfPseudonym" prefix PrfPseudonym_;
-import "../../ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
-import "../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/crypto/prf/PrfPseudonym" prefix PrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
 
 export { Core_Note }
 
@@ -64,7 +69,7 @@ export circuit spend(
   Core__consumeNote(note, pk, siblingsOf(note, pk));
   // The sum widens past `Uint<128>`, so two outputs cannot wrap onto the input.
   assert(recipientNote.value + changeNote.value == note.value,
-         "MockConfidentialNoteFungibleTokenCustomSpend: outputs do not conserve value");
+         "ConfidentialNoteFungibleTokenCustomSpend: outputs do not conserve value");
 
   Core__mintNote(recipientNote, recipientPk);
   Core__mintNote(changeNote, changePk);

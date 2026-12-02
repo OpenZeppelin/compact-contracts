@@ -8,6 +8,11 @@ import {
   Contract as MockDelivered,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  type DeliveryWallet,
+} from '../witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+import {
   type ConfidentialNoteFungibleTokenPrivateState,
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
@@ -15,12 +20,7 @@ import {
   type NoteCommitmentLedger,
   type NoteWallet,
   ConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import {
-  ConfidentialNoteFungibleTokenDeliveryWitnesses,
-  createDeliveryWallet,
-  type DeliveryWallet,
-} from '../witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+} from '../witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 /**
  * The core's witnesses, then delivery's, over the core's private state. The

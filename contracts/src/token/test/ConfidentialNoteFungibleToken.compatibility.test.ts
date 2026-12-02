@@ -32,7 +32,7 @@
  * build. See OpenZeppelin/compact-contracts#750.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
   circuitSurface,
@@ -46,34 +46,24 @@ import type {
   Ledger,
   ProvableCircuits,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  INSTANCE_SALT,
+  ALICE,
+  BOB,
+  labelledSeed,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import {
+  ConfidentialNoteFungibleTokenSimulator,
   type Note,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+} from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/** A deterministic 32-byte secret key from a label. */
-const secretKey = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
-  sk.set(new TextEncoder().encode(label));
-  return sk;
-};
-
-const ALICE_SK = secretKey('ALICE');
-
-/** Every deployment here is constructed with this salt. */
-const SALT = INSTANCE_SALT;
-
-const ALICE = core.derivePk(ALICE_SK, SALT);
-const BOB = core.derivePk(secretKey('BOB'), SALT);
-
 /** Stands in for wallet randomness, the only non-deterministic mint input. */
-const FIXED_SEED = secretKey('FIXED-NONCE-SEED');
+const FIXED_SEED = labelledSeed('FIXED-NONCE-SEED');
 
 /** Lowercase `0x…` rendering, so a failed vector prints readably. */
 const hex = (bytes: Uint8Array): string =>
@@ -81,6 +71,12 @@ const hex = (bytes: Uint8Array): string =>
 
 /** The one note every digest below is taken over. */
 const NOTE: Note = { value: 100n, nonce: 7n };
+
+let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+
+beforeAll(async () => {
+  utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+});
 
 // ---------------------------------------------------------------------------
 // Digests
@@ -92,16 +88,14 @@ const NOTE: Note = { value: 100n, nonce: 7n };
  * changing one orphans every existing note.
  */
 describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
-  // Pure circuits: no deployment, so these run on either backend.
-
-  it('should commit a known note to the pinned digest', () => {
-    expect(hex(core.commitOf(NOTE, ALICE))).toBe(
+  it('should commit a known note to the pinned digest', async () => {
+    expect(hex(await utils.commitOfField(NOTE, ALICE))).toBe(
       '0x068859b75b0836a669483ca2bf97928e347d0226f7b21ae2d484bf2f86982003',
     );
   });
 
-  it('should nullify a known note to the pinned digest', () => {
-    expect(hex(core.nullifierOf(NOTE))).toBe(
+  it('should nullify a known note to the pinned digest', async () => {
+    expect(hex(await utils.nullifierOf(NOTE))).toBe(
       '0xfb3222fcc782cf98276a6d821788f1b81a78aa14aca248290de1fda823c30f17',
     );
   });
@@ -130,7 +124,7 @@ describe('ConfidentialNoteFungibleToken compatibility: issued tag', () => {
 
     expect(issued.size()).toBe(1n);
     expect(issued.member(tag)).toBe(true);
-    expect(issued.member(core.nullifierOf(NOTE))).toBe(false);
+    expect(issued.member(await utils.nullifierOf(NOTE))).toBe(false);
   });
 });
 
@@ -155,20 +149,22 @@ describe('ConfidentialNoteFungibleToken compatibility: nonce derivation', () => 
   /** Alice spends `NOTE`, sending 30 to Bob. */
   const transferKnownNote = async (): Promise<[Note, Note]> => {
     await token._mintNote(NOTE, ALICE);
-    token.wallet.secretKey = ALICE_SK;
-    token.wallet.inputNote = NOTE;
-    token.wallet.pathOverride = undefined;
+    const path = await pathFor(
+      await token.getPublicState(),
+      (note, ownerPk) => utils.commitOfField(note, ownerPk),
+      NOTE,
+      ALICE,
+    );
 
-    return token.transfer(BOB, 30n);
+    return token._transfer(ALICE, BOB, 30n, NOTE, path, FIXED_SEED);
   };
 
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenSimulator.create();
-    token.wallet.nonceSeed = FIXED_SEED;
   });
 
   it('should derive the pinned nonce for a minted note', async () => {
-    const minted = await token._mint(ALICE, 100n);
+    const minted = await token._mint(ALICE, 100n, FIXED_SEED);
 
     expect(minted.nonce).toBe(
       310990882335818275255528696354992614663730741808204188223488561208148161540n,
@@ -236,13 +232,6 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
         storage: 'Set',
         type: { 'type-name': 'Bytes', length: 32 },
       },
-      {
-        name: '_instanceSalt',
-        index: 3,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
     ]);
   });
 
@@ -259,15 +248,11 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
     NameOf<Circuits<never>>,
     Pick<CircuitSurface, 'pure' | 'proof'>
   > = {
+    _burn: { pure: false, proof: true },
     _consumeNote: { pure: false, proof: true },
     _mint: { pure: false, proof: true },
     _mintNote: { pure: false, proof: true },
-    burn: { pure: false, proof: true },
-    commitOf: { pure: true, proof: false },
-    derivePk: { pure: true, proof: false },
-    issuedTagOf: { pure: true, proof: false },
-    nullifierOf: { pure: true, proof: false },
-    transfer: { pure: false, proof: true },
+    _transfer: { pure: false, proof: true },
   };
 
   it('should keep the pinned circuit surface', () => {
@@ -289,11 +274,11 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
       .map(({ name }) => name);
 
     const declared: Exhaustive<NameOf<ProvableCircuits<never>>> = {
+      _burn: true,
       _consumeNote: true,
       _mint: true,
       _mintNote: true,
-      burn: true,
-      transfer: true,
+      _transfer: true,
     };
 
     expect(provable).toStrictEqual(Object.keys(declared).sort());

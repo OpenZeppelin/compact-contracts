@@ -7,7 +7,7 @@
  * per-call record a real transaction carries.
  *
  *   publicTranscript        the ledger operations the transaction publishes
- *   privateTranscriptOutputs  the witness answers, which stay on the prover
+ *   input                   the circuit arguments, which stay on the prover
  *
  * Three layers, weakest to strongest:
  *
@@ -42,50 +42,53 @@ import {
   isLiveBackend,
 } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   awaitPublishedTxs,
   indexerHead,
 } from '#test-utils/harness/publishedTx.js';
 import {
-  pureCircuits as core,
   ledger,
   Contract as MockCore,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  ConfidentialNoteFungibleTokenWitnesses,
-  createNoteWallet,
-  INSTANCE_SALT,
+  ALICE,
+  BOB,
+  labelledSeed,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import {
+  ConfidentialNoteFungibleTokenSimulator,
   type Note,
-  type NoteWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+} from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the contract driven directly, so `proofData` survives the call
 // ---------------------------------------------------------------------------
 
-const secretKey = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
-  sk.set(new TextEncoder().encode(label));
-  return sk;
-};
-
-const ALICE_SK = secretKey('ALICE');
-const BOB_SK = secretKey('BOB');
-const ALICE = core.derivePk(ALICE_SK, INSTANCE_SALT);
-const BOB = core.derivePk(BOB_SK, INSTANCE_SALT);
-
 // Planted so two probes derive byte-identical notes; the differential tests
 // need every input equal except the one secret under study.
-const SEED = secretKey('DIFFERENTIAL-SEED');
+const SEED = labelledSeed('DIFFERENTIAL-SEED');
 
-/** The core declares no private state; the wallet carries the secrets. */
+// Compact `Field` modulus (BLS12-381 scalar field).
+const P =
+  52435875175126190479447740508185965837690552500527637822603658699938581184513n;
+
+/** The core declares no witness and no private state. */
 type PrivateState = Record<string, never>;
+
+let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+
+beforeAll(async () => {
+  utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+});
+
+const commitOf = (note: Note, ownerPk: bigint): Promise<Uint8Array> =>
+  utils.commitOfField(note, ownerPk);
 
 type Trace = {
   transcript: Op<AlignedValue>[];
-  privateOutputs: AlignedValue[];
   input: AlignedValue;
   output: AlignedValue;
 };
@@ -97,29 +100,32 @@ type Trace = {
  */
 const PROBE_TIME = 0;
 
-class Probe {
-  readonly wallet: NoteWallet = createNoteWallet();
-  private readonly contract = new MockCore(
-    ConfidentialNoteFungibleTokenWitnesses(this.wallet),
-  );
-  private readonly manager = new CircuitContextManager<PrivateState>(
-    this.contract,
-    {},
-    '0'.repeat(64),
-    dummyContractAddress(),
-    PROBE_TIME,
-    INSTANCE_SALT,
-  );
+/** The coin public key a probe calls from unless a case names another. */
+const DEFAULT_CALLER = '0'.repeat(64);
 
-  private constructor() {
-    this.wallet.nonceSeed = SEED;
+class Probe {
+  private readonly contract = new MockCore<PrivateState>({});
+  private readonly manager: CircuitContextManager<PrivateState>;
+
+  private constructor(caller: string) {
+    this.manager = new CircuitContextManager<PrivateState>(
+      this.contract,
+      {},
+      caller,
+      dummyContractAddress(),
+      PROBE_TIME,
+    );
   }
 
   /** The contract constructor is async from runtime 0.18 on. */
-  static async create(): Promise<Probe> {
-    const probe = new Probe();
+  static async create(caller = DEFAULT_CALLER): Promise<Probe> {
+    const probe = new Probe(caller);
     await probe.manager.init();
     return probe;
+  }
+
+  private pathOf(note: Note, ownerPk: bigint) {
+    return pathFor(this.state, commitOf, note, ownerPk);
   }
 
   private async run<T>(
@@ -136,7 +142,6 @@ class Probe {
       result,
       {
         transcript: proofData.publicTranscript,
-        privateOutputs: proofData.privateTranscriptOutputs,
         input: proofData.input,
         output: proofData.output,
       },
@@ -149,38 +154,59 @@ class Probe {
         this.manager.getContext(),
         recipientPk,
         value,
+        SEED,
       ),
     );
   }
 
-  transfer(recipientPk: bigint, value: bigint): Promise<[[Note, Note], Trace]> {
+  async transfer(
+    spenderPk: bigint,
+    recipientPk: bigint,
+    value: bigint,
+    note: Note,
+  ): Promise<[[Note, Note], Trace]> {
+    const path = await this.pathOf(note, spenderPk);
     return this.run(() =>
-      this.contract.impureCircuits.transfer(
+      this.contract.impureCircuits._transfer(
         this.manager.getContext(),
+        spenderPk,
         recipientPk,
         value,
+        note,
+        path,
+        SEED,
       ),
     );
   }
 
-  burn(value: bigint): Promise<[Note, Trace]> {
+  async burn(
+    spenderPk: bigint,
+    value: bigint,
+    note: Note,
+  ): Promise<[Note, Trace]> {
+    const path = await this.pathOf(note, spenderPk);
     return this.run(() =>
-      this.contract.impureCircuits.burn(this.manager.getContext(), value),
+      this.contract.impureCircuits._burn(
+        this.manager.getContext(),
+        spenderPk,
+        value,
+        note,
+        path,
+        SEED,
+      ),
     );
   }
 
-  consumeNote(ownerPk: bigint): Promise<[Note, Trace]> {
+  async consumeNote(note: Note, ownerPk: bigint): Promise<[[], Trace]> {
+    const path = await this.pathOf(note, ownerPk);
     return this.run(() =>
       this.contract.impureCircuits._consumeNote(
         this.manager.getContext(),
+        note,
         ownerPk,
+        path,
       ),
     );
-  }
-
-  spend(sk: Uint8Array, note: Note): void {
-    this.wallet.secretKey = sk;
-    this.wallet.inputNote = note;
   }
 
   get state() {
@@ -279,8 +305,8 @@ describe.skipIf(isLiveBackend())(
     it('should publish only the issued tag per mint, not the commitment itself', async () => {
       const probe = await Probe.create();
       const [note, trace] = await probe.mint(ALICE, 1000n);
-      const commitment = core.commitOf(note, ALICE);
-      const tag = core.issuedTagOf(note);
+      const commitment = await commitOf(note, ALICE);
+      const tag = await utils.issuedTagOf(note);
 
       const digests = digestsIn(trace);
       // Twice for the reservation (the member check and the insert), once for
@@ -303,7 +329,7 @@ describe.skipIf(isLiveBackend())(
       const [note, trace] = await probe.mint(ALICE, 1000n);
       const published = bytesIn(trace.transcript);
 
-      expect(published).toContain(hex(core.issuedTagOf(note)));
+      expect(published).toContain(hex(await utils.issuedTagOf(note)));
       for (const encoding of encodingsOf(note.nonce)) {
         expect(published).not.toContain(encoding);
       }
@@ -332,14 +358,16 @@ describe.skipIf(isLiveBackend())(
       }
     });
 
-    it('should not carry the spend secret of a burn', async () => {
+    it('should not carry the seed, the spender key or the amount of a burn', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      const [, trace] = await probe.burn(400n);
+      const [, trace] = await probe.burn(ALICE, 400n, note);
       const published = bytesIn(trace.transcript);
 
-      expect(published).not.toContain(encoded(ALICE_SK));
+      expect(published).not.toContain(encoded(SEED));
+      for (const encoding of encodingsOf(ALICE)) {
+        expect(published).not.toContain(encoding);
+      }
       for (const encoding of encodingsOf(400n)) {
         expect(published).not.toContain(encoding);
       }
@@ -348,31 +376,38 @@ describe.skipIf(isLiveBackend())(
     // The mirror image of the checks above: the secrets do exist, on the side
     // that never leaves the prover. Without this, a probe that simply failed to
     // read anything would satisfy every `not.toContain` above.
-    it('should carry the spend secret on the private side only', async () => {
+    it('should carry the seed and the spender key on the private side only', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      const [, trace] = await probe.burn(400n);
+      const [, trace] = await probe.burn(ALICE, 400n, note);
+      const privateSide = bytesIn(trace.input);
+      const published = bytesIn(trace.transcript);
 
-      expect(bytesIn(trace.privateOutputs)).toContain(encoded(ALICE_SK));
-      expect(bytesIn(trace.transcript)).not.toContain(encoded(ALICE_SK));
+      expect(privateSide).toContain(encoded(SEED));
+      expect(published).not.toContain(encoded(SEED));
+      expect(
+        encodingsOf(ALICE).some((encoding) => privateSide.includes(encoding)),
+      ).toBe(true);
+      for (const encoding of encodingsOf(ALICE)) {
+        expect(published).not.toContain(encoding);
+      }
     });
 
     it('should publish the nullifier of a spent note', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      const [, trace] = await probe.burn(400n);
+      const [, trace] = await probe.burn(ALICE, 400n, note);
 
-      expect(bytesIn(trace.transcript)).toContain(hex(core.nullifierOf(note)));
+      expect(bytesIn(trace.transcript)).toContain(
+        hex(await utils.nullifierOf(note)),
+      );
     });
 
     it('should publish exactly two commitments, one nullifier and two tags per transfer', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
       const before = probe.state;
-      probe.spend(ALICE_SK, note);
-      const [[out, change]] = await probe.transfer(BOB, 300n);
+      const [[out, change]] = await probe.transfer(ALICE, BOB, 300n, note);
       const after = probe.state;
 
       expect(after.Core__commitments.firstFree()).toBe(
@@ -384,10 +419,12 @@ describe.skipIf(isLiveBackend())(
       expect(after.Core__issuedNonces.size()).toBe(
         before.Core__issuedNonces.size() + 2n,
       );
-      expect(after.Core__issuedNonces.member(core.issuedTagOf(out))).toBe(true);
-      expect(after.Core__issuedNonces.member(core.issuedTagOf(change))).toBe(
-        true,
-      );
+      expect(
+        after.Core__issuedNonces.member(await utils.issuedTagOf(out)),
+      ).toBe(true);
+      expect(
+        after.Core__issuedNonces.member(await utils.issuedTagOf(change)),
+      ).toBe(true);
     });
   },
 );
@@ -408,8 +445,7 @@ describe.skipIf(isLiveBackend())(
     ): Promise<Trace> => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      return (await probe.transfer(recipientPk, value))[1];
+      return (await probe.transfer(ALICE, recipientPk, value, note))[1];
     };
 
     const mintTrace = async (
@@ -444,11 +480,8 @@ describe.skipIf(isLiveBackend())(
     /** An amount the 1000-value input note below can actually pay. */
     const payableAmount = () => fc.bigInt({ min: 0n, max: 1000n });
 
-    /** A recipient, derived from a generated secret so it is a valid `Field`. */
-    const anyRecipientPk = () =>
-      fc
-        .uint8Array({ minLength: 32, maxLength: 32 })
-        .map((sk) => core.derivePk(sk, INSTANCE_SALT));
+    /** A recipient key, any `Field` in `[0, P - 1]`. */
+    const anyRecipientPk = () => fc.bigInt({ min: 0n, max: P - 1n });
 
     it('should mint with the same transcript shape for any amount', async () => {
       await fc.assert(
@@ -579,13 +612,11 @@ describe.skipIf(isLiveBackend())(
 
           const probeA = await Probe.create();
           const [inputA] = await probeA.mint(ALICE, 1000n);
-          probeA.spend(ALICE_SK, inputA);
-          const [notesA, traceA] = await probeA.transfer(BOB, a);
+          const [notesA, traceA] = await probeA.transfer(ALICE, BOB, a, inputA);
 
           const probeB = await Probe.create();
           const [inputB] = await probeB.mint(ALICE, 1000n);
-          probeB.spend(ALICE_SK, inputB);
-          const [notesB, traceB] = await probeB.transfer(BOB, b);
+          const [notesB, traceB] = await probeB.transfer(ALICE, BOB, b, inputB);
 
           // Same starting note, so the spend half of the transaction is
           // identical.
@@ -622,13 +653,21 @@ describe.skipIf(isLiveBackend())(
 
             const probeA = await Probe.create();
             const [inputA] = await probeA.mint(ALICE, 1000n);
-            probeA.spend(ALICE_SK, inputA);
-            const [, traceA] = await probeA.transfer(first, value);
+            const [, traceA] = await probeA.transfer(
+              ALICE,
+              first,
+              value,
+              inputA,
+            );
 
             const probeB = await Probe.create();
             const [inputB] = await probeB.mint(ALICE, 1000n);
-            probeB.spend(ALICE_SK, inputB);
-            const [, traceB] = await probeB.transfer(second, value);
+            const [, traceB] = await probeB.transfer(
+              ALICE,
+              second,
+              value,
+              inputB,
+            );
 
             const moved = drift(traceA, traceB);
             expect(moved).toHaveLength(3);
@@ -639,23 +678,21 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    // The nullifier depends on the nonce alone, so a caller who never held the
-    // owner's secret publishes the same one. That is what makes an owner spend
-    // and a clawback mutually exclusive, and why nonces are spend-critical.
+    // The nullifier depends on the nonce alone, so any caller who knows the
+    // note publishes the same one. That is what makes an owner spend and a
+    // clawback mutually exclusive, and why nonces are spend-critical.
     it('should publish the same nullifier whoever consumes the note', async () => {
       const probeA = await Probe.create();
       const [note] = await probeA.mint(ALICE, 1000n);
-      probeA.spend(ALICE_SK, note);
-      const [, traceA] = await probeA.consumeNote(ALICE);
+      const [, traceA] = await probeA.consumeNote(note, ALICE);
 
-      // A second deployment, same note, consumed by a caller holding Bob's
-      // secret and naming Alice as the owner: the ungated clawback path.
-      const probeB = await Probe.create();
+      // A second deployment, same note, consumed from another coin public key
+      // naming Alice as the owner: the ungated clawback path.
+      const probeB = await Probe.create('1'.repeat(64));
       await probeB.mint(ALICE, 1000n);
-      probeB.spend(BOB_SK, note);
-      const [, traceB] = await probeB.consumeNote(ALICE);
+      const [, traceB] = await probeB.consumeNote(note, ALICE);
 
-      const nullifier = hex(core.nullifierOf(note));
+      const nullifier = hex(await utils.nullifierOf(note));
       expect(bytesIn(traceA.transcript)).toContain(nullifier);
       expect(bytesIn(traceB.transcript)).toContain(nullifier);
       expect(drift(traceA, traceB)).toStrictEqual([]);
@@ -735,32 +772,27 @@ describe.skipIf(isLiveBackend())(
     it('should let the recipient spend the note a transfer created', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      const [[out]] = await probe.transfer(BOB, 300n);
+      const [[out]] = await probe.transfer(ALICE, BOB, 300n, note);
 
-      probe.spend(BOB_SK, out);
-      const [change] = await probe.burn(300n);
+      const [change] = await probe.burn(BOB, 300n, out);
 
       expect(change.value).toBe(0n);
-      expect(probe.state.Core__nullifiers.member(core.nullifierOf(out))).toBe(
-        true,
-      );
+      expect(
+        probe.state.Core__nullifiers.member(await utils.nullifierOf(out)),
+      ).toBe(true);
     });
 
     it('should let the owner burn the change of a chained burn', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
 
-      probe.spend(ALICE_SK, note);
-      const [firstChange] = await probe.burn(300n);
+      const [firstChange] = await probe.burn(ALICE, 300n, note);
       expect(firstChange.value).toBe(700n);
 
-      probe.spend(ALICE_SK, firstChange);
-      const [secondChange] = await probe.burn(200n);
+      const [secondChange] = await probe.burn(ALICE, 200n, firstChange);
       expect(secondChange.value).toBe(500n);
 
-      probe.spend(ALICE_SK, secondChange);
-      const [finalChange] = await probe.burn(500n);
+      const [finalChange] = await probe.burn(ALICE, 500n, secondChange);
 
       expect(finalChange.value).toBe(0n);
       expect(probe.state.Core__nullifiers.size()).toBe(3n);
@@ -769,15 +801,17 @@ describe.skipIf(isLiveBackend())(
     it('should let the sender spend the change of a chained transfer', async () => {
       const probe = await Probe.create();
       const [note] = await probe.mint(ALICE, 1000n);
-      probe.spend(ALICE_SK, note);
-      const [[, firstChange]] = await probe.transfer(BOB, 300n);
+      const [[, firstChange]] = await probe.transfer(ALICE, BOB, 300n, note);
 
-      probe.spend(ALICE_SK, firstChange);
-      const [[, secondChange]] = await probe.transfer(BOB, 100n);
+      const [[, secondChange]] = await probe.transfer(
+        ALICE,
+        BOB,
+        100n,
+        firstChange,
+      );
       expect(secondChange.value).toBe(600n);
 
-      probe.spend(ALICE_SK, secondChange);
-      const [finalChange] = await probe.burn(600n);
+      const [finalChange] = await probe.burn(ALICE, 600n, secondChange);
 
       expect(finalChange.value).toBe(0n);
       expect(probe.state.Core__nullifiers.size()).toBe(3n);
@@ -800,7 +834,7 @@ describe.skipIf(isLiveBackend())(
  *   proof bytes. Searching it for a short encoding (a `1000n` amount is two
  *   bytes) finds a match by coincidence, so a naive scan fails on a contract
  *   that leaks nothing. Every secret below is long enough that an accidental
- *   hit is negligible: 32-byte keys, a 15-byte amount.
+ *   hit is negligible: 32-byte seeds, 31-byte keys, a 15-byte amount.
  * - NO DIFFERENTIAL LAYER. Two real transactions differ in their proofs, fees,
  *   and wallet nonces no matter what the circuit does, so the byte-identical
  *   comparison that makes layer 3 strong cannot work here. Layer 3 stays dry;
@@ -816,6 +850,14 @@ describe.runIf(isLiveBackend())(
     // 32 random bytes: no padding to trim, nothing to collide with.
     const liveSecret = (): Uint8Array => new Uint8Array(randomBytes(32));
 
+    // 31 random bytes, so always below the field modulus.
+    const liveKey = (): bigint =>
+      BigInt(`0x${Buffer.from(randomBytes(31)).toString('hex')}`);
+
+    /** `note`'s path under `ownerPk` in the deployed tree. */
+    const livePath = async (note: Note, ownerPk: bigint) =>
+      pathFor(await token.getPublicState(), commitOf, note, ownerPk);
+
     // ~15 bytes of entropy, comfortably inside Uint<128> and far too wide to
     // turn up in a proof blob by chance.
     const liveAmount = (): bigint =>
@@ -828,12 +870,12 @@ describe.runIf(isLiveBackend())(
     });
 
     it('should not publish the amount, the nonce, or the owner in the transaction', async () => {
-      const ownerSk = liveSecret();
-      const ownerPk = core.derivePk(ownerSk, INSTANCE_SALT);
+      const seed = liveSecret();
+      const ownerPk = liveKey();
       const amount = liveAmount();
 
       const from = await indexerHead();
-      const note = await token._mint(ownerPk, amount);
+      const note = await token._mint(ownerPk, amount, seed);
       const published = await awaitPublishedTxs(
         from,
         token._backend.contractAddress,
@@ -852,32 +894,41 @@ describe.runIf(isLiveBackend())(
       for (const encoding of encodingsOf(ownerPk)) {
         expect(wire).not.toContain(encoding);
       }
-      expect(wire).not.toContain(encoded(ownerSk));
+      expect(wire).not.toContain(encoded(seed));
       // The commitment is hashed into the tree, so not even that reaches the
       // wire in recognisable form.
-      expect(wire).not.toContain(hex(core.commitOf(note, ownerPk)));
+      expect(wire).not.toContain(hex(await commitOf(note, ownerPk)));
     });
 
-    it('should not publish the spend secret of a transfer', async () => {
-      const senderSk = liveSecret();
-      const senderPk = core.derivePk(senderSk, INSTANCE_SALT);
-      const recipientPk = core.derivePk(liveSecret(), INSTANCE_SALT);
+    it('should not publish the seed or the sender key of a transfer', async () => {
+      const seed = liveSecret();
+      const senderPk = liveKey();
+      const recipientPk = liveKey();
       const amount = liveAmount();
 
-      const note = await token._mint(senderPk, amount);
-      token.wallet.secretKey = senderSk;
-      token.wallet.inputNote = note;
+      const note = await token._mint(senderPk, amount, liveSecret());
+      const path = await livePath(note, senderPk);
 
       const from = await indexerHead();
-      const [out] = await token.transfer(recipientPk, amount);
+      const [out] = await token._transfer(
+        senderPk,
+        recipientPk,
+        amount,
+        note,
+        path,
+        seed,
+      );
       const published = await awaitPublishedTxs(
         from,
         token._backend.contractAddress,
-        { entryPoint: 'transfer' },
+        { entryPoint: '_transfer' },
       );
       const wire = published.map((tx) => tx.raw.toLowerCase()).join('');
 
-      expect(wire).not.toContain(encoded(senderSk));
+      expect(wire).not.toContain(encoded(seed));
+      for (const encoding of encodingsOf(senderPk)) {
+        expect(wire).not.toContain(encoding);
+      }
       for (const encoding of encodingsOf(recipientPk)) {
         expect(wire).not.toContain(encoding);
       }
@@ -890,36 +941,38 @@ describe.runIf(isLiveBackend())(
     });
 
     it('should publish the nullifier of the spent note', async () => {
-      const ownerSk = liveSecret();
-      const ownerPk = core.derivePk(ownerSk, INSTANCE_SALT);
+      const ownerPk = liveKey();
       const amount = liveAmount();
 
-      const note = await token._mint(ownerPk, amount);
-      token.wallet.secretKey = ownerSk;
-      token.wallet.inputNote = note;
+      const note = await token._mint(ownerPk, amount, liveSecret());
+      const path = await livePath(note, ownerPk);
 
       const from = await indexerHead();
-      await token.burn(amount);
+      await token._burn(ownerPk, amount, note, path, liveSecret());
       const published = await awaitPublishedTxs(
         from,
         token._backend.contractAddress,
-        { entryPoint: 'burn' },
+        { entryPoint: '_burn' },
       );
       const wire = published.map((tx) => tx.raw.toLowerCase()).join('');
 
       // The positive control: the scan above is only meaningful if this scan
       // can find something. A nullifier is public by design.
-      expect(wire).toContain(hex(core.nullifierOf(note)));
+      expect(wire).toContain(hex(await utils.nullifierOf(note)));
     });
 
     it('should leave only the tree and the nullifier set in the published state', async () => {
-      const ownerSk = liveSecret();
-      const ownerPk = core.derivePk(ownerSk, INSTANCE_SALT);
+      const ownerPk = liveKey();
 
-      const note = await token._mint(ownerPk, liveAmount());
-      token.wallet.secretKey = ownerSk;
-      token.wallet.inputNote = note;
-      await token.transfer(core.derivePk(liveSecret(), INSTANCE_SALT), 1n);
+      const note = await token._mint(ownerPk, liveAmount(), liveSecret());
+      await token._transfer(
+        ownerPk,
+        liveKey(),
+        1n,
+        note,
+        await livePath(note, ownerPk),
+        liveSecret(),
+      );
 
       const state = await token.getPublicState();
       expect(Object.keys(state).sort()).toStrictEqual([
@@ -936,19 +989,17 @@ describe.runIf(isLiveBackend())(
     // surprise: the ledger records which entry point a transaction called, so
     // an observer learns a transfer happened, just not its amount or parties.
     it('should publish the entry point, making the operation type public', async () => {
-      const ownerSk = liveSecret();
-      const ownerPk = core.derivePk(ownerSk, INSTANCE_SALT);
+      const ownerPk = liveKey();
 
-      const note = await token._mint(ownerPk, liveAmount());
-      token.wallet.secretKey = ownerSk;
-      token.wallet.inputNote = note;
+      const note = await token._mint(ownerPk, liveAmount(), liveSecret());
+      const path = await livePath(note, ownerPk);
 
       const from = await indexerHead();
-      await token.burn(1n);
+      await token._burn(ownerPk, 1n, note, path, liveSecret());
       const published = await awaitPublishedTxs(
         from,
         token._backend.contractAddress,
-        { entryPoint: 'burn' },
+        { entryPoint: '_burn' },
       );
 
       const entryPoints = published.flatMap((tx) =>

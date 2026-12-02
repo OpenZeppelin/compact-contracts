@@ -3,43 +3,50 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  Contract as ConfidentialNoteFungibleTokenConstructorMint,
+  type Ledger,
   ledger,
-  Contract as MockCtorMint,
-} from '../../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleTokenCtorMint/contract/index.js';
+  type Core_Note as Note,
+} from '../../../artifacts/integration/ConfidentialNoteFungibleTokenConstructorMint/contract/index.js';
 import {
   type ConfidentialNoteFungibleTokenPrivateState,
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
   INSTANCE_SALT,
-  type Note,
   type NoteWallet,
   ConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../src/token/extensions/test/witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
-type Options = SimulatorOptions<
-  ConfidentialNoteFungibleTokenPrivateState,
-  ReturnType<typeof ConfidentialNoteFungibleTokenWitnesses>
->;
-
-type CtorMintArgs = readonly [
+/**
+ * Integration fixture for
+ * `test/integration/_mocks/ConfidentialNoteFungibleTokenConstructorMint`: the
+ * note core with a deployer-built note minted in the constructor.
+ */
+type ConstructorMintArgs = readonly [
   instanceSalt: Uint8Array,
   note: Note,
   ownerPk: bigint,
   twice: boolean,
 ];
 
-/** Same role as `pendingWallet` in ConfidentialNoteFungibleTokenSimulator. */
+type Witnesses = ReturnType<
+  typeof ConfidentialNoteFungibleTokenWitnesses<Ledger>
+>;
+
+/** The wallet the next construction binds its witnesses to. */
 let pendingWallet: NoteWallet = createNoteWallet();
 
-const ConfidentialNoteFungibleTokenCtorMintSimulatorBase = createSimulator<
+const Base = createSimulator<
   ConfidentialNoteFungibleTokenPrivateState,
-  ReturnType<typeof ledger>,
-  ReturnType<typeof ConfidentialNoteFungibleTokenWitnesses>,
-  MockCtorMint<ConfidentialNoteFungibleTokenPrivateState>,
-  CtorMintArgs
+  Ledger,
+  Witnesses,
+  ConfidentialNoteFungibleTokenConstructorMint<ConfidentialNoteFungibleTokenPrivateState>,
+  ConstructorMintArgs
 >({
   contractFactory: (witnesses) =>
-    new MockCtorMint<ConfidentialNoteFungibleTokenPrivateState>(witnesses),
+    new ConfidentialNoteFungibleTokenConstructorMint<ConfidentialNoteFungibleTokenPrivateState>(
+      witnesses,
+    ),
   defaultPrivateState: () => PrivateState.generate(),
   contractArgs: (instanceSalt, note, ownerPk, twice) => [
     instanceSalt,
@@ -48,16 +55,12 @@ const ConfidentialNoteFungibleTokenCtorMintSimulatorBase = createSimulator<
     twice,
   ],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ConfidentialNoteFungibleTokenWitnesses(pendingWallet),
-  artifactName: 'MockConfidentialNoteFungibleTokenCtorMint',
+  witnessesFactory: () =>
+    ConfidentialNoteFungibleTokenWitnesses<Ledger>(pendingWallet),
+  artifactName: 'ConfidentialNoteFungibleTokenConstructorMint',
 });
 
-/**
- * Simulator for a composer that mints a deployer-built note in its
- * constructor. Only the spend surface is exposed: a spend is the one
- * observation that proves the constructor note is live.
- */
-export class ConfidentialNoteFungibleTokenCtorMintSimulator extends ConfidentialNoteFungibleTokenCtorMintSimulatorBase {
+export class ConfidentialNoteFungibleTokenConstructorMintSimulator extends Base {
   /** The private inputs the witnesses answer with. Mutate between calls. */
   public wallet!: NoteWallet;
 
@@ -67,14 +70,17 @@ export class ConfidentialNoteFungibleTokenCtorMintSimulator extends Confidential
    * `wallet`, and the `instanceSalt` (default {@link INSTANCE_SALT}).
    */
   static async create(
-    options: Options & {
+    options: SimulatorOptions<
+      ConfidentialNoteFungibleTokenPrivateState,
+      Witnesses
+    > & {
       note: Note;
       ownerPk: bigint;
       twice?: boolean;
       wallet?: NoteWallet;
       instanceSalt?: Uint8Array;
     },
-  ): Promise<ConfidentialNoteFungibleTokenCtorMintSimulator> {
+  ): Promise<ConfidentialNoteFungibleTokenConstructorMintSimulator> {
     const {
       note,
       ownerPk,
@@ -85,21 +91,19 @@ export class ConfidentialNoteFungibleTokenCtorMintSimulator extends Confidential
     } = options;
     const wallet = givenWallet ?? createNoteWallet();
     pendingWallet = wallet;
-    // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
+    // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
     const simulator = (await super.create(
       [instanceSalt ?? INSTANCE_SALT, note, ownerPk, twice ?? false],
       rest,
-    )) as ConfidentialNoteFungibleTokenCtorMintSimulator;
+    )) as ConfidentialNoteFungibleTokenConstructorMintSimulator;
     simulator.wallet = wallet;
     return simulator;
   }
 
-  /** Spends the caller's input note, re-issuing only the change. */
   public burn(value: bigint): Promise<Note> {
     return this.circuits.impure.burn(value);
   }
 
-  /** Spends the caller's input note into a recipient note plus change. */
   public transfer(recipientPk: bigint, value: bigint): Promise<[Note, Note]> {
     return this.circuits.impure.transfer(recipientPk, value);
   }

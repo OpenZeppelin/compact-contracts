@@ -47,6 +47,12 @@ import {
   ledger,
   Contract as MockDelivered,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+import {
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  type DeliveryWallet,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
 import {
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
@@ -54,13 +60,7 @@ import {
   type Note,
   type NoteCommitmentLedger,
   type NoteWallet,
-} from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
-import {
-  ConfidentialNoteFungibleTokenDeliveryWitnesses,
-  createDeliveryWallet,
-  type DeliveryWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+} from './witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the composed contract driven directly, so `proofData` survives

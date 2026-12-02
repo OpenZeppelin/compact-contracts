@@ -1,5 +1,7 @@
 // TEST-ONLY WITNESS. NOT FOR PRODUCTION USE.
-// Drives the ConfidentialNoteFungibleToken core circuits in off-chain tests.
+// The note wallet witnesses a test composition of the
+// ConfidentialNoteFungibleToken core declares: caller secret, input note,
+// Merkle path and nonce seed.
 
 import { getRandomValues } from 'node:crypto';
 import type {
