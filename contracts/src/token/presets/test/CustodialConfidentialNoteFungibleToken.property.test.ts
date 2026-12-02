@@ -258,54 +258,57 @@ describe(
   'CustodialConfidentialNoteFungibleToken property: allowlist',
   GENERATED_INPUT_OPTIONS,
   () => {
-    it('should land a mint or a transfer only on an account listed at that moment', async () => {
-      await fc.assert(
-        fc.asyncProperty(
-          secret(),
-          secret(),
-          secret(),
-          salt(),
-          salt(),
-          fc.constantFrom(...LIST_STATES),
-          async (issuer, holder, other, a, b, listState) => {
-            fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
-            const token = await deploy(issuer, a, b);
-            const holderPk = preset.deriveIdentifier(b, holder);
-            const recipient = preset.deriveIdentifier(b, other);
-            await token.allow(holderPk);
-            const note = await token.mint(holderPk, 100n);
-            if (listState !== 'never') await token.allow(recipient);
-            if (listState === 'removed' || listState === 'relisted') {
-              await token.disallow(
-                recipient,
-                await token.allowPathOf(recipient),
-              );
-            }
-            if (listState === 'relisted') await token.allow(recipient);
-            const listed = listState === 'listed' || listState === 'relisted';
+    // One case per history, so a short live run still covers all four.
+    it.each(LIST_STATES)(
+      'should land a mint or a transfer only on an account listed at that moment, recipient %s',
+      async (listState) => {
+        await fc.assert(
+          fc.asyncProperty(
+            secret(),
+            secret(),
+            secret(),
+            salt(),
+            salt(),
+            async (issuer, holder, other, a, b) => {
+              fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
+              const token = await deploy(issuer, a, b);
+              const holderPk = preset.deriveIdentifier(b, holder);
+              const recipient = preset.deriveIdentifier(b, other);
+              await token.allow(holderPk);
+              const note = await token.mint(holderPk, 100n);
+              if (listState !== 'never') await token.allow(recipient);
+              if (listState === 'removed' || listState === 'relisted') {
+                await token.disallow(
+                  recipient,
+                  await token.allowPathOf(recipient),
+                );
+              }
+              if (listState === 'relisted') await token.allow(recipient);
+              const listed = listState === 'listed' || listState === 'relisted';
 
-            const minted = token.mint(recipient, 1n);
-            if (listed) {
-              await expect(minted).resolves.toMatchObject({ value: 1n });
-            } else {
-              await expectRejection(minted, ERR.notAllowed);
-            }
-            token.wallet.secretKey = holder;
-            const sent = token.transfer(
-              recipient,
-              1n,
-              note,
-              await token.pathOf(note, holderPk),
-            );
-            if (listed) {
-              await expect(sent).resolves.toHaveLength(2);
-            } else {
-              await expectRejection(sent, ERR.notAllowed);
-            }
-          },
-        ),
-        { numRuns: PROPERTY_RUNS },
-      );
-    });
+              const minted = token.mint(recipient, 1n);
+              if (listed) {
+                await expect(minted).resolves.toMatchObject({ value: 1n });
+              } else {
+                await expectRejection(minted, ERR.notAllowed);
+              }
+              token.wallet.secretKey = holder;
+              const sent = token.transfer(
+                recipient,
+                1n,
+                note,
+                await token.pathOf(note, holderPk),
+              );
+              if (listed) {
+                await expect(sent).resolves.toHaveLength(2);
+              } else {
+                await expectRejection(sent, ERR.notAllowed);
+              }
+            },
+          ),
+          { numRuns: Math.ceil(PROPERTY_RUNS / LIST_STATES.length) },
+        );
+      },
+    );
   },
 );
