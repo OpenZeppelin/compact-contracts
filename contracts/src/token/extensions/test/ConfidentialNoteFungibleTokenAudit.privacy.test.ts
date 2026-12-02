@@ -75,9 +75,9 @@ const L =
 
 const ALICE_SK = secretKey('ALICE');
 const BOB_SK = secretKey('BOB');
-const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-const BOB = composed.deriveIdentifier(BOB_SK, NOTE_SALT);
-const RECOVERY = composed.deriveIdentifier(secretKey('RECOVERY'), NOTE_SALT);
+const ALICE = composed.deriveIdentifier(NOTE_SALT, ALICE_SK);
+const BOB = composed.deriveIdentifier(NOTE_SALT, BOB_SK);
+const RECOVERY = composed.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
 const AUDIT_SCALAR = 111222333444555n;
 const AUDIT_KEY = ecMulGenerator(AUDIT_SCALAR);
@@ -228,7 +228,7 @@ class Probe {
   }
 
   private actingKey(): Identifier {
-    return composed.deriveIdentifier(this.wallet.secretKey, NOTE_SALT);
+    return composed.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
   }
 
   private pathOf(note: Note, owner: Identifier): MerkleTreePathEntry[] {
@@ -605,7 +605,7 @@ describe.skipIf(isLiveBackend())(
     const anyOwner = () =>
       fc
         .uint8Array({ minLength: 32, maxLength: 32 })
-        .map((sk) => composed.deriveIdentifier(sk, NOTE_SALT));
+        .map((sk) => composed.deriveIdentifier(NOTE_SALT, sk));
 
     it('should mint with the same transcript shape and widths for any amount and recipient', async () => {
       await fc.assert(
@@ -655,7 +655,7 @@ describe.skipIf(isLiveBackend())(
     const holding = async (sk: Uint8Array): Promise<[Probe, Note]> => {
       const probe = await Probe.create();
       const [note] = await probe.mint(
-        composed.deriveIdentifier(sk, NOTE_SALT),
+        composed.deriveIdentifier(NOTE_SALT, sk),
         MINTED,
       );
       probe.actAs(sk);
@@ -866,13 +866,14 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(7);
       expect(messages).toStrictEqual([
         'ConfidentialNoteFungibleTokenAudit: identity audit key',
         'ConfidentialNoteFungibleTokenAudit: auditor already registered',
         'ConfidentialNoteFungibleTokenAudit: unknown auditor',
         'ConfidentialNoteFungibleTokenAudit: contract owner',
         'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
+        'ConfidentialNoteFungibleTokenAudit: zero seed',
         'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
       ]);
     });

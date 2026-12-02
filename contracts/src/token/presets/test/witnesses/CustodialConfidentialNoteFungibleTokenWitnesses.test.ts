@@ -39,10 +39,7 @@ const bytes32 = (label: string): Uint8Array => {
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
-const WITNESS_NAMES = [
-  'wit_AuthPrfPseudonymSK',
-  'wit_RandPrfExpandSeed',
-] as const;
+const WITNESS_NAMES = ['wit_SecretKey', 'wit_Seed'] as const;
 
 describe('CustodialConfidentialNoteFungibleTokenWitnesses: salts', () => {
   it('should hold two distinct non-zero 32-byte salts', () => {
@@ -82,13 +79,13 @@ describe('CustodialConfidentialNoteFungibleTokenWitnesses: private state', () =>
   });
 });
 
-describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_AuthPrfPseudonymSK', () => {
+describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_SecretKey', () => {
   it("should return the wallet's secret", () => {
     const wallet = createCustodialWallet();
     const witnesses =
       CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet);
 
-    const [, sk] = witnesses.wit_AuthPrfPseudonymSK(context());
+    const [, sk] = witnesses.wit_SecretKey(context());
 
     expect(sk).toBe(wallet.secretKey);
   });
@@ -98,16 +95,16 @@ describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_AuthPrfPseudonymS
     const witnesses =
       CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet);
 
-    const [, first] = witnesses.wit_AuthPrfPseudonymSK(context());
+    const [, first] = witnesses.wit_SecretKey(context());
     wallet.secretKey = bytes32('SECOND');
-    const [, second] = witnesses.wit_AuthPrfPseudonymSK(context());
+    const [, second] = witnesses.wit_SecretKey(context());
 
     expect(first).toStrictEqual(bytes32('FIRST'));
     expect(second).toStrictEqual(bytes32('SECOND'));
   });
 });
 
-describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_RandPrfExpandSeed', () => {
+describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_Seed', () => {
   it('should return a fresh non-zero 32-byte seed per call when none is planted', () => {
     const witnesses = CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
       createCustodialWallet(),
@@ -115,7 +112,7 @@ describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_RandPrfExpandSeed
     const seen = new Set<string>();
 
     for (let i = 0; i < 10; i++) {
-      const [, seed] = witnesses.wit_RandPrfExpandSeed(context());
+      const [, seed] = witnesses.wit_Seed(context());
       expect(seed.length).toBe(32);
       expect(seed.some((byte) => byte !== 0)).toBe(true);
       seen.add(hex(seed));
@@ -130,8 +127,8 @@ describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_RandPrfExpandSeed
     const witnesses =
       CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet);
 
-    const [, first] = witnesses.wit_RandPrfExpandSeed(context());
-    const [, second] = witnesses.wit_RandPrfExpandSeed(context());
+    const [, first] = witnesses.wit_Seed(context());
+    const [, second] = witnesses.wit_Seed(context());
 
     expect(first).toBe(wallet.nonceSeed);
     expect(second).toBe(wallet.nonceSeed);
@@ -144,7 +141,7 @@ describe('CustodialConfidentialNoteFungibleTokenWitnesses: wit_RandPrfExpandSeed
       CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet);
 
     wallet.nonceSeed = undefined;
-    const [, seed] = witnesses.wit_RandPrfExpandSeed(context());
+    const [, seed] = witnesses.wit_Seed(context());
 
     expect(hex(seed)).not.toBe(hex(bytes32('PLANTED')));
   });

@@ -43,7 +43,7 @@ const TAG = bytes32('AuthPrfPseudonym:identifier');
 const GOLDEN_SK = bytes32('ALICE');
 const GOLDEN_SALT = bytes32('SALT');
 
-/** `deriveIdentifier(GOLDEN_SK, GOLDEN_SALT).left`. */
+/** `deriveIdentifier(GOLDEN_SALT, GOLDEN_SK).left`. */
 const GOLDEN_ACCOUNT =
   '0xb0d976468fe705dd047a9a088de6db65ea11414fcdc60681fb8fc66b4ab50cc6';
 
@@ -74,13 +74,13 @@ describe('AuthPrfPseudonym compatibility: layout', () => {
       [TAG, GOLDEN_SALT, GOLDEN_SK],
     );
 
-    expect((await auth.deriveIdentifier(GOLDEN_SK, GOLDEN_SALT)).left).toEqual(
+    expect((await auth.deriveIdentifier(GOLDEN_SALT, GOLDEN_SK)).left).toEqual(
       reference,
     );
   });
 
   it('should reproduce the pinned account', async () => {
-    expect(await auth.deriveIdentifier(GOLDEN_SK, GOLDEN_SALT)).toEqual(
+    expect(await auth.deriveIdentifier(GOLDEN_SALT, GOLDEN_SK)).toEqual(
       goldenAccount(),
     );
   });

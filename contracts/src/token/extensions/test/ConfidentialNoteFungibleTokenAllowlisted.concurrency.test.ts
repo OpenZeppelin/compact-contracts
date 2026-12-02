@@ -48,10 +48,10 @@ const HOLDERS = ['alice', 'bob'] as const;
 type Holder = (typeof HOLDERS)[number];
 
 const ACCOUNT: Readonly<Record<Holder | 'carol' | 'dave', Identifier>> = {
-  alice: composed.deriveIdentifier(labelledSecret('alice'), NOTE_SALT),
-  bob: composed.deriveIdentifier(labelledSecret('bob'), NOTE_SALT),
-  carol: composed.deriveIdentifier(labelledSecret('carol'), NOTE_SALT),
-  dave: composed.deriveIdentifier(labelledSecret('dave'), NOTE_SALT),
+  alice: composed.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
+  bob: composed.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
+  carol: composed.deriveIdentifier(NOTE_SALT, labelledSecret('carol')),
+  dave: composed.deriveIdentifier(NOTE_SALT, labelledSecret('dave')),
 };
 
 const SPENDS = ['mint', 'transfer', 'burn'] as const;

@@ -356,7 +356,7 @@ describe('ShieldedAccessControl', () => {
         it('when caller has zero blinding', async () => {
           await contract.privateState.injectBlinding(ZERO_BLINDING);
           await expect(contract.assertOnlyRole(ROLE_ADMIN)).rejects.toThrow(
-            'RandBlinding: zero blinding',
+            'ShieldedAccessControl: zero blinding',
           );
         });
 
@@ -1506,10 +1506,9 @@ describe('ShieldedAccessControl', () => {
   });
 });
 
-// The base mock authenticates through `AuthPrfPseudonym` and reads the blinding
-// through `RandBlinding`, which yield only a canonical, non-zero key
-// identifier and a non-zero blinding. This mock takes both as arguments, so a
-// spec can act as any account under any blinding.
+// The base mock authenticates through `AuthPrfPseudonym`, which yields only a
+// canonical key identifier. This mock takes the caller and the blinding as
+// arguments, so a spec can act as any account under any blinding.
 describe('ShieldedAccessControl: abnormal callers', () => {
   const zeroBytes = new Uint8Array(32);
   const DIRT = new Uint8Array(32).fill(0xff);

@@ -18,10 +18,10 @@ pragma language_version >= 0.28.0;
  * }
  *
  * export circuit mint(recipientPk: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
- *                     auditKey: JubjubPoint): Core_Note {
+ *                     auditKey: JubjubPoint, secretSeed: Bytes<32>): Core_Note {
  *   // The composer's issuer gate goes first.
- *   const note = Core__mint(recipientPk, value);
- *   Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "Token:mint"));
+ *   const note = Core__mint(recipientPk, value, secretSeed);
+ *   Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "Token:mint"), secretSeed);
  *   return note;
  * }
  * ```
@@ -32,9 +32,9 @@ pragma language_version >= 0.28.0;
  *   output, always its key arm here.
  * - `ownerLo`, `ownerHi`: bytes 0 to 15 and 16 to 31 of `owner.left`, each
  *   read as a little-endian `Uint<128>`.
- * - `e`: the ephemeral scalar, `RandPrfExpand.derive` under the tag
- *   `"CNFT:audit:e"`, the caller's `slot` and the context
- *   `(nonce, auditKey, value, owner.left)`, reduced to a scalar.
+ * - `e`: the ephemeral scalar, `PrfExpand.expand` of the caller's
+ *   `secretSeed` under the tag `"CNFT:audit:e"`, the caller's `slot` and the
+ *   context `(nonce, auditKey, value, owner.left)`, reduced to a scalar.
  * - `E = g^e` and `S = auditKey^e = E^auditScalar`: the ECDH exchange in
  *   `EcdhMask`.
  * - `xCt = (x + kdf(S, "CNFT:audit:<x>")) mod 2^248` for `x` in `value`,
@@ -127,7 +127,10 @@ pragma language_version >= 0.28.0;
  *   not prevented.
  *
  * @notice Client-side duties:
- * - Randomness: implement `RandPrfExpand`'s seed witness.
+ * - Randomness: pass `_record` a `secretSeed` of 32 bytes from a CSPRNG,
+ *   secret and fresh for each call. A parameter named `secret...` is
+ *   sensitive: the composing contract takes it as a circuit argument, or
+ *   reads it from a witness it declares.
  * - Keys: `auditKey = g^auditScalar`. Derive `auditScalar` under a
  *   module-specific domain.
  * - A sender gets the auditor key off-chain and checks it with
@@ -161,11 +164,11 @@ module ConfidentialNoteFungibleTokenAudit {
   import { Identifier, IdentifierKind } from "../../identifier/Identifier";
 
   import "../../crypto/EcdhMask" prefix EcdhMask_;
-  import "../../crypto/randomness/RandPrfExpand" prefix RandPrfExpand_;
   import "../../identifier/Identifier" prefix Identifier_;
   import "../../utils/Utils" prefix Utils_;
 
   import "../../math/Bytes32" prefix Bytes32_;
+  import "../../crypto/prf/PrfExpand" prefix PrfExpand_;
 
   /**
    * @description One output note, encrypted to the key whose list holds it.
@@ -271,7 +274,7 @@ module ConfidentialNoteFungibleTokenAudit {
    * @dev Bound ephemeral:
    * `e` is derived under `slot` and the context
    * `(nonce, auditKey, value, owner.left)`, so it repeats only when all of
-   * `(seed, slot, nonce, auditKey, value, owner)` repeat.
+   * `(secretSeed, slot, nonce, auditKey, value, owner)` repeat.
    *
    * @dev Constant shape:
    * No branch on the ledger: the transcript is the same for every input.
@@ -291,6 +294,8 @@ module ConfidentialNoteFungibleTokenAudit {
    * @param {Field} nonce - The note's nonce.
    * @param {Bytes<32>} slot - The per-output tag; distinct per call when one
    * circuit records more than one output.
+   * @param {Bytes<32>} secretSeed - The ephemeral seed: 32 bytes from a
+   * CSPRNG, secret and fresh for each call.
    * @return {[]} - Empty tuple.
    */
   export circuit _record(
@@ -298,7 +303,8 @@ module ConfidentialNoteFungibleTokenAudit {
                    owner: Identifier,
                    value: Uint<128>,
                    nonce: Field,
-                   slot: Bytes<32>
+                   slot: Bytes<32>,
+                   secretSeed: Bytes<32>
                    ): [] {
     const key = disclose(auditKey);
     assert(_auditTrails.member(key),
@@ -310,11 +316,14 @@ module ConfidentialNoteFungibleTokenAudit {
     assert(owner == Utils_canonicalize<Bytes<32>, ContractAddress>(owner),
            "ConfidentialNoteFungibleTokenAudit: non-canonical owner");
     const limbs = Bytes32_toUint256(id.bytes);
-    // The tag keeps `e` apart from a core nonce drawn from the same seed.
-    const e = degradeToTransient(RandPrfExpand_derive<[Field, JubjubPoint, Uint<128>, Bytes<32>]>(
+    assert(secretSeed != default<Bytes<32>>,
+           "ConfidentialNoteFungibleTokenAudit: zero seed");
+    // The tag keeps `e` apart from a core nonce expanded from the same seed.
+    const e = degradeToTransient(PrfExpand_expand<[Field, JubjubPoint, Uint<128>, Bytes<32>]>(
       pad(32, "CNFT:audit:e"),
       slot,
-      [nonce, key, value, id.bytes]
+      [nonce, key, value, id.bytes],
+      secretSeed
     )) as JubjubScalar;
     // The cast is the width check: a bit above the pad would sit in the clear.
     const paddedNonce = nonce as Uint<248>;

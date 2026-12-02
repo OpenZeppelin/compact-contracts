@@ -27,6 +27,15 @@ struct RefFieldMessage {
   message: Field;
 }
 
+// The tuple's fields in order, the `Either` as its flag and both arms.
+struct RefTupleMessage {
+  domain: Bytes<32>;
+  message0: Uint<128>;
+  message1IsLeft: Boolean;
+  message1Left: Bytes<32>;
+  message1Right: Bytes<32>;
+}
+
 struct RefBytesPreimage {
   randomness: Bytes<32>;
   domain: Bytes<32>;
@@ -37,6 +46,15 @@ struct RefFieldPreimage {
   randomness: Bytes<32>;
   domain: Bytes<32>;
   message: Field;
+}
+
+struct RefTuplePreimage {
+  randomness: Bytes<32>;
+  domain: Bytes<32>;
+  message0: Uint<128>;
+  message1IsLeft: Boolean;
+  message1Left: Bytes<32>;
+  message1Right: Bytes<32>;
 }
 
 // One wrapper per message type.
@@ -57,6 +75,19 @@ export circuit commitOfField(
                  ): Bytes<32> {
   _invocations.increment(1);
   return HashCommitment_commit<Field>(domain, message, randomness);
+}
+
+export circuit commitOfTuple(
+                 domain: Bytes<32>,
+                 message: [Uint<128>, Either<Bytes<32>, ContractAddress>],
+                 randomness: Bytes<32>
+                 ): Bytes<32> {
+  _invocations.increment(1);
+  return HashCommitment_commit<[Uint<128>, Either<Bytes<32>, ContractAddress>]>(
+    domain,
+    message,
+    randomness
+  );
 }
 
 export circuit refCommitOfBytes(
@@ -83,6 +114,24 @@ export circuit refCommitOfField(
   );
 }
 
+export circuit refCommitOfTuple(
+                 domain: Bytes<32>,
+                 message: [Uint<128>, Either<Bytes<32>, ContractAddress>],
+                 randomness: Bytes<32>
+                 ): Bytes<32> {
+  _invocations.increment(1);
+  return persistentCommit<RefTupleMessage>(
+    RefTupleMessage {
+      domain: domain,
+      message0: message[0],
+      message1IsLeft: message[1].is_left,
+      message1Left: message[1].left,
+      message1Right: message[1].right.bytes
+    },
+    randomness
+  );
+}
+
 export circuit refHashOfBytes(
                  domain: Bytes<32>,
                  message: Bytes<32>,
@@ -102,5 +151,23 @@ export circuit refHashOfField(
   _invocations.increment(1);
   return persistentHash<RefFieldPreimage>(
     RefFieldPreimage { randomness: randomness, domain: domain, message: message }
+  );
+}
+
+export circuit refHashOfTuple(
+                 domain: Bytes<32>,
+                 message: [Uint<128>, Either<Bytes<32>, ContractAddress>],
+                 randomness: Bytes<32>
+                 ): Bytes<32> {
+  _invocations.increment(1);
+  return persistentHash<RefTuplePreimage>(
+    RefTuplePreimage {
+      randomness: randomness,
+      domain: domain,
+      message0: message[0],
+      message1IsLeft: message[1].is_left,
+      message1Left: message[1].left,
+      message1Right: message[1].right.bytes
+    }
   );
 }

@@ -59,7 +59,7 @@ describe('AuthPrfPseudonym property: layout', () => {
   it('should match the reference for any secret key and salt', async () => {
     await fc.assert(
       fc.asyncProperty(bytes32(), bytes32(), async (sk, salt) => {
-        expect(await auth.deriveIdentifier(sk, salt)).toEqual({
+        expect(await auth.deriveIdentifier(salt, sk)).toEqual({
           is_left: true,
           left: reference(sk, salt),
           right: { bytes: new Uint8Array(32) },
@@ -75,7 +75,7 @@ describe('AuthPrfPseudonym property: layout', () => {
         await auth.updatePrivateState({ secretKey: sk });
 
         expect((await auth.authenticate(salt)).identifier).toEqual(
-          await auth.deriveIdentifier(sk, salt),
+          await auth.deriveIdentifier(salt, sk),
         );
       }),
       { numRuns: PROPERTY_RUNS },
@@ -106,8 +106,8 @@ describe('AuthPrfPseudonym property: separation', () => {
             salt: moved === 'salt' ? other : salt,
           };
 
-          expect(await auth.deriveIdentifier(sk, salt)).not.toEqual(
-            await auth.deriveIdentifier(next.sk, next.salt),
+          expect(await auth.deriveIdentifier(salt, sk)).not.toEqual(
+            await auth.deriveIdentifier(next.salt, next.sk),
           );
         },
       ),

@@ -80,7 +80,7 @@ const ERR = {
   contractOwner: 'ConfidentialNoteFungibleTokenAudit: contract owner',
   nonCanonicalOwner: 'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
   identityEphemeral: 'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
-  zeroSeed: 'RandPrfExpand: zero seed',
+  zeroSeed: 'ConfidentialNoteFungibleTokenAudit: zero seed',
   castNonce: 'cast from Field or Uint value to smaller Uint value failed',
 } as const;
 
@@ -638,8 +638,8 @@ describe('ConfidentialNoteFungibleTokenAudit: ownerOf', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The ephemeral is `RandPrfExpand.derive(tag, slot, [nonce, key, value,
- * owner])`, so with the seed pinned those five inputs are what separates two
+ * The ephemeral is `PrfExpand.expand(tag, slot, [nonce, key, value, owner],
+ * seed)`, so with the seed pinned those five inputs are what separates two
  * records.
  */
 describe('ConfidentialNoteFungibleTokenAudit: pads under a reused seed', () => {
@@ -756,9 +756,9 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
   const ALICE_SK = bytes32('ALICE');
   const BOB_SK = bytes32('BOB');
   const RECOVERY_SK = bytes32('RECOVERY');
-  const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-  const BOB = composed.deriveIdentifier(BOB_SK, NOTE_SALT);
-  const RECOVERY = composed.deriveIdentifier(RECOVERY_SK, NOTE_SALT);
+  const ALICE = composed.deriveIdentifier(NOTE_SALT, ALICE_SK);
+  const BOB = composed.deriveIdentifier(NOTE_SALT, BOB_SK);
+  const RECOVERY = composed.deriveIdentifier(NOTE_SALT, RECOVERY_SK);
 
   type Found = Note & { owner: Identifier; committed: boolean; spent: boolean };
 

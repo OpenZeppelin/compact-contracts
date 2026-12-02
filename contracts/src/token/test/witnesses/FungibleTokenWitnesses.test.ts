@@ -73,12 +73,12 @@ describe('FungibleTokenWitnesses', () => {
     >;
   }
 
-  describe('wit_AuthPrfPseudonymSK', () => {
+  describe('wit_SecretKey', () => {
     it('should return a tuple of [privateState, secretKey]', () => {
       const state = FungibleTokenPrivateState.withSecretKey(SECRET_KEY);
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_SecretKey(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(SECRET_KEY);
@@ -88,7 +88,7 @@ describe('FungibleTokenWitnesses', () => {
       const state = FungibleTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState] = witnesses.wit_SecretKey(ctx);
       expect(returnedState).toBe(state);
     });
 
@@ -96,7 +96,7 @@ describe('FungibleTokenWitnesses', () => {
       const state = FungibleTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [, returnedSK] = witnesses.wit_SecretKey(ctx);
       expect(returnedSK).toBeInstanceOf(Uint8Array);
       expect(returnedSK.length).toBe(32);
     });
@@ -105,7 +105,7 @@ describe('FungibleTokenWitnesses', () => {
       const state = FungibleTokenPrivateState.generate();
       const ctx = makeContext(state);
 
-      const [returnedState, returnedSK] = witnesses.wit_AuthPrfPseudonymSK(ctx);
+      const [returnedState, returnedSK] = witnesses.wit_SecretKey(ctx);
 
       expect(returnedState).toBe(state);
       expect(returnedSK).toEqual(state.secretKey);
@@ -129,8 +129,8 @@ describe('FungibleTokenWitnesses factory', () => {
       FungibleTokenPrivateState
     >;
 
-    const [stateA, skA] = a.wit_AuthPrfPseudonymSK(ctx);
-    const [stateB, skB] = b.wit_AuthPrfPseudonymSK(ctx);
+    const [stateA, skA] = a.wit_SecretKey(ctx);
+    const [stateB, skB] = b.wit_SecretKey(ctx);
 
     expect(stateA).toBe(stateB);
     expect(skA).toEqual(skB);

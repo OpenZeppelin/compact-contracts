@@ -11,12 +11,12 @@ pragma language_version >= 0.28.0;
  * ```compact
  * import "../crypto/prf/PrfExpand" prefix PrfExpand_;
  *
- * circuit nonceFor(recipient: Bytes<32>, seed: Bytes<32>): Field {
+ * circuit nonceFor(recipient: Bytes<32>, secretSeed: Bytes<32>): Field {
  *   return degradeToTransient(PrfExpand_expand<Bytes<32>>(
  *     pad(32, "MyModule:rand"),
  *     pad(32, "MyModule:nonce"),
  *     recipient,
- *     seed
+ *     secretSeed
  *   ));
  * }
  * ```
@@ -27,15 +27,16 @@ pragma language_version >= 0.28.0;
  * @dev Structure:
  * Zcash defines `PRF^expand_sk(t)` and takes several values from one seed
  * by varying a leading separator in `t`: ZIP 212 derives a note's commitment
- * randomness and its ephemeral key from one `rseed` that way. Here `seed` is
- * the key, `slot` is the separator, and `context` is the rest of `t`. The
- * purpose tag `domain` is an argument, so each caller keeps its own output
- * space. Zcash hashes the seed first. This layout hashes it last.
+ * randomness and its ephemeral key from one `rseed` that way. Here
+ * `secretSeed` is the key, `slot` is the separator, and `context` is the
+ * rest of `t`. The purpose tag `domain` is an argument, so each caller keeps
+ * its own output space. Zcash hashes the seed first. This layout hashes it
+ * last.
  *
  * @dev Layout:
- * `Prf.evaluate` over `{domain, slot, context}` with `seed` as key. The
+ * `Prf.evaluate` over `{domain, slot, context}` with `secretSeed` as key. The
  * hash covers `domain`, `slot`, the fields of `context` in order, then
- * `seed`.
+ * `secretSeed`.
  *
  * @dev Output:
  * The value is the 32-byte digest. A caller that needs a `Field` or a
@@ -46,8 +47,8 @@ pragma language_version >= 0.28.0;
  *   both, under one seed and context, are equal.
  * - `context` is what a repeated seed is scoped to. Outputs under one seed
  *   stay distinct across contexts and repeat within one.
- * - `seed` MUST be 32 bytes from a CSPRNG. With the other arguments public,
- *   a guessable seed is found offline.
+ * - `secretSeed` MUST be 32 bytes from a CSPRNG. With the other arguments
+ *   public, a guessable seed is found offline.
  *
  * @dev No ledger state, no witnesses, no asserts.
  */
@@ -69,23 +70,23 @@ module PrfExpand {
   }
 
   /**
-   * @description `out = Prf.evaluate({domain, slot, context}, seed)`.
+   * @description `out = Prf.evaluate({domain, slot, context}, secretSeed)`.
    *
    * @param {Bytes<32>} domain - The purpose tag.
    * @param {Bytes<32>} slot - The per-output tag.
    * @param {T} context - What the output is bound to.
-   * @param {Bytes<32>} seed - The secret seed.
+   * @param {Bytes<32>} secretSeed - The secret seed.
    * @return {Bytes<32>} - The derived value.
    */
   export pure circuit expand<T>(
                         domain: Bytes<32>,
                         slot: Bytes<32>,
                         context: T,
-                        seed: Bytes<32>
+                        secretSeed: Bytes<32>
                         ): Bytes<32> {
     return Prf_evaluate<Input<T>, Bytes<32>>(
       Input<T> { domain: domain, slot: slot, context: context },
-      seed
+      secretSeed
     );
   }
 }

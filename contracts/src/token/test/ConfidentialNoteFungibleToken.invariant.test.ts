@@ -7,8 +7,8 @@
  * and re-checks it after every step.
  *
  * Conservation is checked per operation, not globally, since the core keeps no
- * supply figure: `transfer` splits the input exactly, `burn` destroys exactly what
- * it was asked to.
+ * supply figure: `_transfer` splits the input exactly, `_burn` destroys exactly
+ * what it was asked to.
  *
  * DRY ONLY. Each operation is a transaction on live, so 20 runs of 6 would be some
  * 120 txs and 90 minutes. Fuzzing is a dry technique here; live covers the same
@@ -17,28 +17,19 @@
 
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  INSTANCE_SALT,
+  ALICE,
+  BOB,
+  freshSeed,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import {
+  ConfidentialNoteFungibleTokenSimulator,
   type Note,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-
-// ---------------------------------------------------------------------------
-// Identities
-// ---------------------------------------------------------------------------
-
-const secretKey = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
-  sk.set(new TextEncoder().encode(label));
-  return sk;
-};
-
-const ALICE_SK = secretKey('ALICE');
-const ALICE = core.derivePk(ALICE_SK, INSTANCE_SALT);
-const BOB = core.derivePk(secretKey('BOB'), INSTANCE_SALT);
+} from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // The operations a sequence is built from
@@ -117,8 +108,16 @@ describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleToken: invariants under generated op sequences',
   () => {
     let token: ConfidentialNoteFungibleTokenSimulator;
+    let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+
+    beforeAll(async () => {
+      utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+    });
 
     const publicState = () => token.getPublicState();
+
+    const commitOf = (note: Note, ownerPk: bigint): Promise<Uint8Array> =>
+      utils.commitOfField(note, ownerPk);
 
     const commitmentCount = async (): Promise<bigint> =>
       (await publicState()).Core__commitments.firstFree();
@@ -127,19 +126,18 @@ describe.skipIf(isLiveBackend())(
       (await publicState()).Core__nullifiers.size();
 
     const isSpent = async (note: Note): Promise<boolean> =>
-      (await publicState()).Core__nullifiers.member(core.nullifierOf(note));
+      (await publicState()).Core__nullifiers.member(
+        await utils.nullifierOf(note),
+      );
 
     const isCommitted = async (note: Note, ownerPk: bigint): Promise<boolean> =>
       (await publicState()).Core__commitments.findPathForLeaf(
-        core.commitOf(note, ownerPk),
+        await commitOf(note, ownerPk),
       ) !== undefined;
 
-    /** Points the next spend at `note`, as the owner of `sk`. */
-    const spendAs = (sk: Uint8Array, note: Note): void => {
-      token.wallet.secretKey = sk;
-      token.wallet.inputNote = note;
-      token.wallet.pathOverride = undefined;
-    };
+    /** ALICE's path for `note`, against the current tree. */
+    const alicePath = async (note: Note) =>
+      pathFor(await publicState(), commitOf, note, ALICE);
 
     /** Re-checks every invariant that must hold after each operation. */
     const checkInvariants = async (model: Model): Promise<void> => {
@@ -160,7 +158,7 @@ describe.skipIf(isLiveBackend())(
     /** Applies one operation to both the contract and the model. */
     const step = async (op: Op, model: Model): Promise<void> => {
       if (op.kind === 'mint') {
-        const minted = await token._mint(ALICE, op.value);
+        const minted = await token._mint(ALICE, op.value, freshSeed());
 
         expect(minted.value).toBe(op.value);
         model.commitments += 1n;
@@ -175,7 +173,7 @@ describe.skipIf(isLiveBackend())(
         throw new Error('invariants: sequence generator failed to seed a note');
       }
 
-      spendAs(ALICE_SK, input);
+      const path = await alicePath(input);
       // Resolve the percentage against what is actually held. Integer division,
       // so a small note plus a small percentage legitimately yields a zero-value
       // spend, which the module treats as spendable padding.
@@ -185,15 +183,22 @@ describe.skipIf(isLiveBackend())(
         // The guard, reached by generated amounts rather than a chosen one.
         await expectRejection(
           op.kind === 'transfer'
-            ? token.transfer(BOB, value)
-            : token.burn(value),
+            ? token._transfer(ALICE, BOB, value, input, path, freshSeed())
+            : token._burn(ALICE, value, input, path, freshSeed()),
           'ConfidentialNoteFungibleToken: insufficient note value',
         );
         return;
       }
 
       if (op.kind === 'transfer') {
-        const [out, change] = await token.transfer(BOB, value);
+        const [out, change] = await token._transfer(
+          ALICE,
+          BOB,
+          value,
+          input,
+          path,
+          freshSeed(),
+        );
 
         // Conservation: the input is split exactly, nothing created or lost.
         expect(out.value + change.value).toBe(input.value);
@@ -202,7 +207,13 @@ describe.skipIf(isLiveBackend())(
         model.bobNotes.push(out);
         model.held = change;
       } else {
-        const change = await token.burn(value);
+        const change = await token._burn(
+          ALICE,
+          value,
+          input,
+          path,
+          freshSeed(),
+        );
 
         // Conservation: exactly `op.value` destroyed, the rest re-issued.
         expect(change.value).toBe(input.value - value);
@@ -264,10 +275,14 @@ describe.skipIf(isLiveBackend())(
           // call reaches the nullifier check instead of failing earlier on a
           // missing path, which would prove nothing about double spending.
           const replayed = model.spentNotes[0] as Note;
-          spendAs(ALICE_SK, replayed);
-
           await expectRejection(
-            token.burn(0n),
+            token._burn(
+              ALICE,
+              0n,
+              replayed,
+              await alicePath(replayed),
+              freshSeed(),
+            ),
             'ConfidentialNoteFungibleToken: note already spent',
           );
         }),

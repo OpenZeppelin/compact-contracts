@@ -29,11 +29,11 @@ import {
   type Delivery_Delivery as Delivery,
   type Ledger,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 import {
   INSTANCE_SALT,
   type Note,
-} from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+} from './witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Parties

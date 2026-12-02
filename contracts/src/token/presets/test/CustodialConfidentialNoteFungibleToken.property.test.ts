@@ -75,8 +75,8 @@ describe('CustodialConfidentialNoteFungibleToken property: deriveIdentifier', ()
       fc.property(secret(), salt(), salt(), (sk, a, b) => {
         fc.pre(hex(a) !== hex(b));
 
-        expect(preset.deriveIdentifier(sk, a)).not.toStrictEqual(
-          preset.deriveIdentifier(sk, b),
+        expect(preset.deriveIdentifier(a, sk)).not.toStrictEqual(
+          preset.deriveIdentifier(b, sk),
         );
       }),
     );
@@ -87,7 +87,7 @@ describe('CustodialConfidentialNoteFungibleToken property: deriveIdentifier', ()
   it('should derive a left account for any secret and salt', () => {
     fc.assert(
       fc.property(secret(), salt(), (sk, s) => {
-        const account = preset.deriveIdentifier(sk, s);
+        const account = preset.deriveIdentifier(s, sk);
 
         expect(account.is_left).toBe(true);
         expect(account.right.bytes).toStrictEqual(new Uint8Array(32));
@@ -143,7 +143,7 @@ describe(
           async (sk, other, a, b) => {
             fc.pre(hex(sk) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(sk, a, b);
-            const recipient = preset.deriveIdentifier(other, b);
+            const recipient = preset.deriveIdentifier(b, other);
             await token.allow(recipient);
 
             await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
@@ -166,11 +166,11 @@ describe(
               wallet: { secretKey: sk },
               issuerSalt: a,
               noteSalt: b,
-              issuer: preset.deriveIdentifier(sk, b),
+              issuer: preset.deriveIdentifier(b, sk),
             });
 
           await expectRejection(
-            token.mint(preset.deriveIdentifier(sk, b), 1n),
+            token.mint(preset.deriveIdentifier(b, sk), 1n),
             ERR.notOwner,
           );
         }),
@@ -188,10 +188,10 @@ describe(
           async (sk, next, a, b) => {
             fc.pre(hex(sk) !== hex(next) && hex(a) !== hex(b));
             const token = await deploy(sk, a, b);
-            const recipient = preset.deriveIdentifier(next, b);
+            const recipient = preset.deriveIdentifier(b, next);
             await token.allow(recipient);
 
-            await token.transferOwnership(preset.deriveIdentifier(next, a));
+            await token.transferOwnership(preset.deriveIdentifier(a, next));
 
             await expectRejection(token.mint(recipient, 1n), ERR.notOwner);
             token.wallet.secretKey = next;
@@ -225,7 +225,7 @@ describe(
           async (issuer, holder, other, a, b) => {
             fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(issuer, a, b);
-            const owner = preset.deriveIdentifier(holder, b);
+            const owner = preset.deriveIdentifier(b, holder);
             await token.allow(owner);
             const note = await token.mint(owner, 100n);
             const path = await token.pathOf(note, owner);
@@ -270,8 +270,8 @@ describe(
           async (issuer, holder, other, a, b, listState) => {
             fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(issuer, a, b);
-            const holderPk = preset.deriveIdentifier(holder, b);
-            const recipient = preset.deriveIdentifier(other, b);
+            const holderPk = preset.deriveIdentifier(b, holder);
+            const recipient = preset.deriveIdentifier(b, other);
             await token.allow(holderPk);
             const note = await token.mint(holderPk, 100n);
             if (listState !== 'never') await token.allow(recipient);

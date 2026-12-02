@@ -60,7 +60,7 @@ const anyScalar = () => fc.bigInt({ min: 0n, max: L - 1n });
 /** `Bytes<32>`, the declared width of a slot and of an owner key. */
 const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 
-/** A seed `RandPrfExpand` accepts: any 32 bytes but zero. */
+/** A seed `_record` accepts: any 32 bytes but zero. */
 const seed = () => bytes32().filter((bytes) => bytes.some((b) => b !== 0));
 
 /** Any record `_record` could write, and more: any non-identity `E`, any pads. */
@@ -241,8 +241,8 @@ describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The ephemeral is `RandPrfExpand.derive(tag, slot, [nonce, key, value,
- * owner])`, so with the seed planted those five inputs are what separates two
+ * The ephemeral is `PrfExpand.expand(tag, slot, [nonce, key, value, owner],
+ * seed)`, so with the seed planted those five inputs are what separates two
  * records. Each run repeats its first record to show the seed held.
  */
 describe('ConfidentialNoteFungibleTokenAudit property: pads under a reused seed', () => {

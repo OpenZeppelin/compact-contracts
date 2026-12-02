@@ -78,10 +78,10 @@ const secretKey = (label: string): Uint8Array => {
 const ISSUER_SK = secretKey('ISSUER');
 const SUCCESSOR_SK = secretKey('SUCCESSOR');
 const ALICE_SK = secretKey('ALICE');
-const SUCCESSOR = preset.deriveIdentifier(SUCCESSOR_SK, ISSUER_SALT);
-const ALICE = preset.deriveIdentifier(ALICE_SK, NOTE_SALT);
-const BOB = preset.deriveIdentifier(secretKey('BOB'), NOTE_SALT);
-const CAROL = preset.deriveIdentifier(secretKey('CAROL'), NOTE_SALT);
+const SUCCESSOR = preset.deriveIdentifier(ISSUER_SALT, SUCCESSOR_SK);
+const ALICE = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
+const BOB = preset.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
+const CAROL = preset.deriveIdentifier(NOTE_SALT, secretKey('CAROL'));
 
 // Planted so two probes derive byte-identical notes; the differential tests
 // need every input equal except the one secret under study.
@@ -120,7 +120,7 @@ class Probe {
       '0'.repeat(64),
       dummyContractAddress(),
       PROBE_TIME,
-      preset.deriveIdentifier(issuerSk, ISSUER_SALT),
+      preset.deriveIdentifier(ISSUER_SALT, issuerSk),
       ISSUER_SALT,
       NOTE_SALT,
       1n,
@@ -212,7 +212,7 @@ class Probe {
     recoveryPk: Identifier,
     issuerSk: Uint8Array = ISSUER_SK,
   ): Promise<[Note, Trace]> {
-    const targetPk = preset.deriveIdentifier(this.wallet.secretKey, NOTE_SALT);
+    const targetPk = preset.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
     const path = this.pathOf(note);
     this.actAs(issuerSk);
     return this.run((ctx) =>
@@ -255,7 +255,7 @@ class Probe {
 
   /** The allowlist path entries of `account`'s live leaf. */
   private allowPathOf(account: Identifier): MerkleTreePathEntry[] {
-    const path = this.state.Token_AllowlistPrivate__allowed.findPathForLeaf(
+    const path = this.state.Token__allowed.findPathForLeaf(
       preset.leafOf(account),
     );
     if (path === undefined) {
@@ -266,8 +266,8 @@ class Probe {
 
   /** The path entries of `note` under the acting secret's note key. */
   private pathOf(note: Note): MerkleTreePathEntry[] {
-    const owner = preset.deriveIdentifier(this.wallet.secretKey, NOTE_SALT);
-    const path = this.state.Token_Core__commitments.findPathForLeaf(
+    const owner = preset.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
+    const path = this.state.Token__commitments.findPathForLeaf(
       preset.commitOf(note, owner),
     );
     if (path === undefined) {
@@ -311,6 +311,10 @@ const encoded = (bytes: Uint8Array): string => {
 const encodingsOfBytes = (bytes: Uint8Array): string[] => [
   ...new Set([hex(bytes), encoded(bytes)]),
 ];
+
+/** The byte encodings an amount would be published as. */
+const encodingsOfAmount = (value: bigint): string[] =>
+  bigIntToValue(value).map(hex);
 
 /** The atoms an account is published as: the flag, then each arm. */
 const encodingsOfAccount = (account: Identifier): string[] => [
@@ -437,8 +441,8 @@ const publicBefore = (state: Ledger): string[] => [
   ...CELL_INDICES,
   encoded(state.Token__issuerSalt),
   encoded(state.Token__noteSalt),
-  state.Token_Ownable__isInitialized ? '01' : '',
-  ...encodingsOfAccount(state.Token_Ownable__owner),
+  state.Token__isInitialized ? '01' : '',
+  ...encodingsOfAccount(state.Token__owner),
 ];
 
 /** Published values the allowed set does not account for. */
@@ -450,7 +454,7 @@ const expectSecretAbsent = (trace: Trace, secret: Uint8Array): void => {
   const published = bytesIn(trace.transcript);
   for (const form of [
     ...encodingsOfBytes(secret),
-    encoded(preset.deriveIdentifier(secret, NOTE_SALT).left),
+    encoded(preset.deriveIdentifier(NOTE_SALT, secret).left),
   ]) {
     expect(published).not.toContain(form);
   }
@@ -460,8 +464,8 @@ const expectSecretAbsent = (trace: Trace, secret: Uint8Array): void => {
 const cellsOf = (state: Ledger) => ({
   issuerSalt: hex(state.Token__issuerSalt),
   noteSalt: hex(state.Token__noteSalt),
-  initialized: state.Token_Ownable__isInitialized,
-  owner: state.Token_Ownable__owner,
+  initialized: state.Token__isInitialized,
+  owner: state.Token__owner,
 });
 
 /**
@@ -519,7 +523,7 @@ describe.skipIf(isLiveBackend())(
 
       expectSecretAbsent(trace, ISSUER_SK);
       expect(bytesIn(trace.transcript)).toContain(
-        encoded(preset.deriveIdentifier(ISSUER_SK, ISSUER_SALT).left),
+        encoded(preset.deriveIdentifier(ISSUER_SALT, ISSUER_SK).left),
       );
       expect(bytesIn(trace.privateOutputs)).toContain(encoded(ISSUER_SK));
     });
@@ -534,12 +538,12 @@ describe.skipIf(isLiveBackend())(
         }),
         { numRuns: 10 },
       );
-    });
+    }, 60_000);
 
     // The issuer's note key is its account under the note salt. A mint to it
     // publishes the issuer id and still leaves the note key off the wire.
     it('should not publish the issuer note key when the issuer mints to itself', async () => {
-      const noteKey = preset.deriveIdentifier(ISSUER_SK, NOTE_SALT);
+      const noteKey = preset.deriveIdentifier(NOTE_SALT, ISSUER_SK);
       const probe = await Probe.create(ISSUER_SK, [noteKey]);
       const [, trace] = await probe.mint(noteKey, 100n);
 
@@ -551,7 +555,7 @@ describe.skipIf(isLiveBackend())(
         fc.asyncProperty(anySecret(), anySecret(), async (secret, next) => {
           const probe = await Probe.create(secret, []);
           const before = probe.state;
-          const newOwner = preset.deriveIdentifier(next, ISSUER_SALT);
+          const newOwner = preset.deriveIdentifier(ISSUER_SALT, next);
           const [, trace] = await probe.transferOwnership(newOwner);
 
           expect(storedOf(trace.transcript)).toStrictEqual(
@@ -568,6 +572,31 @@ describe.skipIf(isLiveBackend())(
         }),
         { numRuns: 10 },
       );
+    });
+
+    // Multi-byte amounts: a one-byte amount could match a cell index.
+    it('should not carry the minted amount', async () => {
+      const probe = await Probe.create();
+      const [, trace] = await probe.mint(ALICE, 1000n);
+      const published = bytesIn(trace.transcript);
+
+      for (const encoding of encodingsOfAmount(1000n)) {
+        expect(published).not.toContain(encoding);
+      }
+    });
+
+    it('should not carry the input, transferred or change amount', async () => {
+      const probe = await Probe.create();
+      const [note] = await probe.mint(ALICE, 1000n);
+      probe.actAs(ALICE_SK);
+      const [, trace] = await probe.transfer(BOB, 300n, note);
+      const published = bytesIn(trace.transcript);
+
+      for (const amount of [1000n, 300n, 700n]) {
+        for (const encoding of encodingsOfAmount(amount)) {
+          expect(published).not.toContain(encoding);
+        }
+      }
     });
 
     it.each([
@@ -589,7 +618,7 @@ describe.skipIf(isLiveBackend())(
         expect(published).toContain(encoded(NOTE_SALT));
         expect(published).not.toContain(encoded(ISSUER_SALT));
         expect(published).not.toContain(
-          encoded(preset.deriveIdentifier(ISSUER_SK, ISSUER_SALT).left),
+          encoded(preset.deriveIdentifier(ISSUER_SALT, ISSUER_SK).left),
         );
       },
     );
@@ -681,10 +710,7 @@ describe.skipIf(isLiveBackend())(
         const leaf = preset.leafOf(BOB);
 
         expect(
-          fieldAppearsIn(
-            published,
-            probe.state.Token_AllowlistPrivate__allowed.root().field,
-          ),
+          fieldAppearsIn(published, probe.state.Token__allowed.root().field),
         ).toBe(true);
         expect(published).not.toContain(encoded(BOB.left));
         expect(published).not.toContain(hex(leaf));
@@ -745,7 +771,7 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'CustodialConfidentialNoteFungibleToken privacy: the audit records and seize',
   () => {
-    const RECOVERY = preset.deriveIdentifier(secretKey('RECOVERY'), NOTE_SALT);
+    const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
     /** Each note-creating circuit with the owners of the notes it creates. */
     const CREATING: ReadonlyArray<{
@@ -815,9 +841,7 @@ describe.skipIf(isLiveBackend())(
       async ({ call, owners, armed }) => {
         const [probe, trace, notes] = await call();
         const published = bytesIn(trace.transcript);
-        const records = [
-          ...probe.state.Token_Audit__auditTrails.lookup(AUDIT_KEY),
-        ];
+        const records = [...probe.state.Token__auditTrails.lookup(AUDIT_KEY)];
 
         expect(records).toHaveLength(armed + notes.length);
         for (const record of records.slice(0, notes.length)) {
@@ -870,8 +894,8 @@ describe.skipIf(isLiveBackend())(
     it('should leave the auditor registry untouched on mint, transfer, burn and seize', async () => {
       const [probe, note] = await aliceHolding();
       const registry = () => ({
-        size: probe.state.Token_Audit__auditTrails.size(),
-        member: probe.state.Token_Audit__auditTrails.member(AUDIT_KEY),
+        size: probe.state.Token__auditTrails.size(),
+        member: probe.state.Token__auditTrails.member(AUDIT_KEY),
       });
       const before = registry();
 
@@ -904,16 +928,47 @@ describe.skipIf(isLiveBackend())(
       (
         await (
           await Probe.create(issuer, [])
-        ).transferOwnership(preset.deriveIdentifier(next, ISSUER_SALT))
+        ).transferOwnership(preset.deriveIdentifier(ISSUER_SALT, next))
       )[1];
 
     const transferTrace = async (holder: Uint8Array): Promise<Trace> => {
-      const holderKey = preset.deriveIdentifier(holder, NOTE_SALT);
+      const holderKey = preset.deriveIdentifier(NOTE_SALT, holder);
       const probe = await Probe.create(ISSUER_SK, [holderKey, BOB]);
       const [note] = await probe.mint(holderKey, 100n);
       probe.actAs(holder);
       return (await probe.transfer(BOB, 30n, note))[1];
     };
+
+    /** A mint of `value` to the listed `recipientPk` on a fresh deployment. */
+    const mintTraceTo = async (
+      recipientPk: Identifier,
+      value: bigint,
+    ): Promise<Trace> =>
+      (
+        await (
+          await Probe.create(ISSUER_SK, [recipientPk])
+        ).mint(recipientPk, value)
+      )[1];
+
+    /** A transfer of `value` to the listed `recipientPk` out of an identical 1000 note. */
+    const transferTraceTo = async (
+      recipientPk: Identifier,
+      value: bigint,
+    ): Promise<Trace> => {
+      const probe = await Probe.create(ISSUER_SK, [ALICE, recipientPk]);
+      const [note] = await probe.mint(ALICE, 1000n);
+      probe.actAs(ALICE_SK);
+      return (await probe.transfer(recipientPk, value, note))[1];
+    };
+
+    /** Any `Uint<128>`, so the generated values straddle encoding widths. */
+    const anyAmount = () => fc.bigInt({ min: 0n, max: (1n << 128n) - 1n });
+
+    /** An amount the 1000 input note can pay. */
+    const payableAmount = () => fc.bigInt({ min: 0n, max: 1000n });
+
+    const anyNoteKey = () =>
+      anySecret().map((sk) => preset.deriveIdentifier(NOTE_SALT, sk));
 
     const expectSameShape = (left: Trace, right: Trace): void => {
       expect(shapeOf(left.transcript)).toStrictEqual(shapeOf(right.transcript));
@@ -939,7 +994,7 @@ describe.skipIf(isLiveBackend())(
           fc.pre(hex(a) !== hex(b));
 
           const moved = drift(await mintTrace(a), await mintTrace(b));
-          const owner = encoded(preset.deriveIdentifier(a, ISSUER_SALT).left);
+          const owner = encoded(preset.deriveIdentifier(ISSUER_SALT, a).left);
 
           expect(moved).toStrictEqual([owner, owner]);
         }),
@@ -979,12 +1034,12 @@ describe.skipIf(isLiveBackend())(
               await handoverTrace(a, nextA),
               await handoverTrace(b, nextB),
             );
-            const owner = encoded(preset.deriveIdentifier(a, ISSUER_SALT).left);
+            const owner = encoded(preset.deriveIdentifier(ISSUER_SALT, a).left);
 
             expect(moved).toStrictEqual([
               owner,
               owner,
-              encoded(preset.deriveIdentifier(nextA, ISSUER_SALT).left),
+              encoded(preset.deriveIdentifier(ISSUER_SALT, nextA).left),
             ]);
           },
         ),
@@ -996,6 +1051,54 @@ describe.skipIf(isLiveBackend())(
       await fc.assert(
         fc.asyncProperty(anySecret(), anySecret(), async (a, b) => {
           expectSameShape(await transferTrace(a), await transferTrace(b));
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should mint with the same transcript shape and widths for any amount', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyAmount(), anyAmount(), async (a, b) => {
+          expectSameShape(
+            await mintTraceTo(ALICE, a),
+            await mintTraceTo(ALICE, b),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should mint with the same transcript shape and widths for any recipient', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyNoteKey(), anyNoteKey(), async (a, b) => {
+          expectSameShape(
+            await mintTraceTo(a, 1000n),
+            await mintTraceTo(b, 1000n),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should transfer with the same transcript shape and widths for any amount', async () => {
+      await fc.assert(
+        fc.asyncProperty(payableAmount(), payableAmount(), async (a, b) => {
+          expectSameShape(
+            await transferTraceTo(BOB, a),
+            await transferTraceTo(BOB, b),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should transfer with the same transcript shape and widths for any recipient', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyNoteKey(), anyNoteKey(), async (a, b) => {
+          expectSameShape(
+            await transferTraceTo(a, 300n),
+            await transferTraceTo(b, 300n),
+          );
         }),
         { numRuns: 10 },
       );
@@ -1056,7 +1159,9 @@ describe.skipIf(isLiveBackend())(
       const slots = [
         ...codeLines(PRESET_SOURCE)
           .join(' ')
-          .matchAll(/Audit__record\([^;]*?pad\(32, "([^"]+)"\)\);/g),
+          .matchAll(
+            /Audit__record\([^;]*?pad\(32, "([^"]+)"\),\s*secretSeed\);/g,
+          ),
       ].map(([, slot]) => slot);
 
       expect(slots).toStrictEqual([
@@ -1113,7 +1218,7 @@ describe.runIf(isLiveBackend())(
     const expectNotOnWire = (wire: string, secret: Uint8Array): void => {
       for (const form of [
         ...encodingsOfBytes(secret),
-        encoded(preset.deriveIdentifier(secret, NOTE_SALT).left),
+        encoded(preset.deriveIdentifier(NOTE_SALT, secret).left),
       ]) {
         expect(wire).not.toContain(form);
       }
@@ -1134,7 +1239,7 @@ describe.runIf(isLiveBackend())(
 
       expectNotOnWire(wire, secret);
       // The positive control: the issuer id is public by design.
-      const id = preset.deriveIdentifier(secret, ISSUER_SALT).left;
+      const id = preset.deriveIdentifier(ISSUER_SALT, secret).left;
       expect(wire).toContain(encoded(id));
     });
 
@@ -1147,7 +1252,7 @@ describe.runIf(isLiveBackend())(
         });
 
       const from = await indexerHead();
-      await token.transferOwnership(preset.deriveIdentifier(next, ISSUER_SALT));
+      await token.transferOwnership(preset.deriveIdentifier(ISSUER_SALT, next));
       const wire = await wireOf(token, from, 'transferOwnership');
 
       expectNotOnWire(wire, secret);

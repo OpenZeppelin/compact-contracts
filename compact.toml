@@ -63,9 +63,6 @@ artifact = "crypto/commitment/test/mocks/{name}"
 [contracts."src/crypto/prf/test/mocks/*"]
 artifact = "crypto/prf/test/mocks/{name}"
 
-[contracts."src/crypto/randomness/test/mocks/*"]
-artifact = "crypto/randomness/test/mocks/{name}"
-
 [contracts."src/math/test/mocks/*"]
 artifact = "math/test/mocks/{name}"
 

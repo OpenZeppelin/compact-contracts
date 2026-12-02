@@ -7,6 +7,7 @@ import {
   type Either,
   Contract as Ex,
   ledger,
+  type Token_Note as Note,
   pureCircuits,
 } from '../../../../artifacts/token/examples/CustodialConfidentialNoteFungibleTokenExample/contract/index.js';
 import {
@@ -36,10 +37,12 @@ const secretKey = (label: string): Uint8Array => {
 };
 
 const ISSUER_SK = secretKey('ISSUER');
+const SUCCESSOR_SK = secretKey('SUCCESSOR');
 const ALICE_SK = secretKey('ALICE');
-const ISSUER = pureCircuits.deriveIdentifier(ISSUER_SK, ISSUER_SALT);
-const ALICE = pureCircuits.deriveIdentifier(ALICE_SK, NOTE_SALT);
-const BOB = pureCircuits.deriveIdentifier(secretKey('BOB'), NOTE_SALT);
+const ISSUER = pureCircuits.deriveIdentifier(ISSUER_SALT, ISSUER_SK);
+const SUCCESSOR = pureCircuits.deriveIdentifier(ISSUER_SALT, SUCCESSOR_SK);
+const ALICE = pureCircuits.deriveIdentifier(NOTE_SALT, ALICE_SK);
+const BOB = pureCircuits.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
 
 /** The witnesses answer from this wallet; a case sets the acting secret. */
 const wallet: CustodialWallet = { secretKey: ISSUER_SK };
@@ -67,16 +70,33 @@ const ExampleSimulator = createSimulator<
 describe('CustodialConfidentialNoteFungibleTokenExample', () => {
   let ex: InstanceType<typeof ExampleSimulator>;
 
+  const pathOf = async (note: Note, pk: Identifier) => {
+    const path = (await ex.getPublicState()).Token__commitments.findPathForLeaf(
+      pureCircuits.commitOf(note, pk),
+    );
+    if (path === undefined) throw new Error('test setup: note not committed');
+    return path.path;
+  };
+
   const allowPathOf = async (
     account: Identifier,
   ): Promise<MerkleTreePathEntry[]> => {
-    const path = (
-      await ex.getPublicState()
-    ).Token_AllowlistPrivate__allowed.findPathForLeaf(
+    const path = (await ex.getPublicState()).Token__allowed.findPathForLeaf(
       pureCircuits.leafOf(account),
     );
     if (path === undefined) throw new Error('test setup: account not listed');
     return path.path;
+  };
+
+  /** Lists `account` and mints it a 100 note. */
+  const mintTo = async (account: Identifier): Promise<Note> => {
+    await ex.circuits.impure.allow(account);
+    return ex.circuits.impure.mint(
+      account,
+      100n,
+      await allowPathOf(account),
+      AUDIT_KEY,
+    );
   };
 
   beforeEach(async () => {
@@ -90,11 +110,11 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     expect(state.Token__issuerSalt).toStrictEqual(ISSUER_SALT);
     expect(state.Token__noteSalt).toStrictEqual(NOTE_SALT);
-    expect(state.Token_Core__commitments.firstFree()).toStrictEqual(0n);
-    expect(state.Token_Core__nullifiers.isEmpty()).toStrictEqual(true);
-    expect(state.Token_Core__issuedNonces.isEmpty()).toStrictEqual(true);
-    expect(state.Token_Ownable__isInitialized).toStrictEqual(true);
-    expect(state.Token_Ownable__owner).toStrictEqual(ISSUER);
+    expect(state.Token__commitments.firstFree()).toStrictEqual(0n);
+    expect(state.Token__nullifiers.isEmpty()).toStrictEqual(true);
+    expect(state.Token__issuedNonces.isEmpty()).toStrictEqual(true);
+    expect(state.Token__isInitialized).toStrictEqual(true);
+    expect(state.Token__owner).toStrictEqual(ISSUER);
   });
 
   it('should report the owner the constructor registered', async () => {
@@ -102,37 +122,64 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
   });
 
   it('should mint for the issuer and let the holder transfer the note', async () => {
-    await ex.circuits.impure.allow(ALICE);
     await ex.circuits.impure.allow(BOB);
-    const note = await ex.circuits.impure.mint(
-      ALICE,
-      100n,
-      await allowPathOf(ALICE),
-      AUDIT_KEY,
-    );
-    const path = (
-      await ex.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
-      pureCircuits.commitOf(note, ALICE),
-    );
-    if (path === undefined) throw new Error('test setup: note not committed');
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
     wallet.secretKey = ALICE_SK;
 
     const [out, change] = await ex.circuits.impure.transfer(
       BOB,
       30n,
       note,
-      path.path,
+      path,
       await allowPathOf(BOB),
       AUDIT_KEY,
     );
 
     expect([out.value, change.value]).toStrictEqual([30n, 70n]);
     expect(
-      (await ex.getPublicState()).Token_Core__nullifiers.member(
+      (await ex.getPublicState()).Token__nullifiers.member(
         pureCircuits.nullifierOf(note),
       ),
     ).toStrictEqual(true);
+  });
+
+  it('should let the holder burn part of a minted note', async () => {
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
+    wallet.secretKey = ALICE_SK;
+
+    const change = await ex.circuits.impure.burn(30n, note, path, AUDIT_KEY);
+
+    const state = await ex.getPublicState();
+    expect(change.value).toStrictEqual(70n);
+    expect(
+      state.Token__nullifiers.member(pureCircuits.nullifierOf(note)),
+    ).toStrictEqual(true);
+    expect(state.Token__commitments.firstFree()).toStrictEqual(2n);
+  });
+
+  it('should move minting to the successor on transferOwnership', async () => {
+    await ex.circuits.impure.allow(ALICE);
+    const alicePath = await allowPathOf(ALICE);
+    await ex.circuits.impure.transferOwnership(SUCCESSOR);
+
+    expect(await ex.circuits.impure.owner()).toStrictEqual(SUCCESSOR);
+    await expectRejection(
+      ex.circuits.impure.mint(ALICE, 100n, alicePath, AUDIT_KEY),
+      'Ownable: caller is not the owner',
+    );
+    wallet.secretKey = SUCCESSOR_SK;
+    const note = await ex.circuits.impure.mint(
+      ALICE,
+      100n,
+      alicePath,
+      AUDIT_KEY,
+    );
+    expect(note.value).toStrictEqual(100n);
+    expect(
+      (await ex.getPublicState()).Token__commitments.firstFree(),
+    ).toStrictEqual(1n);
   });
 
   it('should surface the allowlist and the frozen set in ledger()', async () => {
@@ -142,49 +189,32 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     await ex.circuits.impure.freeze(nullifier);
 
     const state = await ex.getPublicState();
-    expect(state.Token_AllowlistPrivate__allowed.firstFree()).toStrictEqual(1n);
-    expect([...state.Token_AllowlistPrivate__members]).toStrictEqual([
+    expect(state.Token__allowed.firstFree()).toStrictEqual(1n);
+    expect([...state.Token__members]).toStrictEqual([
       pureCircuits.leafOf(ALICE),
     ]);
-    expect([...state.Token_Freezelist__frozen]).toStrictEqual([
+    expect([...state.Token__frozen]).toStrictEqual([
       { is_left: true, left: nullifier, right: { bytes: new Uint8Array(32) } },
     ]);
     expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(true);
   });
 
   it('should not let the holder burn a frozen note', async () => {
-    await ex.circuits.impure.allow(ALICE);
-    const note = await ex.circuits.impure.mint(
-      ALICE,
-      100n,
-      await allowPathOf(ALICE),
-      AUDIT_KEY,
-    );
-    const path = (
-      await ex.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
-      pureCircuits.commitOf(note, ALICE),
-    );
-    if (path === undefined) throw new Error('test setup: note not committed');
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
     await ex.circuits.impure.freeze(pureCircuits.nullifierOf(note));
     wallet.secretKey = ALICE_SK;
 
     await expectRejection(
-      ex.circuits.impure.burn(100n, note, path.path, AUDIT_KEY),
+      ex.circuits.impure.burn(100n, note, path, AUDIT_KEY),
       'Freezelist: frozen',
     );
   });
 
   it('should surface the audit trails in ledger() and open a record with readAuditRecord', async () => {
-    await ex.circuits.impure.allow(ALICE);
-    const note = await ex.circuits.impure.mint(
-      ALICE,
-      100n,
-      await allowPathOf(ALICE),
-      AUDIT_KEY,
-    );
+    const note = await mintTo(ALICE);
 
-    const trails = (await ex.getPublicState()).Token_Audit__auditTrails;
+    const trails = (await ex.getPublicState()).Token__auditTrails;
     expect(trails.size()).toStrictEqual(1n);
     const [record] = [...trails.lookup(AUDIT_KEY)];
     const opened = pureCircuits.readAuditRecord(record, AUDIT_SCALAR);
@@ -195,31 +225,20 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
   });
 
   it('should let the issuer seize a note to a recovery account', async () => {
-    await ex.circuits.impure.allow(ALICE);
-    const note = await ex.circuits.impure.mint(
-      ALICE,
-      100n,
-      await allowPathOf(ALICE),
-      AUDIT_KEY,
-    );
-    const path = (
-      await ex.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
-      pureCircuits.commitOf(note, ALICE),
-    );
-    if (path === undefined) throw new Error('test setup: note not committed');
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
 
     const seized = await ex.circuits.impure.seize(
       ALICE,
       BOB,
       note,
-      path.path,
+      path,
       AUDIT_KEY,
     );
 
     expect(seized.value).toStrictEqual(100n);
     expect(
-      (await ex.getPublicState()).Token_Core__nullifiers.member(
+      (await ex.getPublicState()).Token__nullifiers.member(
         pureCircuits.nullifierOf(note),
       ),
     ).toStrictEqual(true);

@@ -1,5 +1,7 @@
 // TEST-ONLY WITNESS. NOT FOR PRODUCTION USE.
-// Drives the ConfidentialNoteFungibleToken core circuits in off-chain tests.
+// The note wallet witnesses a test composition of the
+// ConfidentialNoteFungibleToken core declares: caller secret, input note,
+// Merkle path and nonce seed.
 
 import { getRandomValues } from 'node:crypto';
 import type {
@@ -76,7 +78,7 @@ export interface IConfidentialNoteFungibleTokenWitnesses<
     context: WitnessContext<L, P>,
     cm: Uint8Array,
   ): [P, MerkleTreePath<Uint8Array>];
-  wit_RandPrfExpandSeed(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_Seed(context: WitnessContext<L, P>): [P, Uint8Array];
 }
 
 export const ConfidentialNoteFungibleTokenWitnesses = <
@@ -108,7 +110,7 @@ export const ConfidentialNoteFungibleTokenWitnesses = <
   },
   // Fresh and secret per call, as the module requires; a fixed seed is only
   // honored when a spec explicitly plants one.
-  wit_RandPrfExpandSeed(context) {
+  wit_Seed(context) {
     return [
       context.privateState,
       wallet.nonceSeed ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),

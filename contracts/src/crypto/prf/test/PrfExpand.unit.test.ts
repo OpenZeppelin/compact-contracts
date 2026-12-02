@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { ecMulGenerator, ecNeg } from '@midnight-ntwrk/compact-runtime';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PrfExpandSimulator } from './simulators/PrfExpandSimulator.js';
+import {
+  PrfExpandSimulator,
+  type TupleContext,
+} from './simulators/PrfExpandSimulator.js';
 
 /** Deterministic 32 bytes from a label. */
 const bytes32 = (label: string): Uint8Array => {
@@ -19,6 +23,10 @@ const OTHER_SLOT = bytes32('other slot');
 const BYTES_CONTEXT = bytes32('context');
 const OTHER_BYTES_CONTEXT = bytes32('other context');
 const FIELD_CONTEXT = 123456789n;
+const POINT = ecMulGenerator(7n);
+const OTHER_POINT = ecMulGenerator(11n);
+const UINT_CONTEXT = 1000n;
+const TUPLE_CONTEXT: TupleContext = [FIELD_CONTEXT, POINT, UINT_CONTEXT];
 const SEED = bytes32('seed');
 const ZERO = new Uint8Array(32);
 
@@ -99,6 +107,73 @@ describe('PrfExpand', () => {
     it('should accept the largest Field as context', async () => {
       expect(await prf.expandOfField(DOMAIN, SLOT, P - 1n, SEED)).toStrictEqual(
         await prf.refExpandOfField(DOMAIN, SLOT, P - 1n, SEED),
+      );
+    });
+
+    it('should hash a tuple context as its flat fields', async () => {
+      expect(
+        await prf.expandOfTuple(DOMAIN, SLOT, TUPLE_CONTEXT, SEED),
+      ).toStrictEqual(
+        await prf.refExpandOfTuple(DOMAIN, SLOT, TUPLE_CONTEXT, SEED),
+      );
+    });
+
+    it('should derive distinct values when only the Field of a tuple context changes', async () => {
+      expect(
+        await prf.expandOfTuple(DOMAIN, SLOT, TUPLE_CONTEXT, SEED),
+      ).not.toStrictEqual(
+        await prf.expandOfTuple(
+          DOMAIN,
+          SLOT,
+          [FIELD_CONTEXT + 1n, POINT, UINT_CONTEXT],
+          SEED,
+        ),
+      );
+    });
+
+    it('should derive distinct values when only the point of a tuple context changes', async () => {
+      expect(
+        await prf.expandOfTuple(DOMAIN, SLOT, TUPLE_CONTEXT, SEED),
+      ).not.toStrictEqual(
+        await prf.expandOfTuple(
+          DOMAIN,
+          SLOT,
+          [FIELD_CONTEXT, OTHER_POINT, UINT_CONTEXT],
+          SEED,
+        ),
+      );
+    });
+
+    it('should derive distinct values when only the Uint<128> of a tuple context changes', async () => {
+      expect(
+        await prf.expandOfTuple(DOMAIN, SLOT, TUPLE_CONTEXT, SEED),
+      ).not.toStrictEqual(
+        await prf.expandOfTuple(
+          DOMAIN,
+          SLOT,
+          [FIELD_CONTEXT, POINT, UINT_CONTEXT + 1n],
+          SEED,
+        ),
+      );
+    });
+
+    // `ecNeg(POINT)` is `(P - x, y)`, so both sides hold a point on the curve.
+    it('should derive distinct values when the Field and the point x of a tuple context swap', async () => {
+      expect(ecNeg(POINT)).toStrictEqual({ x: P - POINT.x, y: POINT.y });
+      expect(
+        await prf.expandOfTuple(
+          DOMAIN,
+          SLOT,
+          [POINT.x, ecNeg(POINT), UINT_CONTEXT],
+          SEED,
+        ),
+      ).not.toStrictEqual(
+        await prf.expandOfTuple(
+          DOMAIN,
+          SLOT,
+          [P - POINT.x, POINT, UINT_CONTEXT],
+          SEED,
+        ),
       );
     });
   });

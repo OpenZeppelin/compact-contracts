@@ -6,7 +6,7 @@ import { getRandomValues } from 'node:crypto';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 
 /**
- * The delivery witness's private input. The extension has one witness and no
+ * The seed witness's private input. The mock reads one witness and holds no
  * private state, so this holds only the knob a spec may turn.
  */
 export type DeliveryWallet = {
@@ -30,13 +30,13 @@ export const ConfidentialNoteFungibleTokenDeliveryPrivateState = {
 };
 
 export interface IConfidentialNoteFungibleTokenDeliveryWitnesses<L, P> {
-  wit_RandPrfExpandSeed(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_Seed(context: WitnessContext<L, P>): [P, Uint8Array];
 }
 
 /**
  * `L` and `P` are the composing contract's ledger and private state, so the
  * same factory serves the standalone mock and a core + delivery composition
- * (spread it next to the core's witnesses).
+ * (spread it after the core's witnesses: its seed then answers both modules).
  */
 export const ConfidentialNoteFungibleTokenDeliveryWitnesses = <
   L,
@@ -46,7 +46,7 @@ export const ConfidentialNoteFungibleTokenDeliveryWitnesses = <
 ): IConfidentialNoteFungibleTokenDeliveryWitnesses<L, P> => ({
   // Fresh and secret per call, as the module requires; a fixed seed is only
   // honored when a spec explicitly plants one.
-  wit_RandPrfExpandSeed(context) {
+  wit_Seed(context) {
     return [
       context.privateState,
       wallet.deliverySeed ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),

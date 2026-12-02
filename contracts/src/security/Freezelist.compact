@@ -18,8 +18,9 @@ pragma language_version >= 0.28.0;
  * ```compact
  * import "./Freezelist" prefix Freezelist_;
  *
- * export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>): [] {
- *   const caller = AuthPrfPseudonym_authenticate(_salt);
+ * export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
+ *                         secretKey: Bytes<32>): [] {
+ *   const caller = AuthPrfPseudonym_authenticate(_salt, secretKey);
  *   Freezelist_assertNotFrozen(caller.identifier);
  *   // The gated transfer, from the same `caller.identifier`.
  * }

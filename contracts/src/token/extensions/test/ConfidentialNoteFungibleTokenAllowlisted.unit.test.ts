@@ -77,10 +77,10 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
   const BOB_SK = bytes32('BOB');
   const CAROL_SK = bytes32('CAROL');
   const MALLORY_SK = bytes32('MALLORY');
-  const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-  const BOB = composed.deriveIdentifier(BOB_SK, NOTE_SALT);
-  const CAROL = composed.deriveIdentifier(CAROL_SK, NOTE_SALT);
-  const MALLORY = composed.deriveIdentifier(MALLORY_SK, NOTE_SALT);
+  const ALICE = composed.deriveIdentifier(NOTE_SALT, ALICE_SK);
+  const BOB = composed.deriveIdentifier(NOTE_SALT, BOB_SK);
+  const CAROL = composed.deriveIdentifier(NOTE_SALT, CAROL_SK);
+  const MALLORY = composed.deriveIdentifier(NOTE_SALT, MALLORY_SK);
 
   let token: ConfidentialNoteFungibleTokenAllowlistedSimulator;
   let note: Note;
@@ -363,7 +363,7 @@ describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenAllowlisted: fallback witnesses',
   () => {
     it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const alice = composed.deriveIdentifier(bytes32('ALICE'), NOTE_SALT);
+      const alice = composed.deriveIdentifier(NOTE_SALT, bytes32('ALICE'));
       const bare =
         (await ConfidentialNoteFungibleTokenAllowlistedSimulator._create([
           NOTE_SALT,

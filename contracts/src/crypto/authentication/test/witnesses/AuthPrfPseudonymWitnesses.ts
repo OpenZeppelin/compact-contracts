@@ -15,7 +15,7 @@ export interface IAuthPrfPseudonymWitnesses<L, P> {
    * @param context - The witness context containing the private state.
    * @returns A tuple of the private state and the secret key as a Uint8Array.
    */
-  wit_AuthPrfPseudonymSK(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_SecretKey(context: WitnessContext<L, P>): [P, Uint8Array];
 }
 
 /**
@@ -63,7 +63,7 @@ export const AuthPrfPseudonymWitnesses = <L>(): IAuthPrfPseudonymWitnesses<
   L,
   AuthPrfPseudonymPrivateState
 > => ({
-  wit_AuthPrfPseudonymSK(
+  wit_SecretKey(
     context: WitnessContext<L, AuthPrfPseudonymPrivateState>,
   ): [AuthPrfPseudonymPrivateState, Uint8Array] {
     return [

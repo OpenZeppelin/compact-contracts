@@ -79,11 +79,11 @@ const ALICE_SK = bytes32('ALICE');
 const SALT = bytes32('SALT');
 const NOTE: Note = { value: 100n, nonce: 7n };
 
-/** `deriveIdentifier(ALICE_SK, SALT).left`, as the AuthPrfPseudonym suite pins it. */
+/** `deriveIdentifier(SALT, ALICE_SK).left`, as the AuthPrfPseudonym suite pins it. */
 const PINNED_ACCOUNT =
   '0xb0d976468fe705dd047a9a088de6db65ea11414fcdc60681fb8fc66b4ab50cc6';
 
-/** `commitOf(NOTE, deriveIdentifier(ALICE_SK, SALT))`. */
+/** `commitOf(NOTE, deriveIdentifier(SALT, ALICE_SK))`. */
 const PINNED_COMMITMENT =
   '0x873deefc1a89b7276ecfe6ba85b9bc692ae7c21a4c9647e17f6d4de71aae3f8e';
 
@@ -132,13 +132,13 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
   // Pure circuits: no deployment, so these run on either backend.
 
   it('should derive the pinned account for a known secret and salt', () => {
-    expect(hex(preset.deriveIdentifier(ALICE_SK, SALT).left)).toBe(
+    expect(hex(preset.deriveIdentifier(SALT, ALICE_SK).left)).toBe(
       PINNED_ACCOUNT,
     );
   });
 
   it('should match a persistentHash over the tag, salt and secret key', () => {
-    expect(preset.deriveIdentifier(ALICE_SK, SALT)).toStrictEqual(
+    expect(preset.deriveIdentifier(SALT, ALICE_SK)).toStrictEqual(
       referenceAccount(ALICE_SK, SALT),
     );
   });
@@ -152,10 +152,10 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
     });
 
     expect(hex((await token.owner()).left)).toBe(PINNED_ACCOUNT);
-    expect(hex((await token.getPublicState()).Token_Ownable__owner.left)).toBe(
+    expect(hex((await token.getPublicState()).Token__owner.left)).toBe(
       PINNED_ACCOUNT,
     );
-    const recipient = preset.deriveIdentifier(ALICE_SK, NOTE_SALT);
+    const recipient = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
     await token.allow(recipient);
     await token.addAuditor(AUDIT_KEY);
     await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
@@ -176,7 +176,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
 describe('CustodialConfidentialNoteFungibleToken compatibility: note digests', () => {
   it('should commit a known note to the pinned digest', () => {
     expect(
-      hex(preset.commitOf(NOTE, preset.deriveIdentifier(ALICE_SK, SALT))),
+      hex(preset.commitOf(NOTE, preset.deriveIdentifier(SALT, ALICE_SK))),
     ).toBe(PINNED_COMMITMENT);
   });
 
@@ -458,8 +458,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       pure: true,
       proof: false,
       arguments: [
-        { name: 'secretKey', type: BYTES_32 },
         { name: 'salt', type: BYTES_32 },
+        { name: 'secretKey', type: BYTES_32 },
       ],
       'result-type': ACCOUNT,
     },
@@ -571,17 +571,10 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   });
 
   // A wallet implements the witnesses by name, so names and types are surface.
-  // The compiler lists the seed witness twice in this composition, both with
-  // one signature, so a wallet still implements it once.
   it('should declare only the secret-key and seed witnesses', () => {
     expect(mock.witnesses).toStrictEqual([
-      { name: 'wit_RandPrfExpandSeed', arguments: [], 'result type': BYTES_32 },
-      {
-        name: 'wit_AuthPrfPseudonymSK',
-        arguments: [],
-        'result type': BYTES_32,
-      },
-      { name: 'wit_RandPrfExpandSeed', arguments: [], 'result type': BYTES_32 },
+      { name: 'wit_SecretKey', arguments: [], 'result type': BYTES_32 },
+      { name: 'wit_Seed', arguments: [], 'result type': BYTES_32 },
     ]);
   });
 
@@ -630,42 +623,25 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
   /**
    * `Ledger` is the generated reader and holds only exported slots. The keys
-   * carry the import prefixes the mock re-exports them under.
+   * carry the `Token_` prefix the mock imports the preset under.
    */
   it('should export exactly the slots the generated Ledger type exposes', () => {
-    const PREFIX_BY_INDEX = [
-      'Token_',
-      'Token_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Core_',
-      'Token_Ownable_',
-      'Token_Ownable_',
-      'Token_AllowlistPrivate_',
-      'Token_AllowlistPrivate_',
-      'Token_Freezelist_',
-      'Token_Audit_',
-    ];
     const exported = ledgerSlots(mock)
       .filter(({ exported }) => exported)
-      .map(({ index, name }) => `${PREFIX_BY_INDEX[index]}${name}`);
+      .map(({ name }) => `Token_${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
-      Token_AllowlistPrivate__allowed: true,
-      Token_AllowlistPrivate__members: true,
-      Token_Audit__auditTrails: true,
-      Token_Core__commitments: true,
-      Token_Core__issuedNonces: true,
-      Token_Core__nullifiers: true,
-      Token_Ownable__isInitialized: true,
-      Token_Ownable__owner: true,
+      Token__allowed: true,
+      Token__auditTrails: true,
+      Token__commitments: true,
+      Token__frozen: true,
+      Token__isInitialized: true,
+      Token__issuedNonces: true,
       Token__issuerSalt: true,
-      Token_Freezelist__frozen: true,
+      Token__members: true,
       Token__noteSalt: true,
+      Token__nullifiers: true,
+      Token__owner: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

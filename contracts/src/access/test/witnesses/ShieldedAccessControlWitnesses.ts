@@ -21,7 +21,7 @@ export interface IShieldedAccessControlWitnesses<L, P> {
    * @param context - The witness context containing the private state.
    * @returns A tuple of the private state and the secret key as a Uint8Array.
    */
-  wit_AuthPrfPseudonymSK(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_SecretKey(context: WitnessContext<L, P>): [P, Uint8Array];
 
   /**
    * Returns the user's blinding factor from the private state.
@@ -29,7 +29,7 @@ export interface IShieldedAccessControlWitnesses<L, P> {
    * @param context - The witness context containing the private state.
    * @returns A tuple of the private state and the blinding factor as a Uint8Array.
    */
-  wit_RandBlindingFactor(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_Blinding(context: WitnessContext<L, P>): [P, Uint8Array];
 
   /**
    * Returns a Merkle tree path for a given role commitment.
@@ -134,13 +134,13 @@ export const ShieldedAccessControlPrivateState = {
 export const ShieldedAccessControlWitnesses = <
   L,
 >(): IShieldedAccessControlWitnesses<L, ShieldedAccessControlPrivateState> => ({
-  wit_AuthPrfPseudonymSK(
+  wit_SecretKey(
     context: WitnessContext<L, ShieldedAccessControlPrivateState>,
   ): [ShieldedAccessControlPrivateState, Uint8Array] {
     return [context.privateState, context.privateState.secretKey];
   },
 
-  wit_RandBlindingFactor(
+  wit_Blinding(
     context: WitnessContext<L, ShieldedAccessControlPrivateState>,
   ): [ShieldedAccessControlPrivateState, Uint8Array] {
     return [context.privateState, context.privateState.blinding];

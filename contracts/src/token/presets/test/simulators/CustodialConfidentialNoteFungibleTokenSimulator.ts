@@ -13,9 +13,9 @@ import {
   ledger,
   Contract as MockCustodial,
   pureCircuits,
-  type Token_Audit_AuditRecord,
-  type Token_Audit_RecoveredRecord,
-  type Token_Core_Note,
+  type Token_AuditRecord,
+  type Token_Note,
+  type Token_RecoveredRecord,
 } from '../../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
   type CustodialConfidentialNoteFungibleTokenPrivateState,
@@ -31,11 +31,11 @@ import {
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
-export type Note = Token_Core_Note;
+export type Note = Token_Note;
 
-export type AuditRecord = Token_Audit_AuditRecord;
+export type AuditRecord = Token_AuditRecord;
 
-export type RecoveredRecord = Token_Audit_RecoveredRecord;
+export type RecoveredRecord = Token_RecoveredRecord;
 
 /** The auditor scalar the specs register by default. */
 export const AUDIT_SCALAR = 111222333444555n;
@@ -96,7 +96,7 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
 /**
  * CustodialConfidentialNoteFungibleToken simulator.
  *
- * The caller's secret and the nonce seed are witness inputs: set them on
+ * The caller's secret and the seed are witness inputs: set them on
  * {@link wallet}. The secret acts as the issuer in `mint`, `seize`,
  * `addAuditor`, `removeAuditor`, `allow`, `disallow`, `freeze`, `unfreeze`
  * and `transferOwnership`, and as a holder in
@@ -143,7 +143,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
     const simulator = (await super.create(
       [
-        issuer ?? pureCircuits.deriveIdentifier(wallet.secretKey, salt),
+        issuer ?? pureCircuits.deriveIdentifier(salt, wallet.secretKey),
         salt,
         noteSalt ?? NOTE_SALT,
         inits ?? 1n,
@@ -278,10 +278,10 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   }
 
   public deriveIdentifier(
-    secretKey: Uint8Array,
     salt: Uint8Array,
+    secretKey: Uint8Array,
   ): Promise<Identifier> {
-    return this.circuits.pure.deriveIdentifier(secretKey, salt);
+    return this.circuits.pure.deriveIdentifier(salt, secretKey);
   }
 
   public commitOf(note: Note, pk: Identifier): Promise<Uint8Array> {
@@ -305,7 +305,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
 
   /** The records written to `auditKey`, newest first. Empty for an unregistered key. */
   public async trailOf(auditKey: JubjubPoint): Promise<AuditRecord[]> {
-    const trails = (await this.getPublicState()).Token_Audit__auditTrails;
+    const trails = (await this.getPublicState()).Token__auditTrails;
     return trails.member(auditKey) ? [...trails.lookup(auditKey)] : [];
   }
 
@@ -321,9 +321,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   ): Promise<MerkleTreePathEntry[]> {
     const path = (
       await this.getPublicState()
-    ).Token_Core__commitments.findPathForLeaf(
-      pureCircuits.commitOf(note, ownerPk),
-    );
+    ).Token__commitments.findPathForLeaf(pureCircuits.commitOf(note, ownerPk));
     if (path === undefined) {
       throw new Error('pathOf: commitment not found in tree');
     }
@@ -360,9 +358,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   private async findAllowPath(
     account: Identifier,
   ): Promise<MerkleTreePathEntry[] | undefined> {
-    return (
-      await this.getPublicState()
-    ).Token_AllowlistPrivate__allowed.findPathForLeaf(
+    return (await this.getPublicState()).Token__allowed.findPathForLeaf(
       pureCircuits.leafOf(account),
     )?.path;
   }

@@ -1,8 +1,8 @@
 // TEST-ONLY. Mock for the ConfidentialNoteFungibleTokenAudit extension in
 // isolation: `_addAuditor`, `_removeAuditor` and `_record` are re-exported
-// ungated, so anyone can register a key or push a record. The extension
-// imports no token module, so nothing here is committed. DO NOT deploy this
-// mock.
+// ungated, so anyone can register a key or push a record, and `_record` reads
+// its seed from `wit_Seed`. The extension imports no token module, so nothing
+// here is committed. DO NOT deploy this mock.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -16,6 +16,8 @@ export { ContractAddress, Either };
 export { Audit_AuditRecord, Audit_RecoveredRecord };
 
 export { Audit__auditTrails };
+
+witness wit_Seed(): Bytes<32>;
 
 export circuit _addAuditor(auditKey: JubjubPoint): [] {
   return Audit__addAuditor(auditKey);
@@ -32,7 +34,7 @@ export circuit _record(
   nonce: Field,
   slot: Bytes<32>,
 ): [] {
-  return Audit__record(auditKey, owner, value, nonce, slot);
+  return Audit__record(auditKey, owner, value, nonce, slot, wit_Seed());
 }
 
 export pure circuit read(

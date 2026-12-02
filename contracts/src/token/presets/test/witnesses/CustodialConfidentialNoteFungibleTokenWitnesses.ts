@@ -49,8 +49,8 @@ export const CustodialConfidentialNoteFungibleTokenPrivateState = {
 };
 
 export interface ICustodialConfidentialNoteFungibleTokenWitnesses<L, P> {
-  wit_AuthPrfPseudonymSK(context: WitnessContext<L, P>): [P, Uint8Array];
-  wit_RandPrfExpandSeed(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_SecretKey(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_Seed(context: WitnessContext<L, P>): [P, Uint8Array];
 }
 
 /**
@@ -63,10 +63,10 @@ export const CustodialConfidentialNoteFungibleTokenWitnesses = <
 >(
   wallet: CustodialWallet,
 ): ICustodialConfidentialNoteFungibleTokenWitnesses<L, P> => ({
-  wit_AuthPrfPseudonymSK(context) {
+  wit_SecretKey(context) {
     return [context.privateState, wallet.secretKey];
   },
-  wit_RandPrfExpandSeed(context) {
+  wit_Seed(context) {
     return [
       context.privateState,
       wallet.nonceSeed ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),

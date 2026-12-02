@@ -11,7 +11,6 @@ import CompactStandardLibrary;
 
 import { Caller } from "../../../identifier/Identifier";
 import { IdentifierCommitment } from "../../../identifier/extensions/IdentifierCommitment";
-import { Blinding } from "../../../crypto/randomness/RandBlinding";
 
 import "../../ShieldedAccessControl" prefix ShieldedAccessControl_;
 
@@ -27,50 +26,50 @@ constructor(instanceSalt: Bytes<32>) {
 
 export circuit assertOnlyRole(
                  caller: Caller,
-                 blinding: Blinding,
+                 blinding: Bytes<32>,
                  role: ShieldedAccessControl_RoleIdentifier
                  ): [] {
-  return ShieldedAccessControl_assertOnlyRole(caller, blinding, role);
+  return ShieldedAccessControl_assertOnlyRole(caller, role, blinding);
 }
 
 export circuit canProveRole(
                  caller: Caller,
-                 blinding: Blinding,
+                 blinding: Bytes<32>,
                  role: ShieldedAccessControl_RoleIdentifier
                  ): Boolean {
-  return ShieldedAccessControl_canProveRole(caller, blinding, role);
+  return ShieldedAccessControl_canProveRole(caller, role, blinding);
 }
 
 export circuit grantRole(
                  caller: Caller,
-                 blinding: Blinding,
+                 blinding: Bytes<32>,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitment: IdentifierCommitment
                  ): [] {
-  return ShieldedAccessControl_grantRole(caller, blinding, role, accountCommitment);
+  return ShieldedAccessControl_grantRole(caller, role, accountCommitment, blinding);
 }
 
 export circuit renounceRole(
                  caller: Caller,
-                 blinding: Blinding,
+                 blinding: Bytes<32>,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitmentConfirmation: IdentifierCommitment
                  ): [] {
   return ShieldedAccessControl_renounceRole(
            caller,
-           blinding,
            role,
-           accountCommitmentConfirmation
+           accountCommitmentConfirmation,
+           blinding
          );
 }
 
 export circuit revokeRole(
                  caller: Caller,
-                 blinding: Blinding,
+                 blinding: Bytes<32>,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitment: IdentifierCommitment
                  ): [] {
-  return ShieldedAccessControl_revokeRole(caller, blinding, role, accountCommitment);
+  return ShieldedAccessControl_revokeRole(caller, role, accountCommitment, blinding);
 }
 
 export circuit _grantRole(

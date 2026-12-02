@@ -30,8 +30,8 @@ pragma language_version >= 0.28.0;
  * To restrict access to a circuit, use {assertOnlyRole}:
  *
  * ```compact
- * circuit foo(): [] {
- *  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+ * circuit foo(secretKey: Bytes<32>): [] {
+ *  const caller = AuthPrfPseudonym_authenticate(_callerSalt, secretKey);
  *  AccessControl_assertOnlyRole(caller, MY_ROLE);
  *  // ... rest of circuit logic
  * }

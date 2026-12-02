@@ -38,9 +38,9 @@ pragma language_version >= 0.28.0;
  * @dev Authenticators:
  * An authenticator is a module that produces a `Caller`. By convention it
  * exports:
- * - `authenticate(salt): Caller`, which derives the caller's account under
- *   `salt`. The salt is per deployment, never per module, so one deployment
- *   gives one account to every module that takes a caller.
+ * - `authenticate(salt, secretKey): Caller`, which derives the caller's
+ *   account under `salt`. The salt is per deployment, never per module, so
+ *   one deployment gives one account to every module that takes a caller.
  * - A pure `deriveIdentifier`, so a client computes the same identifier
  *   off-chain.
  *
@@ -70,8 +70,8 @@ pragma language_version >= 0.28.0;
  * export circuit assertOnlyOwner(caller: Caller): [] { ... }
  *
  * // Deployed contract: authenticate inside the circuit.
- * export circuit withdraw(value: Uint<128>): [] {
- *   const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+ * export circuit withdraw(value: Uint<128>, secretKey: Bytes<32>): [] {
+ *   const caller = AuthPrfPseudonym_authenticate(_callerSalt, secretKey);
  *   Ownable_assertOnlyOwner(caller);
  *   ...
  * }

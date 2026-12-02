@@ -80,7 +80,7 @@ const NOTE: Note = { value: 100n, nonce: 7n };
 const FIELD_KEY =
   262435359501940701077170570879675701887870845687505442111448399011781289948n;
 
-/** The preset suite's account for Alice, `deriveIdentifier(ALICE_SK, SALT)`. */
+/** The preset suite's account for Alice, `deriveIdentifier(SALT, ALICE_SK)`. */
 const ACCOUNT: Identifier = {
   is_left: true,
   left: fromHex(

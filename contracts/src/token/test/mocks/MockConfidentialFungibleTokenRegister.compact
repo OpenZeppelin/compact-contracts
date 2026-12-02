@@ -12,6 +12,8 @@ import "../../../crypto/ElGamal" prefix ElGamal_;
 export { ElGamal_Ciphertext };
 export { CFT__encryptionKeys, CFT__balances };
 
+witness wit_SecretKey(): Bytes<32>;
+
 constructor(
     name_: Opaque<"string">,
     symbol_: Opaque<"string">,
@@ -22,7 +24,7 @@ constructor(
 
 export circuit registerWithKey(pk: JubjubPoint): Bytes<32> {
   return CFT_registerWithKey(
-    AuthPrfPseudonym_authenticate(pad(32, "MockCFTRegister")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockCFTRegister"), wit_SecretKey()),
     pk
   );
 }

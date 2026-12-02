@@ -14,7 +14,10 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HashCommitmentSimulator } from './simulators/HashCommitmentSimulator.js';
+import {
+  HashCommitmentSimulator,
+  type TupleMessage,
+} from './simulators/HashCommitmentSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type
@@ -30,10 +33,42 @@ const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 /** A `Field` message in `[0, P - 1]`. */
 const field = () => fc.bigInt({ min: 0n, max: P - 1n });
 
+/** A `Uint<128>`, the first field of a tuple message. */
+const uint128 = () => fc.bigInt({ min: 0n, max: (1n << 128n) - 1n });
+
+/**
+ * A `[Uint<128>, Either<Bytes<32>, ContractAddress>]` message, the inactive
+ * arm free.
+ */
+const tupleMessage = () =>
+  fc.tuple(
+    uint128(),
+    fc.record({
+      is_left: fc.boolean(),
+      left: bytes32(),
+      right: fc.record({ bytes: bytes32() }),
+    }),
+  );
+
 /** Which one of the three inputs a separation property moves. */
 const component = () => fc.constantFrom('domain', 'message', 'randomness');
 
+/** As {@link component}, with the tuple message split into its fields. */
+const tupleComponent = () =>
+  fc.constantFrom('domain', 'value', 'flag', 'left', 'right', 'randomness');
+
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/** Every input of a tuple call by value, so two calls compare. */
+const renderTuple = (d: Uint8Array, m: TupleMessage, r: Uint8Array): string =>
+  [
+    hex(d),
+    m[0],
+    m[1].is_left,
+    hex(m[1].left),
+    hex(m[1].right.bytes),
+    hex(r),
+  ].join(':');
 
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 100;
 
@@ -72,6 +107,27 @@ describe('HashCommitment property: layout', () => {
         );
         expect(digest).toStrictEqual(await commitment.refHashOfField(d, m, r));
       }),
+      { numRuns: PROPERTY_RUNS },
+    );
+  });
+
+  it('should match both references over a tuple for any tag, message and randomness', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        bytes32(),
+        tupleMessage(),
+        bytes32(),
+        async (d, m, r) => {
+          const digest = await commitment.commitOfTuple(d, m, r);
+
+          expect(digest).toStrictEqual(
+            await commitment.refCommitOfTuple(d, m, r),
+          );
+          expect(digest).toStrictEqual(
+            await commitment.refHashOfTuple(d, m, r),
+          );
+        },
+      ),
       { numRuns: PROPERTY_RUNS },
     );
   });
@@ -136,6 +192,42 @@ describe('HashCommitment property: separation', () => {
 
           expect(hex(await commitment.commitOfField(d, m, r))).not.toBe(
             hex(await commitment.commitOfField(next.d, next.m, next.r)),
+          );
+        },
+      ),
+      { numRuns: PROPERTY_RUNS },
+    );
+  });
+
+  it('should move the commitment over a tuple when any one input or message field changes', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        tupleComponent(),
+        bytes32(),
+        tupleMessage(),
+        bytes32(),
+        bytes32(),
+        uint128(),
+        async (moved, d, m, r, otherBytes, otherValue) => {
+          const [value, either] = m;
+          const next = {
+            d: moved === 'domain' ? otherBytes : d,
+            m: [
+              moved === 'value' ? otherValue : value,
+              {
+                is_left: moved === 'flag' ? !either.is_left : either.is_left,
+                left: moved === 'left' ? otherBytes : either.left,
+                right: {
+                  bytes: moved === 'right' ? otherBytes : either.right.bytes,
+                },
+              },
+            ] satisfies TupleMessage,
+            r: moved === 'randomness' ? otherBytes : r,
+          };
+          fc.pre(renderTuple(next.d, next.m, next.r) !== renderTuple(d, m, r));
+
+          expect(hex(await commitment.commitOfTuple(d, m, r))).not.toBe(
+            hex(await commitment.commitOfTuple(next.d, next.m, next.r)),
           );
         },
       ),

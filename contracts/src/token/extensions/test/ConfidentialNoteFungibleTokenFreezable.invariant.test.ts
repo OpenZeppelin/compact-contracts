@@ -48,7 +48,7 @@ const bytes32 = (label: string): Uint8Array => {
 
 const party = (label: Name): Party => {
   const sk = bytes32(label);
-  return { sk, pk: composed.deriveIdentifier(sk, NOTE_SALT) };
+  return { sk, pk: composed.deriveIdentifier(NOTE_SALT, sk) };
 };
 
 const PARTIES: Record<Name, Party> = {

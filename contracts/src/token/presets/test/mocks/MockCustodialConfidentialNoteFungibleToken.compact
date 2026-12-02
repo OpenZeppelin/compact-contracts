@@ -13,21 +13,25 @@ import "../../CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Core_Note, Token_Audit_AuditRecord, Token_Audit_RecoveredRecord };
+export { Token_Note, Token_AuditRecord, Token_RecoveredRecord };
 
 export {
   Token__issuerSalt,
   Token__noteSalt,
-  Token_Core__commitments,
-  Token_Core__nullifiers,
-  Token_Core__issuedNonces,
-  Token_Ownable__owner,
-  Token_Ownable__isInitialized,
-  Token_AllowlistPrivate__allowed,
-  Token_AllowlistPrivate__members,
-  Token_Freezelist__frozen,
-  Token_Audit__auditTrails,
+  Token__commitments,
+  Token__nullifiers,
+  Token__issuedNonces,
+  Token__owner,
+  Token__isInitialized,
+  Token__allowed,
+  Token__members,
+  Token__frozen,
+  Token__auditTrails,
 };
+
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Seed(): Bytes<32>;
 
 /**
  * @description `inits` is a param for testing: how many times the
@@ -53,65 +57,67 @@ export circuit mint(
   value: Uint<128>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
-): Token_Core_Note {
-  return Token_mint(recipientPk, value, recipientAllowPath, auditKey);
+): Token_Note {
+  return Token_mint(recipientPk, value, recipientAllowPath, auditKey, wit_SecretKey(), wit_Seed());
 }
 
 export circuit transfer(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
-): [Token_Core_Note, Token_Core_Note] {
-  return Token_transfer(recipientPk, value, note, path, recipientAllowPath, auditKey);
+): [Token_Note, Token_Note] {
+  return Token_transfer(
+    recipientPk, value, note, path, recipientAllowPath, auditKey, wit_SecretKey(), wit_Seed()
+  );
 }
 
 export circuit burn(
   value: Uint<128>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
-): Token_Core_Note {
-  return Token_burn(value, note, path, auditKey);
+): Token_Note {
+  return Token_burn(value, note, path, auditKey, wit_SecretKey(), wit_Seed());
 }
 
 export circuit seize(
   targetPk: Either<Bytes<32>, ContractAddress>,
   recoveryPk: Either<Bytes<32>, ContractAddress>,
-  note: Token_Core_Note,
+  note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
-): Token_Core_Note {
-  return Token_seize(targetPk, recoveryPk, note, path, auditKey);
+): Token_Note {
+  return Token_seize(targetPk, recoveryPk, note, path, auditKey, wit_SecretKey(), wit_Seed());
 }
 
 export circuit addAuditor(auditKey: JubjubPoint): [] {
-  Token_addAuditor(auditKey);
+  Token_addAuditor(auditKey, wit_SecretKey());
 }
 
 export circuit removeAuditor(auditKey: JubjubPoint): [] {
-  Token_removeAuditor(auditKey);
+  Token_removeAuditor(auditKey, wit_SecretKey());
 }
 
 export circuit allow(account: Either<Bytes<32>, ContractAddress>): [] {
-  Token_allow(account);
+  Token_allow(account, wit_SecretKey());
 }
 
 export circuit disallow(
   account: Either<Bytes<32>, ContractAddress>,
   path: Vector<32, MerkleTreePathEntry>,
 ): [] {
-  Token_disallow(account, path);
+  Token_disallow(account, path, wit_SecretKey());
 }
 
 export circuit freeze(nullifier: Bytes<32>): [] {
-  Token_freeze(nullifier);
+  Token_freeze(nullifier, wit_SecretKey());
 }
 
 export circuit unfreeze(nullifier: Bytes<32>): [] {
-  Token_unfreeze(nullifier);
+  Token_unfreeze(nullifier, wit_SecretKey());
 }
 
 export circuit isFrozen(nullifier: Bytes<32>): Boolean {
@@ -121,7 +127,7 @@ export circuit isFrozen(nullifier: Bytes<32>): Boolean {
 export circuit transferOwnership(
   newOwner: Either<Bytes<32>, ContractAddress>,
 ): [] {
-  Token_transferOwnership(newOwner);
+  Token_transferOwnership(newOwner, wit_SecretKey());
 }
 
 export circuit owner(): Either<Bytes<32>, ContractAddress> {
@@ -129,20 +135,20 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
 }
 
 export pure circuit deriveIdentifier(
-  secretKey: Bytes<32>,
   salt: Bytes<32>,
+  secretKey: Bytes<32>,
 ): Either<Bytes<32>, ContractAddress> {
-  return Token_deriveIdentifier(secretKey, salt);
+  return Token_deriveIdentifier(salt, secretKey);
 }
 
 export pure circuit commitOf(
-  note: Token_Core_Note,
+  note: Token_Note,
   pk: Either<Bytes<32>, ContractAddress>,
 ): Bytes<32> {
   return Token_commitOf(note, pk);
 }
 
-export pure circuit nullifierOf(note: Token_Core_Note): Bytes<32> {
+export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
   return Token_nullifierOf(note);
 }
 
@@ -151,8 +157,8 @@ export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<3
 }
 
 export pure circuit readAuditRecord(
-  record: Token_Audit_AuditRecord,
+  record: Token_AuditRecord,
   auditScalar: JubjubScalar,
-): Token_Audit_RecoveredRecord {
+): Token_RecoveredRecord {
   return Token_readAuditRecord(record, auditScalar);
 }

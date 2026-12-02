@@ -4,8 +4,9 @@
 // `_disallow` are ungated, so anyone can create value or edit the list. DO NOT
 // deploy this mock.
 //
-// Spends authenticate the caller under `_noteSalt` and take the note, its
-// path and the allowlist paths as arguments.
+// Spends authenticate the caller under `_noteSalt` with `wit_SecretKey` and
+// take the note, its path and the allowlist paths as arguments. Every core
+// call reads its seed from `wit_Seed`.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -30,6 +31,10 @@ export {
 // The salt holders authenticate under.
 sealed ledger _noteSalt: Bytes<32>;
 
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Seed(): Bytes<32>;
+
 constructor(noteSalt: Bytes<32>) {
   _noteSalt = disclose(noteSalt);
 }
@@ -51,7 +56,7 @@ export circuit mint(
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
 ): Core_Note {
   Allowlist_assertAllowed(recipientPk, recipientAllowPath);
-  return Core__mint(recipientPk, value);
+  return Core__mint(recipientPk, value, wit_Seed());
 }
 
 export circuit transfer(
@@ -62,10 +67,10 @@ export circuit transfer(
   spenderAllowPath: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
 ): [Core_Note, Core_Note] {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt);
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
   Allowlist_assertAllowed(recipientPk, recipientAllowPath);
-  return Core__transfer(caller.identifier, recipientPk, value, note, path);
+  return Core__transfer(caller.identifier, recipientPk, value, note, path, wit_Seed());
 }
 
 export circuit burn(
@@ -74,16 +79,16 @@ export circuit burn(
   path: Vector<32, MerkleTreePathEntry>,
   spenderAllowPath: Vector<32, MerkleTreePathEntry>,
 ): Core_Note {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt);
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
-  return Core__burn(caller.identifier, value, note, path);
+  return Core__burn(caller.identifier, value, note, path, wit_Seed());
 }
 
 export pure circuit deriveIdentifier(
-  secretKey: Bytes<32>,
   salt: Bytes<32>,
+  secretKey: Bytes<32>,
 ): Either<Bytes<32>, ContractAddress> {
-  return AuthPrfPseudonym_deriveIdentifier(secretKey, salt);
+  return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
 }
 
 export pure circuit commitOf(

@@ -12,13 +12,16 @@ import CompactStandardLibrary;
 import { IdentifierCommitment } from "../../../identifier/extensions/IdentifierCommitment";
 
 import "../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../crypto/randomness/RandBlinding" prefix RandBlinding_;
 import "../../ShieldedAccessControl" prefix ShieldedAccessControl_;
 
 export { MerkleTreePath,
          ShieldedAccessControl__operatorRoles,
          ShieldedAccessControl__roleCommitmentNullifiers,
          ShieldedAccessControl__adminRoles };
+
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Blinding(): Bytes<32>;
 
 /**
  * @description `isInit` is a param for testing.
@@ -39,17 +42,17 @@ export pure circuit DEFAULT_ADMIN_ROLE(): ShieldedAccessControl_RoleIdentifier {
 
 export circuit assertOnlyRole(role: ShieldedAccessControl_RoleIdentifier): [] {
   ShieldedAccessControl_assertOnlyRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role
+    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt, wit_SecretKey()),
+    role,
+    wit_Blinding()
   );
 }
 
 export circuit canProveRole(role: ShieldedAccessControl_RoleIdentifier): Boolean {
   return ShieldedAccessControl_canProveRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role
+    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt, wit_SecretKey()),
+    role,
+    wit_Blinding()
   );
 }
 
@@ -58,10 +61,10 @@ export circuit grantRole(
                  accountCommitment: IdentifierCommitment
                  ): [] {
   ShieldedAccessControl_grantRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
+    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt, wit_SecretKey()),
     role,
-    accountCommitment
+    accountCommitment,
+    wit_Blinding()
   );
 }
 
@@ -77,10 +80,10 @@ export circuit renounceRole(
                  accountCommitmentConfirmation: IdentifierCommitment
                  ): [] {
   ShieldedAccessControl_renounceRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
+    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt, wit_SecretKey()),
     role,
-    accountCommitmentConfirmation
+    accountCommitmentConfirmation,
+    wit_Blinding()
   );
 }
 
@@ -89,10 +92,10 @@ export circuit revokeRole(
                  accountCommitment: IdentifierCommitment
                  ): [] {
   ShieldedAccessControl_revokeRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
+    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt, wit_SecretKey()),
     role,
-    accountCommitment
+    accountCommitment,
+    wit_Blinding()
   );
 }
 
@@ -132,7 +135,7 @@ export pure circuit computeNullifier(
 
 export pure circuit computeAccountCommitment(
                       account: Bytes<32>,
-                      blinding: RandBlinding_Blinding
+                      blinding: Bytes<32>
                       ): IdentifierCommitment {
   return ShieldedAccessControl_computeAccountCommitment(account, blinding);
 }

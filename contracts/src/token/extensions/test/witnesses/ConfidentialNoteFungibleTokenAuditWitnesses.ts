@@ -5,7 +5,7 @@ import { getRandomValues } from 'node:crypto';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 
 /**
- * The audit witness's private input. The extension has one witness and no
+ * The seed witness's private input. The mock reads one witness and holds no
  * private state, so this holds only the knob a spec may turn.
  */
 export type AuditWallet = {
@@ -28,7 +28,7 @@ export const ConfidentialNoteFungibleTokenAuditPrivateState = {
 };
 
 export interface IConfidentialNoteFungibleTokenAuditWitnesses<L, P> {
-  wit_RandPrfExpandSeed(context: WitnessContext<L, P>): [P, Uint8Array];
+  wit_Seed(context: WitnessContext<L, P>): [P, Uint8Array];
 }
 
 /**
@@ -41,7 +41,7 @@ export const ConfidentialNoteFungibleTokenAuditWitnesses = <
 >(
   wallet: AuditWallet,
 ): IConfidentialNoteFungibleTokenAuditWitnesses<L, P> => ({
-  wit_RandPrfExpandSeed(context) {
+  wit_Seed(context) {
     return [
       context.privateState,
       wallet.auditSeed ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),

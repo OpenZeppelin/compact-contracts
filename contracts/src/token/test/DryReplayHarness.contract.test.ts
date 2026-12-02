@@ -13,72 +13,70 @@
  * concurrency matrix uses those answers; it does not check them.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDryHarness } from '#test-utils/concurrency/DryReplayHarness.js';
 import {
-  createParties,
-  labelledSecret,
-} from '#test-utils/concurrency/parties.js';
-import {
-  pureCircuits as core,
   ledger,
   Contract as MockCore,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  ConfidentialNoteFungibleTokenWitnesses,
-  createNoteWallet,
-  INSTANCE_SALT,
-  type Note,
-  type NoteWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+  freshSeed,
+  PARTY_KEYS,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import type { Note } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 type PrivateState = Record<string, never>;
 
-const ALICE = core.derivePk(labelledSecret('alice'), INSTANCE_SALT);
-const BOB = core.derivePk(labelledSecret('bob'), INSTANCE_SALT);
+const ALICE = PARTY_KEYS.alice;
+const BOB = PARTY_KEYS.bob;
 
 const NOTE_VALUE = 100n;
 
-const noteParties = () =>
-  createParties<NoteWallet, MockCore<PrivateState>>(['alice', 'bob'], {
-    wallet: (label) => {
-      const wallet = createNoteWallet();
-      wallet.secretKey = labelledSecret(label);
-      return wallet;
-    },
-    contract: (wallet) =>
-      new MockCore(ConfidentialNoteFungibleTokenWitnesses(wallet)),
-  });
-
 describe('DryReplayHarness against real state', () => {
   let harness: Awaited<ReturnType<typeof createDryHarness<PrivateState>>>;
-  let wallets: Record<string, NoteWallet>;
+  let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+  let held: Note;
+
+  beforeAll(async () => {
+    utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+  });
 
   beforeEach(async () => {
-    const { parties, contracts } = noteParties();
-    wallets = { alice: parties.alice.wallet, bob: parties.bob.wallet };
     harness = await createDryHarness({
-      contracts,
+      contracts: {
+        alice: new MockCore<PrivateState>({}),
+        bob: new MockCore<PrivateState>({}),
+      },
       privateState: {},
-      constructorArgs: [INSTANCE_SALT],
     });
   });
 
-  /** Mints a note to `ownerPk` and arms `actor` to spend it. */
+  /** Mints a note to `ownerPk` and holds it for the next spend. */
   const mintTo = async (actor: string, ownerPk: bigint): Promise<Note> => {
-    const note = await harness.apply<Note>({
+    held = await harness.apply<Note>({
       actor,
       circuitId: '_mint',
-      args: [ownerPk, NOTE_VALUE],
+      args: [ownerPk, NOTE_VALUE, freshSeed()],
     });
-    wallets[actor].inputNote = note;
-    return note;
+    return held;
   };
 
-  const spend = (actor: string, ownerPk: bigint) => ({
+  /** `_consumeNote` of the held note, with its path at the current state. */
+  const spend = async (actor: string, ownerPk: bigint) => ({
     actor,
     circuitId: '_consumeNote',
-    args: [ownerPk],
+    args: [
+      held,
+      ownerPk,
+      await pathFor(
+        state(),
+        (note, pk) => utils.commitOfField(note, pk),
+        held,
+        ownerPk,
+      ),
+    ],
   });
 
   const mintNote = (actor: string, nonce: bigint, ownerPk: bigint) => ({
@@ -110,8 +108,8 @@ describe('DryReplayHarness against real state', () => {
   it('should reject a second build that pinned the same nullifier', async () => {
     await mintTo('alice', ALICE);
     const snapshot = await harness.snapshot();
-    const first = await harness.build(spend('alice', ALICE), snapshot);
-    const second = await harness.build(spend('alice', ALICE), snapshot);
+    const first = await harness.build(await spend('alice', ALICE), snapshot);
+    const second = await harness.build(await spend('alice', ALICE), snapshot);
 
     await harness.land(first);
     const attempt = await harness.attempt(second);
@@ -140,7 +138,7 @@ describe('DryReplayHarness against real state', () => {
   it('should rethrow a transcript that fails against its own build snapshot', async () => {
     await mintTo('alice', ALICE);
     const snapshot = await harness.snapshot();
-    const pending = await harness.build(spend('alice', ALICE), snapshot);
+    const pending = await harness.build(await spend('alice', ALICE), snapshot);
 
     await harness.land(pending);
     // Repointing the build snapshot at the post-spend state leaves the

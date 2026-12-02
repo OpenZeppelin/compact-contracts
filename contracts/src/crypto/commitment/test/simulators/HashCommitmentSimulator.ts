@@ -13,6 +13,12 @@ export type HashCommitmentPrivateState = Record<string, never>;
 export const HashCommitmentPrivateState: HashCommitmentPrivateState = {};
 export const HashCommitmentWitnesses = () => ({});
 
+/** `[Uint<128>, Either<Bytes<32>, ContractAddress>]` as the artifact types it. */
+export type TupleMessage = [
+  bigint,
+  { is_left: boolean; left: Uint8Array; right: { bytes: Uint8Array } },
+];
+
 /**
  * Type constructor args
  */
@@ -71,6 +77,18 @@ export class HashCommitmentSimulator extends HashCommitmentSimulatorBase {
     return this.circuits.impure.commitOfField(domain, message, randomness);
   }
 
+  /**
+   * @description `HashCommitment.commit` over a
+   * `[Uint<128>, Either<Bytes<32>, ContractAddress>]` message.
+   */
+  public commitOfTuple(
+    domain: Uint8Array,
+    message: TupleMessage,
+    randomness: Uint8Array,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.commitOfTuple(domain, message, randomness);
+  }
+
   /** @description `persistentCommit` reference for {@link commitOfBytes}. */
   public refCommitOfBytes(
     domain: Uint8Array,
@@ -89,6 +107,15 @@ export class HashCommitmentSimulator extends HashCommitmentSimulatorBase {
     return this.circuits.impure.refCommitOfField(domain, message, randomness);
   }
 
+  /** @description `persistentCommit` reference for {@link commitOfTuple}. */
+  public refCommitOfTuple(
+    domain: Uint8Array,
+    message: TupleMessage,
+    randomness: Uint8Array,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.refCommitOfTuple(domain, message, randomness);
+  }
+
   /** @description `persistentHash` reference for {@link commitOfBytes}. */
   public refHashOfBytes(
     domain: Uint8Array,
@@ -105,5 +132,14 @@ export class HashCommitmentSimulator extends HashCommitmentSimulatorBase {
     randomness: Uint8Array,
   ): Promise<Uint8Array> {
     return this.circuits.impure.refHashOfField(domain, message, randomness);
+  }
+
+  /** @description `persistentHash` reference for {@link commitOfTuple}. */
+  public refHashOfTuple(
+    domain: Uint8Array,
+    message: TupleMessage,
+    randomness: Uint8Array,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.refHashOfTuple(domain, message, randomness);
   }
 }

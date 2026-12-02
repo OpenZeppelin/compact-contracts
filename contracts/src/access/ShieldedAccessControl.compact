@@ -81,9 +81,9 @@ pragma language_version >= 0.28.0;
  * To restrict access to a circuit, use {assertOnlyRole}:
  *
  * ```compact
- * circuit foo(): [] {
- *  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
- *  ShieldedAccessControl_assertOnlyRole(caller, RandBlinding_read(), MY_ROLE as ShieldedAccessControl_RoleIdentifier);
+ * circuit foo(secretKey: Bytes<32>, secretBlinding: Bytes<32>): [] {
+ *  const caller = AuthPrfPseudonym_authenticate(_callerSalt, secretKey);
+ *  ShieldedAccessControl_assertOnlyRole(caller, MY_ROLE as ShieldedAccessControl_RoleIdentifier, secretBlinding);
  *  // ... rest of circuit logic
  * }
  * ```
@@ -140,6 +140,10 @@ pragma language_version >= 0.28.0;
  * - Credential requirements are documented in the authenticator the contract composes. Proving
  *   a role needs both the key behind the account and the blinding. Loss of either prevents role
  *   holders and admins from proving access.
+ * - `secretBlinding` is 32 bytes from a CSPRNG, secret, and the same for as long as an
+ *   `accountCommitment` made with it is in use. A parameter named `secret...` is sensitive: the
+ *   composing contract takes it as a circuit argument, or reads it from a witness it declares.
+ *   Never use one blinding in two contracts: it can link the holder across them.
  * - Role checks trust the `caller` they are given. Produce it with an authenticator
  *   inside the composing circuit. An exported circuit that accepts a caller lets the
  *   transaction sender choose who passes the check.
@@ -180,7 +184,6 @@ module ShieldedAccessControl {
 
   import { Caller, IdentifierKind } from "../identifier/Identifier";
   import { IdentifierCommitment } from "../identifier/extensions/IdentifierCommitment";
-  import { Blinding } from "../crypto/randomness/RandBlinding";
 
   import "../identifier/Identifier" prefix Identifier_;
   import "../identifier/extensions/IdentifierCommitment" prefix IdentifierCommitment_;
@@ -331,10 +334,10 @@ module ShieldedAccessControl {
    *
    * Requirements:
    *
-   * - `caller` must prove ownership of `role` under `blinding`.
+   * - `caller` must prove ownership of `role` under `secretBlinding`.
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    * - Contract is initialized.
    *
    * Disclosures:
@@ -344,18 +347,18 @@ module ShieldedAccessControl {
    * - A nullifier for the respective role commitment.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {[]} - Empty tuple.
    */
   export circuit assertOnlyRole(
                    caller: Caller,
-                   blinding: Blinding,
-                   role: RoleIdentifier
+                   role: RoleIdentifier,
+                   secretBlinding: Bytes<32>
                    ): [] {
     assertInitialized();
-    assert(_uncheckedCanProveRole(caller, blinding, role), "ShieldedAccessControl: unauthorized account");
+    assert(_uncheckedCanProveRole(caller, role, secretBlinding), "ShieldedAccessControl: unauthorized account");
   }
 
   /**
@@ -369,7 +372,7 @@ module ShieldedAccessControl {
    *
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    * - Contract is initialized.
    *
    * Disclosures:
@@ -379,18 +382,18 @@ module ShieldedAccessControl {
    * - A nullifier for the respective role commitment.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {Boolean} - A boolean determining if a caller successfully proved ownership of `role`
    */
   export circuit canProveRole(
                    caller: Caller,
-                   blinding: Blinding,
-                   role: RoleIdentifier
+                   role: RoleIdentifier,
+                   secretBlinding: Bytes<32>
                    ): Boolean {
     assertInitialized();
-    return _uncheckedCanProveRole(caller, blinding, role);
+    return _uncheckedCanProveRole(caller, role, secretBlinding);
   }
 
   /**
@@ -406,7 +409,7 @@ module ShieldedAccessControl {
    *
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    *
    * Disclosures:
    *
@@ -415,17 +418,17 @@ module ShieldedAccessControl {
    * - A nullifier for the respective role commitment.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {Boolean} - A boolean determining if a caller successfully proved ownership of `role`
    */
   circuit _uncheckedCanProveRole(
             caller: Caller,
-            blinding: Blinding,
-            role: RoleIdentifier
+            role: RoleIdentifier,
+            secretBlinding: Bytes<32>
             ): Boolean {
-    return _validateRole(role, _computeAccountCommitment(caller, blinding));
+    return _validateRole(role, _computeAccountCommitment(caller, secretBlinding));
   }
 
   /**
@@ -438,11 +441,11 @@ module ShieldedAccessControl {
    *
    * Requirements:
    *
-   * - caller must prove they're an admin for `role` under `blinding`.
+   * - caller must prove they're an admin for `role` under `secretBlinding`.
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    * - Contract is initialized.
    *
    * Disclosures:
@@ -453,21 +456,21 @@ module ShieldedAccessControl {
    * - A role identifier.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
    * @param {IdentifierCommitment} accountCommitment - The holder's account commitment, computed off-chain by the
    * grantee with {computeAccountCommitment}.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {[]} - Empty tuple.
    */
   export circuit grantRole(
                    caller: Caller,
-                   blinding: Blinding,
                    role: RoleIdentifier,
-                   accountCommitment: IdentifierCommitment
+                   accountCommitment: IdentifierCommitment,
+                   secretBlinding: Bytes<32>
                    ): [] {
     // Initialization check performed in assertOnlyRole
-    assertOnlyRole(caller, blinding, getRoleAdmin(role));
+    assertOnlyRole(caller, getRoleAdmin(role), secretBlinding);
     _updateRole(role, accountCommitment, UpdateType.Grant);
   }
 
@@ -524,10 +527,10 @@ module ShieldedAccessControl {
    * Requirements:
    *
    * - `caller` must not be a contract.
-   * - `accountCommitmentConfirmation` must match the account commitment computed from `caller` and `blinding`.
+   * - `accountCommitmentConfirmation` must match the account commitment computed from `caller` and `secretBlinding`.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    * - Contract is initialized.
    *
    * Disclosures:
@@ -535,21 +538,21 @@ module ShieldedAccessControl {
    * - A nullifier for the respective role commitment.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
-   * @param {IdentifierCommitment} accountCommitmentConfirmation - The caller's account commitment, must match the one computed from `caller` and `blinding`.
+   * @param {IdentifierCommitment} accountCommitmentConfirmation - The caller's account commitment, must match the one computed from `caller` and `secretBlinding`.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {[]} - Empty tuple.
    */
   export circuit renounceRole(
                    caller: Caller,
-                   blinding: Blinding,
                    role: RoleIdentifier,
-                   accountCommitmentConfirmation: IdentifierCommitment
+                   accountCommitmentConfirmation: IdentifierCommitment,
+                   secretBlinding: Bytes<32>
                    ): [] {
     assertInitialized();
 
-    assert(accountCommitmentConfirmation == _computeAccountCommitment(caller, blinding),
+    assert(accountCommitmentConfirmation == _computeAccountCommitment(caller, secretBlinding),
            "ShieldedAccessControl: bad confirmation"
            );
 
@@ -566,11 +569,11 @@ module ShieldedAccessControl {
    *
    * Requirements:
    *
-   * - caller must prove they're an admin for `role` under `blinding`.
+   * - caller must prove they're an admin for `role` under `secretBlinding`.
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    * - Contract is initialized.
    *
    * Disclosures:
@@ -581,21 +584,21 @@ module ShieldedAccessControl {
    * - A role identifier.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
    * @param {RoleIdentifier} role - The role identifier.
    * @param {IdentifierCommitment} accountCommitment - The holder's account commitment, computed off-chain by the
    * grantee with {computeAccountCommitment}.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @return {[]} - Empty tuple.
    */
   export circuit revokeRole(
                    caller: Caller,
-                   blinding: Blinding,
                    role: RoleIdentifier,
-                   accountCommitment: IdentifierCommitment
+                   accountCommitment: IdentifierCommitment,
+                   secretBlinding: Bytes<32>
                    ): [] {
     // Initialization check performed in assertOnlyRole
-    assertOnlyRole(caller, blinding, getRoleAdmin(role));
+    assertOnlyRole(caller, getRoleAdmin(role), secretBlinding);
     _updateRole(role, accountCommitment, UpdateType.Revoke);
   }
 
@@ -837,26 +840,26 @@ module ShieldedAccessControl {
    * @description Computes the `accountCommitment` of `caller` from their account and their blinding factor.
    *
    * ## Derivation
-   * `persistentCommit` over `{accountDomain, account}` with `blinding`, where `accountDomain` is
+   * `persistentCommit` over `{accountDomain, account}` with `secretBlinding`, where `accountDomain` is
    * `"ShieldedAccessControl:account"` (padded to 32 bytes).
    *
    * - `account`: The `left` of the caller's account, a `Bytes<32>`. A contract caller is rejected.
-   * - `blinding`: The caller's secret blinding factor, a `Bytes<32>`.
+   * - `secretBlinding`: The caller's secret blinding factor, a `Bytes<32>`.
    *
    * Requirements:
    *
    * - `caller` is not the zero account.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    *
    * @param {Caller} caller - The authenticated caller.
-   * @param {Bytes<32>} blinding - The caller's blinding factor.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
    *
    * @returns {IdentifierCommitment} accountCommitment - The computed account commitment.
    */
-  circuit _computeAccountCommitment(caller: Caller, blinding: Blinding): IdentifierCommitment {
+  circuit _computeAccountCommitment(caller: Caller, secretBlinding: Bytes<32>): IdentifierCommitment {
     const id = Identifier_unpack(caller.identifier);
     assert(id.kind == IdentifierKind.Key, "ShieldedAccessControl: contract caller");
-    return computeAccountCommitment(id.bytes, blinding);
+    return computeAccountCommitment(id.bytes, secretBlinding);
   }
 
   /**
@@ -864,7 +867,7 @@ module ShieldedAccessControl {
    * and hands it to the admin for {grantRole}, so the admin never sees the blinding factor.
    * Gives the same result as the in-circuit derivation for the same inputs.
    *
-   * @warning The `blinding` is a secret. Anyone who learns it and the account can recompute the
+   * @warning The `secretBlinding` is a secret. Anyone who learns it and the account can recompute the
    * holder's role commitments and nullifiers.
    *
    * ## Derivation
@@ -873,23 +876,23 @@ module ShieldedAccessControl {
    * Requirements:
    *
    * - `account` is not zero.
-   * - `blinding` is not zero.
+   * - `secretBlinding` is not zero.
    *
    * @param {Bytes<32>} account - The `left` of the holder's account.
-   * @param {Bytes<32>} blinding - The holder's blinding factor.
+   * @param {Bytes<32>} secretBlinding - The holder's blinding factor.
    *
    * @returns {IdentifierCommitment} accountCommitment - The computed account commitment.
    */
   export pure circuit computeAccountCommitment(
                         account: Bytes<32>,
-                        blinding: Blinding
+                        secretBlinding: Bytes<32>
                         ): IdentifierCommitment {
     assert(account != default<Bytes<32>>, "ShieldedAccessControl: zero account");
-    assert(blinding as Bytes<32> != default<Bytes<32>>, "ShieldedAccessControl: zero blinding");
+    assert(secretBlinding != default<Bytes<32>>, "ShieldedAccessControl: zero blinding");
     return IdentifierCommitment_commit(
              pad(32, "ShieldedAccessControl:account"),
              account,
-             blinding as Bytes<32>
+             secretBlinding
            );
   }
 }

@@ -29,10 +29,11 @@ pragma language_version >= 0.28.0;
  * - `cm` is a hash commitment. `nonce` is its hiding randomness.
  * - `nf` and `tag` are one PRF keyed by `nonce`, evaluated at two domain
  *   tags. Without the nonce, neither links to the other or to `cm`.
- * - A default output nonce is `RandPrfExpand.derive` reduced to a `Field`.
- *   Its slot tag keeps the outputs of one call apart, and its context
- *   scopes a repeated seed: the recipient for a mint, the spent note's
- *   nonce for a change note, and both for a transfer's recipient note.
+ * - A default output nonce is `PrfExpand.expand` under the caller's
+ *   `secretSeed`, reduced to a `Field`. Its slot tag keeps the outputs of one
+ *   call apart, and its context scopes a repeated seed: the recipient for a
+ *   mint, the spent note's nonce for a change note, and both for a
+ *   transfer's recipient note.
  * - Every hash covers its fields' Compact encodings in order, with no
  *   names and no boundaries. Do not reimplement one: `commitOf`,
  *   `nullifierOf` and `issuedTagOf` are pure circuits of
@@ -97,8 +98,8 @@ pragma language_version >= 0.28.0;
  *   knows a nonce derives the same nullifier and can race the owner for the
  *   single spend. This is also what lets a composer offer escrow-free
  *   clawback: two spends race for one `nf`, first to land wins.
- * - Freshness: the seed behind default nonces is `RandPrfExpand`'s, and it
- *   MUST be fresh and secret per circuit call. A zero seed is rejected.
+ * - Freshness: the `secretSeed` behind default nonces MUST be fresh and
+ *   secret per circuit call. A zero seed is rejected.
  *   Outputs bind their context, and `_mintNote` rejects an already-issued
  *   nonce, so a repeated seed fails loudly instead of producing a dead
  *   note. A note handed to another party also binds its recipient, so a
@@ -126,13 +127,14 @@ pragma language_version >= 0.28.0;
  *   suite for the exhaustive pairwise matrix.
  *
  * @notice Scope:
- * Note machinery and the token's display metadata: no roles and no identity,
- * and it declares no witness. `initialize` sets the metadata and nothing
- * else: no note circuit depends on it. Every spend circuit takes the
+ * Note machinery and the token's display metadata: no roles, no identity,
+ * and no witness, direct or inherited. `initialize` sets the metadata and
+ * nothing else: no note circuit depends on it. Every spend circuit takes the
  * spender's `pk`, the note it consumes and that note's Merkle path as
  * arguments: the composer authenticates the caller, maps it to a `pk` and
- * passes it in. Created notes return to the caller as a private result and
- * reach recipients out of band.
+ * passes it in. `_mint`, `_transfer` and `_burn` also take the `secretSeed`
+ * their nonces expand from. Created notes return to the caller as a private
+ * result and reach recipients out of band.
  *
  * @notice Metadata:
  * - `initialize` sets a name, a symbol and a decimals count from the
@@ -146,7 +148,10 @@ pragma language_version >= 0.28.0;
  * @notice Client-side duties:
  * - Identity: derive `pk` the way the composing contract documents, and share
  *   it out of band.
- * - Implement `RandPrfExpand`'s seed witness. The core declares none.
+ * - Randomness: pass `_mint`, `_transfer` and `_burn` a `secretSeed` of 32
+ *   bytes from a CSPRNG, secret and fresh for each call. A parameter named
+ *   `secret...` is sensitive: the composing contract takes it as a circuit
+ *   argument, or reads it from a witness it declares.
  * - Pass each spend the note it consumes and the path entries from that
  *   note's commitment to a root the tree recognizes.
  * - Keep every note and its leaf position. There is no memo and no viewing
@@ -196,15 +201,18 @@ pragma language_version >= 0.28.0;
  *   recipientPk: Either<Bytes<32>, ContractAddress>,
  *   value: Uint<128>,
  *   note: Core_Note,
- *   path: Vector<32, MerkleTreePathEntry>
+ *   path: Vector<32, MerkleTreePathEntry>,
+ *   secretKey: Bytes<32>,
+ *   secretSeed: Bytes<32>
  * ): [Core_Note, Core_Note] {
- *   const caller = AuthPrfPseudonym_authenticate(_noteSalt);
+ *   const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
  *   return Core__transfer(
  *     caller.identifier,
  *     Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
  *     value,
  *     note,
- *     path
+ *     path,
+ *     secretSeed
  *   );
  * }
  * ```
@@ -215,7 +223,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
   import { Note, commitOf, issuedTagOf, nullifierOf }
     from "./utils/ConfidentialNoteFungibleTokenUtils";
 
-  import "../crypto/randomness/RandPrfExpand" prefix RandPrfExpand_;
+  import "../crypto/prf/PrfExpand" prefix PrfExpand_;
 
   // The note type, re-exported so a composer names it through this module.
   export { Note };
@@ -398,17 +406,26 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * fails. A composer minting twice to one recipient in one circuit, or
    * wanting its own nonce policy, calls `_mintNote`.
    *
+   * Requirements:
+   *
+   * - The seed is not zero.
+   *
    * @param {T} recipientPk - The owner key receiving the note.
    * @param {Uint<128>} value - The amount to create.
+   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
+   * secret and fresh for each call.
    * @return {Note} - The new note, returned as a local private result.
    */
-  export circuit _mint(recipientPk: T, value: Uint<128>): Note {
+  export circuit _mint(recipientPk: T, value: Uint<128>, secretSeed: Bytes<32>): Note {
+    assert(secretSeed != default<Bytes<32>>,
+           "ConfidentialNoteFungibleToken: zero seed");
     const note = Note {
       value: value,
-      nonce: degradeToTransient(RandPrfExpand_derive<T>(
+      nonce: degradeToTransient(PrfExpand_expand<T>(
         pad(32, "CNFT:nonce:core"),
         pad(32, "CNFT:mint"),
-        recipientPk
+        recipientPk,
+        secretSeed
       ))
     };
     _mintNote(note, recipientPk);
@@ -493,12 +510,15 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * - Its commitment binds `spenderPk`.
    * - `path` leads from that commitment to a root the tree recognizes.
    * - `value <= note.value`.
+   * - The seed is not zero.
    *
    * @param {T} spenderPk - The owner key of the input note.
    * @param {Uint<128>} value - The amount to burn.
    * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
+   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
+   * secret and fresh for each call.
    * @return {Note} - The spender's change note, returned as a local private
    * result.
    */
@@ -506,18 +526,22 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    spenderPk: T,
                    value: Uint<128>,
                    note: Note,
-                   path: Vector<depth, MerkleTreePathEntry>
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   secretSeed: Bytes<32>
                    ): Note {
     _consumeNote(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
+    assert(secretSeed != default<Bytes<32>>,
+           "ConfidentialNoteFungibleToken: zero seed");
     const changeNote = Note {
       value: (note.value - value) as Uint<128>,
-      nonce: degradeToTransient(RandPrfExpand_derive<Field>(
+      nonce: degradeToTransient(PrfExpand_expand<Field>(
         pad(32, "CNFT:nonce:core"),
         pad(32, "CNFT:change"),
-        note.nonce
+        note.nonce,
+        secretSeed
       ))
     };
     _mintNote(changeNote, spenderPk);
@@ -608,6 +632,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * - Its commitment binds `spenderPk`.
    * - `path` leads from that commitment to a root the tree recognizes.
    * - `value <= note.value`.
+   * - The seed is not zero.
    *
    * @param {T} spenderPk - The owner key of the input note.
    * @param {T} recipientPk - The owner key receiving the output note.
@@ -615,6 +640,8 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
+   * @param {Bytes<32>} secretSeed - The seed both nonces expand from: 32 bytes
+   * from a CSPRNG, secret and fresh for each call.
    * @return {[Note, Note]} - The recipient's note and the spender's change
    * note.
    */
@@ -623,26 +650,31 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    recipientPk: T,
                    value: Uint<128>,
                    note: Note,
-                   path: Vector<depth, MerkleTreePathEntry>
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   secretSeed: Bytes<32>
                    ): [Note, Note] {
     _consumeNote(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
+    assert(secretSeed != default<Bytes<32>>,
+           "ConfidentialNoteFungibleToken: zero seed");
     const outNote = Note {
       value: value,
-      nonce: degradeToTransient(RandPrfExpand_derive<[Field, T]>(
+      nonce: degradeToTransient(PrfExpand_expand<[Field, T]>(
         pad(32, "CNFT:nonce:core"),
         pad(32, "CNFT:out"),
-        [note.nonce, recipientPk]
+        [note.nonce, recipientPk],
+        secretSeed
       ))
     };
     const changeNote = Note {
       value: (note.value - value) as Uint<128>,
-      nonce: degradeToTransient(RandPrfExpand_derive<Field>(
+      nonce: degradeToTransient(PrfExpand_expand<Field>(
         pad(32, "CNFT:nonce:core"),
         pad(32, "CNFT:change"),
-        note.nonce
+        note.nonce,
+        secretSeed
       ))
     };
     _mintNote(outNote, recipientPk);

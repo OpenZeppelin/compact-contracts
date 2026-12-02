@@ -18,7 +18,7 @@
  *   `_mint` / `_mintNote`   read `_issuedNonces.member(tag)`, pinning that ONE
  *                           key, then insert into `_commitments` at the LIVE
  *                           first-free index. Distinct nonces commute.
- *   `transfer` / `burn` /   read `_nullifiers.member(nf)`, pinning that ONE key,
+ *   `_transfer` / `_burn` / read `_nullifiers.member(nf)`, pinning that ONE key,
  *   `_consumeNote`          and `checkRoot(root)`, which on a HistoricMerkleTree
  *                           pins "in history" and survives concurrent inserts.
  *
@@ -26,19 +26,18 @@
  * emits a nonce nobody else emits, which isolates the nullifier axis. The mint
  * axis gets its own describe at the foot of the file.
  *
- * `_mint` x `transfer` is the load-bearing row: swap `HistoricMerkleTree` for
+ * `_mint` x `_transfer` is the load-bearing row: swap `HistoricMerkleTree` for
  * `MerkleTree` and it fails, since plain `checkRoot` pins the CURRENT root. Nothing
  * else notices that one-word change, so keep that row if this matrix is trimmed.
+ *
+ * Every spend reads its path from the snapshot it is built on, through the dry
+ * harness's `ChargedState`.
  */
 
+import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
-import {
-  createParties,
-  labelledSecret,
-  type Party,
-} from '#test-utils/concurrency/parties.js';
 import { race } from '#test-utils/concurrency/race.js';
 import type {
   Call,
@@ -46,41 +45,35 @@ import type {
   Outcome,
 } from '#test-utils/concurrency/types.js';
 import {
-  pureCircuits as core,
+  ledger,
   Contract as MockCore,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  ConfidentialNoteFungibleTokenWitnesses,
-  createNoteWallet,
-  INSTANCE_SALT,
-  type Note,
-  type NoteWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+  freshSeed,
+  PARTY_KEYS,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import type { Note } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Two parties, one ledger
 // ---------------------------------------------------------------------------
 
 type PrivateState = Record<string, never>;
-type NoteParty = Party<NoteWallet, MockCore<PrivateState>>;
+type Actor = keyof typeof PARTY_KEYS;
 
-/**
- * A party's spend secret comes from its name, so the derived public keys below
- * are stable across every `beforeEach` and can be computed once.
- */
-const noteParties = () =>
-  createParties<NoteWallet, MockCore<PrivateState>>(['alice', 'bob'], {
-    wallet: (label) => {
-      const wallet = createNoteWallet();
-      wallet.secretKey = labelledSecret(label);
-      return wallet;
-    },
-    contract: (wallet) =>
-      new MockCore(ConfidentialNoteFungibleTokenWitnesses(wallet)),
-  });
+/** One instance per actor; the core reads no witness, so they are identical. */
+const noteContracts = (): Record<Actor, MockCore<PrivateState>> => ({
+  alice: new MockCore<PrivateState>({}),
+  bob: new MockCore<PrivateState>({}),
+});
 
-const ALICE = core.derivePk(labelledSecret('alice'), INSTANCE_SALT);
-const BOB = core.derivePk(labelledSecret('bob'), INSTANCE_SALT);
+let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+
+beforeAll(async () => {
+  utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+});
 
 const NOTE_VALUE = 100n;
 const SPEND_VALUE = 30n;
@@ -103,8 +96,8 @@ const callerBuilt = (actor: string): Note => ({
 const OPERATIONS = [
   '_mint',
   '_mintNote',
-  'transfer',
-  'burn',
+  '_transfer',
+  '_burn',
   '_consumeNote',
 ] as const;
 
@@ -114,8 +107,8 @@ type Operation = (typeof OPERATIONS)[number];
 const SPENDS: Readonly<Record<Operation, boolean>> = {
   _mint: false,
   _mintNote: false,
-  transfer: true,
-  burn: true,
+  _transfer: true,
+  _burn: true,
   _consumeNote: true,
 };
 
@@ -193,60 +186,86 @@ describe.skipIf(isLiveBackend())(
     // These cases are backend-neutral: they assert a verdict from `race`, not a
     // transport. The skip above comes off once the live harness lands.
     let harness: ConcurrencyHarness;
-    let alice: NoteParty;
-    let bob: NoteParty;
+    /** The note each actor spends next. */
+    let held: Partial<Record<Actor, Note>>;
 
     beforeEach(async () => {
-      const { parties, contracts } = noteParties();
-      alice = parties.alice;
-      bob = parties.bob;
+      held = {};
       harness = await createConcurrencyHarness({
-        contracts,
+        contracts: noteContracts(),
         privateState: {},
-        constructorArgs: [INSTANCE_SALT],
       });
     });
 
-    /** Gives `holder` a spendable note, committed on the shared ledger. */
-    const arm = async (holder: NoteParty, ownerPk: bigint): Promise<void> => {
-      holder.wallet.inputNote = await harness.apply<Note>({
-        actor: holder.name,
+    /** Gives `actor` a spendable note, committed on the shared ledger. */
+    const arm = async (actor: Actor): Promise<void> => {
+      held[actor] = await harness.apply<Note>({
+        actor,
         circuitId: '_mint',
-        args: [ownerPk, NOTE_VALUE],
+        args: [PARTY_KEYS[actor], NOTE_VALUE, freshSeed()],
       });
     };
 
+    /** `actor`'s note and its path at the current snapshot. */
+    const heldNote = async (actor: Actor) => {
+      const note = held[actor];
+      if (note === undefined) {
+        throw new Error(`concurrency: ${actor} holds no note`);
+      }
+      const state = ledger((await harness.snapshot()) as ChargedState);
+      const path = await pathFor(
+        state,
+        (n, pk) => utils.commitOfField(n, pk),
+        note,
+        PARTY_KEYS[actor],
+      );
+      return { note, path };
+    };
+
     /** The call `actor` makes for `operation`, spending its own note. */
-    const callFor = (actor: NoteParty, operation: Operation): Call => {
-      const self = actor === alice ? ALICE : BOB;
-      const other = actor === alice ? BOB : ALICE;
+    const callFor = async (
+      actor: Actor,
+      operation: Operation,
+    ): Promise<Call> => {
+      const self = PARTY_KEYS[actor];
+      const other = PARTY_KEYS[actor === 'alice' ? 'bob' : 'alice'];
       switch (operation) {
         case '_mint':
           return {
-            actor: actor.name,
+            actor,
             circuitId: '_mint',
-            args: [self, NOTE_VALUE],
+            args: [self, NOTE_VALUE, freshSeed()],
           };
         case '_mintNote':
           return {
-            actor: actor.name,
+            actor,
             circuitId: '_mintNote',
-            args: [callerBuilt(actor.name), self],
+            args: [callerBuilt(actor), self],
           };
-        case 'transfer':
+        case '_transfer': {
+          const { note, path } = await heldNote(actor);
           return {
-            actor: actor.name,
-            circuitId: 'transfer',
-            args: [other, SPEND_VALUE],
+            actor,
+            circuitId: '_transfer',
+            args: [self, other, SPEND_VALUE, note, path, freshSeed()],
           };
-        case 'burn':
-          return { actor: actor.name, circuitId: 'burn', args: [SPEND_VALUE] };
-        case '_consumeNote':
+        }
+        case '_burn': {
+          const { note, path } = await heldNote(actor);
           return {
-            actor: actor.name,
+            actor,
+            circuitId: '_burn',
+            args: [self, SPEND_VALUE, note, path, freshSeed()],
+          };
+        }
+        case '_consumeNote': {
+          const { note, path } = await heldNote(actor);
+          return {
+            actor,
             circuitId: '_consumeNote',
-            args: [self],
+            args: [note, self, path],
           };
+        }
       }
     };
 
@@ -254,26 +273,26 @@ describe.skipIf(isLiveBackend())(
       it(testCase.name, async () => {
         // Same note means one party issuing both calls; separate notes means two
         // parties, each armed with its own.
-        const secondParty = testCase.sameNote ? alice : bob;
+        const secondParty: Actor = testCase.sameNote ? 'alice' : 'bob';
 
         if (SPENDS[testCase.first]) {
-          await arm(alice, ALICE);
+          await arm('alice');
         }
-        if (SPENDS[testCase.second] && secondParty !== alice) {
-          await arm(secondParty, BOB);
+        if (SPENDS[testCase.second] && secondParty !== 'alice') {
+          await arm(secondParty);
         }
         if (
           SPENDS[testCase.second] &&
-          secondParty === alice &&
+          secondParty === 'alice' &&
           !SPENDS[testCase.first]
         ) {
-          await arm(alice, ALICE);
+          await arm('alice');
         }
 
         const verdict = await race(
           harness,
-          callFor(alice, testCase.first),
-          callFor(secondParty, testCase.second),
+          await callFor('alice', testCase.first),
+          await callFor(secondParty, testCase.second),
         );
 
         expect(verdict.outcome).toBe(testCase.expected);
@@ -309,15 +328,13 @@ describe.skipIf(isLiveBackend())(
     let harness: ConcurrencyHarness;
 
     beforeEach(async () => {
-      const { contracts } = noteParties();
       harness = await createConcurrencyHarness({
-        contracts,
+        contracts: noteContracts(),
         privateState: {},
-        constructorArgs: [INSTANCE_SALT],
       });
     });
 
-    const mintNote = (actor: string, nonce: bigint, ownerPk: bigint): Call => ({
+    const mintNote = (actor: Actor, nonce: bigint, ownerPk: bigint): Call => ({
       actor,
       circuitId: '_mintNote',
       args: [{ value: NOTE_VALUE, nonce }, ownerPk],
@@ -326,8 +343,8 @@ describe.skipIf(isLiveBackend())(
     it('should let two mints of distinct nonces both land', async () => {
       const verdict = await race(
         harness,
-        mintNote('alice', 1n, ALICE),
-        mintNote('bob', 2n, BOB),
+        mintNote('alice', 1n, PARTY_KEYS.alice),
+        mintNote('bob', 2n, PARTY_KEYS.bob),
       );
 
       expect(verdict.outcome).toBe('both-landed');
@@ -336,8 +353,8 @@ describe.skipIf(isLiveBackend())(
     it('should not let two mints of one nonce both land', async () => {
       const verdict = await race(
         harness,
-        mintNote('alice', 1n, ALICE),
-        mintNote('bob', 1n, BOB),
+        mintNote('alice', 1n, PARTY_KEYS.alice),
+        mintNote('bob', 1n, PARTY_KEYS.bob),
       );
 
       expect(verdict.outcome).toBe('second-rejected');

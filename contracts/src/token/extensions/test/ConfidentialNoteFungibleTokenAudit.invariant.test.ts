@@ -47,7 +47,7 @@ interface Party {
 const party = (label: Name): Party => {
   const sk = new Uint8Array(32);
   sk.set(new TextEncoder().encode(label));
-  return { sk, pk: composed.deriveIdentifier(sk, NOTE_SALT) };
+  return { sk, pk: composed.deriveIdentifier(NOTE_SALT, sk) };
 };
 
 const PARTIES: Record<Name, Party> = {

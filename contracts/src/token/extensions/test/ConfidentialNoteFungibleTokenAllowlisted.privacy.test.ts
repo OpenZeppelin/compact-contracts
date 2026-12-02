@@ -93,7 +93,7 @@ const secretOf = (label: string): Uint8Array => digest32(`sk:${label}`);
 const HOLDERS = ['alice', 'bob', 'carol'] as const;
 type Holder = (typeof HOLDERS)[number];
 const accountOf = (holder: Holder): Identifier =>
-  composed.deriveIdentifier(secretOf(holder), NOTE_SALT);
+  composed.deriveIdentifier(NOTE_SALT, secretOf(holder));
 
 class TokenProbe {
   readonly wallet: CustodialWallet = {

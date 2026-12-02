@@ -73,6 +73,22 @@ const PINNED_ENTRY: Delivery = {
     199931934430997679690127240186628431807876866915689369260629403332600653103n,
 };
 
+/**
+ * `NOTE` to `ENC_PK` under an ephemeral the previous derivation produced,
+ * recorded under compiler 0.34.0. No circuit regenerates it: recovery reads
+ * the entry alone.
+ */
+const PREVIOUS_DERIVATION_ENTRY: Delivery = {
+  ephemeralPk: {
+    x: 23011576836909901585252277904533391375740895133294359147150770435442959411330n,
+    y: 40987086408202835186675414616050877131454850652651500795387362289631234683482n,
+  },
+  valueCt:
+    159229020479116954059460330413161270991530737234925557461233511850755039150n,
+  nonceCt:
+    232937730991473062379626547679857463062588887569387900044577285821175969085n,
+};
+
 const EXTENSION_SOURCE = readFileSync(
   new URL('../ConfidentialNoteFungibleTokenDelivery.compact', import.meta.url),
   'utf8',
@@ -116,6 +132,10 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: wire format', () 
   // tags and the modular pad, without a deployment.
   it('should open the pinned entry to the known note', () => {
     expect(delivery.read(PINNED_ENTRY, EK)).toStrictEqual(NOTE);
+  });
+
+  it('should open an entry produced by the previous ephemeral derivation', () => {
+    expect(delivery.read(PREVIOUS_DERIVATION_ENTRY, EK)).toStrictEqual(NOTE);
   });
 
   it('should keep the pinned domain tags', () => {

@@ -5,20 +5,21 @@
 // so anyone can create value, change the auditors or seize a note. DO NOT
 // deploy this mock.
 //
-// Spends authenticate the caller under `_noteSalt` and take the note and its
-// path as arguments. Every note-creating call takes the `auditKey` it records
-// to. Created notes are returned.
+// Spends authenticate the caller under `_noteSalt` with `wit_SecretKey` and
+// take the note and its path as arguments. Every core and audit call reads
+// its seed from `wit_Seed`. Every note-creating call takes the `auditKey` it
+// records to. Created notes are returned.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
 import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../../crypto/randomness/RandPrfExpand" prefix RandPrfExpand_;
 import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
 import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
 import "../../ConfidentialNoteFungibleTokenAudit" prefix Audit_;
 import { Uint256 } from "../../../../math/Uint256";
 import "../../../../math/Uint256" prefix Uint256_;
+import "../../../../crypto/prf/PrfExpand" prefix PrfExpand_;
 
 export { ContractAddress, Either };
 
@@ -33,6 +34,10 @@ export {
 
 // The salt every holder's note key on this deployment is derived under.
 sealed ledger _noteSalt: Bytes<32>;
+
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Seed(): Bytes<32>;
 
 constructor(noteSalt: Bytes<32>, auditKey: JubjubPoint) {
   _noteSalt = disclose(noteSalt);
@@ -52,8 +57,8 @@ export circuit mint(
   value: Uint<128>,
   auditKey: JubjubPoint,
 ): Core_Note {
-  const note = Core__mint(recipientPk, value);
-  Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "MockAudited:mint"));
+  const note = Core__mint(recipientPk, value, wit_Seed());
+  Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "MockAudited:mint"), wit_Seed());
   return note;
 }
 
@@ -66,10 +71,10 @@ export circuit transfer(
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
 ): [Core_Note, Core_Note] {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-  const notes = Core__transfer(caller.identifier, recipientPk, value, note, path);
-  Audit__record(auditKey, recipientPk, notes[0].value, notes[0].nonce, pad(32, "MockAudited:out"));
-  Audit__record(auditKey, caller.identifier, notes[1].value, notes[1].nonce, pad(32, "MockAudited:change"));
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const notes = Core__transfer(caller.identifier, recipientPk, value, note, path, wit_Seed());
+  Audit__record(auditKey, recipientPk, notes[0].value, notes[0].nonce, pad(32, "MockAudited:out"), wit_Seed());
+  Audit__record(auditKey, caller.identifier, notes[1].value, notes[1].nonce, pad(32, "MockAudited:change"), wit_Seed());
   return notes;
 }
 
@@ -79,9 +84,9 @@ export circuit burn(
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
 ): Core_Note {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt);
-  const change = Core__burn(caller.identifier, value, note, path);
-  Audit__record(auditKey, caller.identifier, change.value, change.nonce, pad(32, "MockAudited:change"));
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const change = Core__burn(caller.identifier, value, note, path, wit_Seed());
+  Audit__record(auditKey, caller.identifier, change.value, change.nonce, pad(32, "MockAudited:change"), wit_Seed());
   return change;
 }
 
@@ -94,24 +99,27 @@ export circuit seize(
   auditKey: JubjubPoint,
 ): Core_Note {
   Core__consumeNote(note, targetPk, path);
+  const seed = wit_Seed();
+  assert(seed != default<Bytes<32>>, "MockAudited: zero seed");
   const seized = Core_Note {
     value: note.value,
-    nonce: degradeToTransient(RandPrfExpand_derive<[Field, Either<Bytes<32>, ContractAddress>]>(
+    nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(
       pad(32, "MockAudited:nonce"),
       pad(32, "MockAudited:seize"),
-      [note.nonce, recoveryPk]
+      [note.nonce, recoveryPk],
+      seed
     ))
   };
   Core__mintNote(seized, recoveryPk);
-  Audit__record(auditKey, recoveryPk, seized.value, seized.nonce, pad(32, "MockAudited:seize"));
+  Audit__record(auditKey, recoveryPk, seized.value, seized.nonce, pad(32, "MockAudited:seize"), seed);
   return disclose(seized);
 }
 
 export pure circuit deriveIdentifier(
-  secretKey: Bytes<32>,
   salt: Bytes<32>,
+  secretKey: Bytes<32>,
 ): Either<Bytes<32>, ContractAddress> {
-  return AuthPrfPseudonym_deriveIdentifier(secretKey, salt);
+  return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
 }
 
 export pure circuit commitOf(

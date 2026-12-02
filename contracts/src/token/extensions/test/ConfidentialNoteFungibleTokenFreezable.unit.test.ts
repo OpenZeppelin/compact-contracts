@@ -59,9 +59,9 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
   const ALICE_SK = bytes32('ALICE');
   const BOB_SK = bytes32('BOB');
   const RECOVERY_SK = bytes32('RECOVERY');
-  const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-  const BOB = composed.deriveIdentifier(BOB_SK, NOTE_SALT);
-  const RECOVERY = composed.deriveIdentifier(RECOVERY_SK, NOTE_SALT);
+  const ALICE = composed.deriveIdentifier(NOTE_SALT, ALICE_SK);
+  const BOB = composed.deriveIdentifier(NOTE_SALT, BOB_SK);
+  const RECOVERY = composed.deriveIdentifier(NOTE_SALT, RECOVERY_SK);
 
   let token: ConfidentialNoteFungibleTokenFreezableSimulator;
   let note: Note;
@@ -390,7 +390,7 @@ describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenFreezable: fallback witnesses',
   () => {
     it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const alice = composed.deriveIdentifier(bytes32('ALICE'), NOTE_SALT);
+      const alice = composed.deriveIdentifier(NOTE_SALT, bytes32('ALICE'));
       const bare =
         (await ConfidentialNoteFungibleTokenFreezableSimulator._create([
           NOTE_SALT,

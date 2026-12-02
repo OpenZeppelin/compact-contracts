@@ -57,9 +57,9 @@ const secretKey = (label: string): Uint8Array => {
 };
 
 const ALICE_SK = secretKey('ALICE');
-const ALICE = composed.deriveIdentifier(ALICE_SK, NOTE_SALT);
-const BOB = composed.deriveIdentifier(secretKey('BOB'), NOTE_SALT);
-const RECOVERY = composed.deriveIdentifier(secretKey('RECOVERY'), NOTE_SALT);
+const ALICE = composed.deriveIdentifier(NOTE_SALT, ALICE_SK);
+const BOB = composed.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
+const RECOVERY = composed.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
 // Planted so two probes derive byte-identical notes.
 const SEED = secretKey('DIFFERENTIAL-SEED');
@@ -320,7 +320,7 @@ const expectSameShape = (left: Trace, right: Trace): void => {
 const anyBytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 
 const anyRecipient = () =>
-  anyBytes32().map((sk) => composed.deriveIdentifier(sk, NOTE_SALT));
+  anyBytes32().map((sk) => composed.deriveIdentifier(NOTE_SALT, sk));
 
 const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');

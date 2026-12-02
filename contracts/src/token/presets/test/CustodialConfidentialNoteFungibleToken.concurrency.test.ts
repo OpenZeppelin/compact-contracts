@@ -73,26 +73,26 @@ const NAMES = ['issuer', 'alice', 'bob'] as const;
 
 type Holder = 'alice' | 'bob';
 
-const ISSUER = preset.deriveIdentifier(labelledSecret('issuer'), ISSUER_SALT);
+const ISSUER = preset.deriveIdentifier(ISSUER_SALT, labelledSecret('issuer'));
 
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: preset.deriveIdentifier(labelledSecret('alice'), NOTE_SALT),
-  bob: preset.deriveIdentifier(labelledSecret('bob'), NOTE_SALT),
+  alice: preset.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
+  bob: preset.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
 };
 
 /** An account listed only by the cases that race the allowlist. */
-const CAROL = preset.deriveIdentifier(labelledSecret('carol'), NOTE_SALT);
+const CAROL = preset.deriveIdentifier(NOTE_SALT, labelledSecret('carol'));
 
 /** The account a seize mints to. Never listed: `seize` skips the allowlist. */
-const RECOVERY = preset.deriveIdentifier(labelledSecret('recovery'), NOTE_SALT);
+const RECOVERY = preset.deriveIdentifier(NOTE_SALT, labelledSecret('recovery'));
 
 /** Registered only by the cases that race the registry. */
 const OTHER_KEY = ecMulGenerator(999888777666555n);
 
 /** Two candidate ids, so two handovers built on one snapshot stay distinguishable. */
 const TARGETS = [
-  preset.deriveIdentifier(labelledSecret('first-successor'), ISSUER_SALT),
-  preset.deriveIdentifier(labelledSecret('second-successor'), ISSUER_SALT),
+  preset.deriveIdentifier(ISSUER_SALT, labelledSecret('first-successor')),
+  preset.deriveIdentifier(ISSUER_SALT, labelledSecret('second-successor')),
 ] as const;
 
 const NOTE_VALUE = 100n;
@@ -176,6 +176,26 @@ const predict = (
     ? 'second-rejected'
     : 'both-landed';
 
+const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/**
+ * The replay's rejection text for each conflict. It carries the expected and
+ * actual value of the pinned read and names no cell or key.
+ */
+const REASON = {
+  /** The owner read: the issuer at build, the first target at replay. */
+  ownerMoved: `mismatch between expected (<[01, ${hex(ISSUER.left)}, -]: b1b32b32>) and actual (<[01, ${hex(TARGETS[0].left)}, -]: b1b32b32>) read`,
+  /** The nullifier membership read: false at build, true at replay. */
+  noteSpent:
+    'mismatch between expected (<[-]: b1>) and actual (<[01]: b1>) read',
+} as const;
+
+/** Why the second call fails, when {@link predict} says it does. */
+const reasonFor = (first: Operation, second: Operation): string =>
+  WRITES_OWNER[first] && READS_OWNER[second]
+    ? REASON.ownerMoved
+    : REASON.noteSpent;
+
 /** The owner left after the race: the last handover that landed, if any. */
 const ownerAfter = (
   first: Operation,
@@ -241,16 +261,16 @@ describe.skipIf(isLiveBackend())(
     const view = async () => ledger((await harness.snapshot()) as ChargedState);
 
     const allowPathOf = async (account: Identifier) => {
-      const path = (
-        await view()
-      ).Token_AllowlistPrivate__allowed.findPathForLeaf(preset.leafOf(account));
+      const path = (await view()).Token__allowed.findPathForLeaf(
+        preset.leafOf(account),
+      );
       if (path === undefined) throw new Error('test setup: account not listed');
       return path.path;
     };
 
     /** The audit key's list length. */
     const recordsIn = async (): Promise<bigint> =>
-      (await view()).Token_Audit__auditTrails.lookup(AUDIT_KEY).length();
+      (await view()).Token__auditTrails.lookup(AUDIT_KEY).length();
 
     /** Gives `holder` a spendable note, committed on the shared ledger. */
     const arm = async (holder: Holder): Promise<Note> =>
@@ -266,7 +286,7 @@ describe.skipIf(isLiveBackend())(
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
-      const path = (await view()).Token_Core__commitments.findPathForLeaf(
+      const path = (await view()).Token__commitments.findPathForLeaf(
         preset.commitOf(note, NOTE_KEYS[holder]),
       );
       if (path === undefined) throw new Error('test setup: note not committed');
@@ -385,11 +405,15 @@ describe.skipIf(isLiveBackend())(
           ),
         );
 
-        expect(verdict.outcome).toBe(testCase.expected);
-        if (verdict.outcome === 'second-rejected') {
-          expect(verdict.reason).not.toBe('');
-        }
-        expect((await view()).Token_Ownable__owner).toStrictEqual(
+        expect(verdict).toStrictEqual(
+          testCase.expected === 'both-landed'
+            ? { outcome: 'both-landed' }
+            : {
+                outcome: 'second-rejected',
+                reason: reasonFor(testCase.first, testCase.second),
+              },
+        );
+        expect((await view()).Token__owner).toStrictEqual(
           ownerAfter(testCase.first, testCase.second, verdict.outcome),
         );
         expect(await recordsIn()).toBe(
@@ -402,18 +426,25 @@ describe.skipIf(isLiveBackend())(
 
     // The conflict is on the owner's value: a handover that writes the id it
     // found leaves every pinned read valid.
-    it('should let an in-flight mint land after a handover to the same id', async () => {
-      const verdict = await race(
-        harness,
-        { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
-        await callFor('mint', 1, 'alice', undefined),
-      );
+    it.each([
+      { second: 'mint', owner: ISSUER, leaves: 1n },
+      { second: 'transferOwnership', owner: TARGETS[1], leaves: 0n },
+      { second: 'owner', owner: ISSUER, leaves: 0n },
+    ] as const)(
+      'should let an in-flight $second land after a handover to the same id',
+      async ({ second, owner, leaves }) => {
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
+          await callFor(second, 1, 'alice', undefined),
+        );
 
-      expect(verdict.outcome).toBe('both-landed');
-      const state = await view();
-      expect(state.Token_Ownable__owner).toStrictEqual(ISSUER);
-      expect(state.Token_Core__commitments.firstFree()).toBe(1n);
-    });
+        expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+        const state = await view();
+        expect(state.Token__owner).toStrictEqual(owner);
+        expect(state.Token__commitments.firstFree()).toBe(leaves);
+      },
+    );
 
     it('should not let an in-flight mint commit a note after a handover', async () => {
       const verdict = await race(
@@ -422,8 +453,11 @@ describe.skipIf(isLiveBackend())(
         await callFor('mint', 1, 'alice', undefined),
       );
 
-      expect(verdict.outcome).toBe('second-rejected');
-      expect((await view()).Token_Core__commitments.firstFree()).toBe(0n);
+      expect(verdict).toStrictEqual({
+        outcome: 'second-rejected',
+        reason: REASON.ownerMoved,
+      });
+      expect((await view()).Token__commitments.firstFree()).toBe(0n);
     });
 
     // Carol is a third account, so the abort comes from the root reset and
@@ -437,7 +471,7 @@ describe.skipIf(isLiveBackend())(
           args: [CAROL],
         });
         const note = operation === 'transfer' ? await arm('alice') : undefined;
-        const commitments = (await view()).Token_Core__commitments.firstFree();
+        const commitments = (await view()).Token__commitments.firstFree();
 
         const verdict = await race(
           harness,
@@ -450,9 +484,7 @@ describe.skipIf(isLiveBackend())(
         );
 
         expect(verdict.outcome).toBe('second-rejected');
-        expect((await view()).Token_Core__commitments.firstFree()).toBe(
-          commitments,
-        );
+        expect((await view()).Token__commitments.firstFree()).toBe(commitments);
       },
     );
 
@@ -468,11 +500,9 @@ describe.skipIf(isLiveBackend())(
         );
 
         expect(verdict.outcome).toBe('both-landed');
-        expect(
-          (await view()).Token_AllowlistPrivate__members.member(
-            preset.leafOf(CAROL),
-          ),
-        ).toBe(true);
+        expect((await view()).Token__members.member(preset.leafOf(CAROL))).toBe(
+          true,
+        );
       },
     );
 
@@ -493,9 +523,7 @@ describe.skipIf(isLiveBackend())(
 
         expect(verdict.outcome).toBe('second-rejected');
         expect(
-          (await view()).Token_Core__nullifiers.member(
-            preset.nullifierOf(note),
-          ),
+          (await view()).Token__nullifiers.member(preset.nullifierOf(note)),
         ).toBe(false);
       },
     );
@@ -516,7 +544,7 @@ describe.skipIf(isLiveBackend())(
       'should not let an in-flight %s land after removeAuditor of its key',
       async (operation) => {
         const second = await recordingCall(operation);
-        const commitments = (await view()).Token_Core__commitments.firstFree();
+        const commitments = (await view()).Token__commitments.firstFree();
 
         const verdict = await race(
           harness,
@@ -526,8 +554,8 @@ describe.skipIf(isLiveBackend())(
 
         expect(verdict.outcome).toBe('second-rejected');
         const state = await view();
-        expect(state.Token_Core__commitments.firstFree()).toBe(commitments);
-        expect(state.Token_Audit__auditTrails.member(AUDIT_KEY)).toBe(false);
+        expect(state.Token__commitments.firstFree()).toBe(commitments);
+        expect(state.Token__auditTrails.member(AUDIT_KEY)).toBe(false);
       },
     );
 
@@ -550,9 +578,7 @@ describe.skipIf(isLiveBackend())(
 
         expect(verdict.outcome).toBe('both-landed');
         expect(await recordsIn()).toBe(armed + RECORDS[operation]);
-        expect((await view()).Token_Audit__auditTrails.member(OTHER_KEY)).toBe(
-          false,
-        );
+        expect((await view()).Token__auditTrails.member(OTHER_KEY)).toBe(false);
       },
     );
 
@@ -608,7 +634,7 @@ describe.skipIf(isLiveBackend())(
       );
 
       expect(verdict.outcome).toBe('second-rejected');
-      expect((await view()).Token_Audit__auditTrails.size()).toBe(2n);
+      expect((await view()).Token__auditTrails.size()).toBe(2n);
     });
   },
 );

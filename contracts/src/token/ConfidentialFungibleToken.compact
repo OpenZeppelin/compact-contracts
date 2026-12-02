@@ -17,7 +17,7 @@ pragma language_version >= 0.28.0;
  * @notice Sharing key material between the identity secret and the encryption
  * secret is PERMITTED when the contract's authenticator derives the account
  * as a hash of the identity secret under a tag of its own. The identity
- * secret is the one that authenticator reads; the encryption secret is
+ * secret is the one that authenticator takes; the encryption secret is
  * `wit_ConfidentialTokenEK`. The account identifier is published as a ledger
  * map key; the encryption scalar is a DOMAIN-SEPARATED hash of the EK. Because
  * the two derivations are tagged differently, a wallet may return the same
@@ -206,8 +206,8 @@ pragma language_version >= 0.28.0;
  * gate (allowlist, blocklist):
  *
  * ```compact
- * export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
- *   const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+ * export circuit transfer(to: Bytes<32>, value: Uint<128>, secretKey: Bytes<32>): Bytes<32> {
+ *   const caller = AuthPrfPseudonym_authenticate(_callerSalt, secretKey);
  *   // A gate takes this same `caller`.
  *   return ConfidentialFungibleToken_transfer(caller, to, value);
  * }

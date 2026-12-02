@@ -14,6 +14,8 @@ import "../../FungibleToken" prefix FungibleToken_;
 
 export { ContractAddress, Either, Maybe };
 
+witness wit_SecretKey(): Bytes<32>;
+
 /**
  * @description `init` is a param for testing.
  * If `init` is true, initialize the contract with the
@@ -61,7 +63,7 @@ export circuit allowance(
 
 export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
   return FungibleToken_transfer(
-    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken"), wit_SecretKey()),
     to,
     value
   );
@@ -69,7 +71,7 @@ export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>
 
 export circuit _unsafeTransfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
   return FungibleToken__unsafeTransfer(
-    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken"), wit_SecretKey()),
     to,
     value
   );
@@ -81,7 +83,7 @@ export circuit transferFrom(
   value: Uint<128>
 ): Boolean {
   return FungibleToken_transferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken"), wit_SecretKey()),
     fromAddress,
     to,
     value
@@ -94,7 +96,7 @@ export circuit _unsafeTransferFrom(
   value: Uint<128>
 ): Boolean {
   return FungibleToken__unsafeTransferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken"), wit_SecretKey()),
     fromAddress,
     to,
     value
@@ -103,7 +105,7 @@ export circuit _unsafeTransferFrom(
 
 export circuit approve(spender: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
   return FungibleToken_approve(
-    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockFungibleToken"), wit_SecretKey()),
     spender,
     value
   );

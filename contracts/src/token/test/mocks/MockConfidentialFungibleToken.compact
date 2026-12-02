@@ -31,6 +31,8 @@ export {
   CFT__decimals
 };
 
+witness wit_SecretKey(): Bytes<32>;
+
 constructor(
     name_: Opaque<"string">,
     symbol_: Opaque<"string">,
@@ -49,7 +51,7 @@ export circuit pendingOf(account: Bytes<32>): ElGamal_Ciphertext {
 
 export circuit sweep(): Bytes<32> {
   return CFT_sweep(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"))
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey())
   );
 }
 
@@ -63,14 +65,14 @@ export circuit isRegistered(account: Bytes<32>): Boolean {
 
 export circuit registerWithKey(pk: JubjubPoint): Bytes<32> {
   return CFT_registerWithKey(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     pk
   );
 }
 
 export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
   return CFT_transfer(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     to,
     value
   );
@@ -78,7 +80,7 @@ export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
 
 export circuit _move(to: Bytes<32>, value: Uint<128>): Bytes<32> {
   return CFT__move(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     to,
     value
   );
@@ -86,7 +88,7 @@ export circuit _move(to: Bytes<32>, value: Uint<128>): Bytes<32> {
 
 export circuit approve(spender: Bytes<32>, value: Uint<128>): Bytes<32> {
   return CFT_approve(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     spender,
     value
   );
@@ -98,7 +100,7 @@ export circuit transferFrom(
     value: Uint<128>
 ): Bytes<32> {
   return CFT_transferFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     fromAddress,
     to,
     value
@@ -114,7 +116,7 @@ export circuit _mint(account: Bytes<32>, value: Uint<128>): [] {
 
 export circuit _burn(value: Uint<128>): Bytes<32> {
   return CFT__burn(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     value
   );
 }
@@ -123,7 +125,7 @@ export circuit _burn(value: Uint<128>): Bytes<32> {
 // with no recipient credit (the base's `_spendEscrow` under its burn-intent name).
 export circuit _burnFrom(fromAddress: Bytes<32>, value: Uint<128>): Bytes<32> {
   return CFT__burnFrom(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     fromAddress,
     value
   );
@@ -135,7 +137,7 @@ export pure circuit MAX_TRANSFER_VALUE(): Uint<128> {
 
 export circuit clearMemos(expectedEpoch: Uint<64>): [] {
   return CFT_clearMemos(
-    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken")),
+    AuthPrfPseudonym_authenticate(pad(32, "MockConfidentialFungibleToken"), wit_SecretKey()),
     expectedEpoch
   );
 }

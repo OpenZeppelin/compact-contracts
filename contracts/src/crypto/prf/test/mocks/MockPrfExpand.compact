@@ -30,6 +30,17 @@ struct RefFieldPreimage {
   seed: Bytes<32>;
 }
 
+// The tuple's fields in order, the point as its two coordinates.
+struct RefTuplePreimage {
+  domain: Bytes<32>;
+  slot: Bytes<32>;
+  context0: Field;
+  context1X: Field;
+  context1Y: Field;
+  context2: Uint<128>;
+  seed: Bytes<32>;
+}
+
 // One wrapper per context type.
 
 export circuit expandOfBytes(
@@ -50,6 +61,16 @@ export circuit expandOfField(
                  ): Bytes<32> {
   _invocations.increment(1);
   return PrfExpand_expand<Field>(domain, slot, context, seed);
+}
+
+export circuit expandOfTuple(
+                 domain: Bytes<32>,
+                 slot: Bytes<32>,
+                 context: [Field, JubjubPoint, Uint<128>],
+                 seed: Bytes<32>
+                 ): Bytes<32> {
+  _invocations.increment(1);
+  return PrfExpand_expand<[Field, JubjubPoint, Uint<128>]>(domain, slot, context, seed);
 }
 
 export circuit refExpandOfBytes(
@@ -73,5 +94,25 @@ export circuit refExpandOfField(
   _invocations.increment(1);
   return persistentHash<RefFieldPreimage>(
     RefFieldPreimage { domain: domain, slot: slot, context: context, seed: seed }
+  );
+}
+
+export circuit refExpandOfTuple(
+                 domain: Bytes<32>,
+                 slot: Bytes<32>,
+                 context: [Field, JubjubPoint, Uint<128>],
+                 seed: Bytes<32>
+                 ): Bytes<32> {
+  _invocations.increment(1);
+  return persistentHash<RefTuplePreimage>(
+    RefTuplePreimage {
+      domain: domain,
+      slot: slot,
+      context0: context[0],
+      context1X: jubjubPointX(context[1]),
+      context1Y: jubjubPointY(context[1]),
+      context2: context[2],
+      seed: seed
+    }
   );
 }

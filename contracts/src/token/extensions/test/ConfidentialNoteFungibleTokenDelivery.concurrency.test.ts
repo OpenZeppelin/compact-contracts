@@ -36,17 +36,17 @@ import {
   Contract as MockDelivered,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
+  ConfidentialNoteFungibleTokenDeliveryWitnesses,
+  createDeliveryWallet,
+  type DeliveryWallet,
+} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+import {
   ConfidentialNoteFungibleTokenWitnesses,
   createNoteWallet,
   INSTANCE_SALT,
   type NoteCommitmentLedger,
   type NoteWallet,
-} from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import {
-  ConfidentialNoteFungibleTokenDeliveryWitnesses,
-  createDeliveryWallet,
-  type DeliveryWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+} from './witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Two parties, one ledger

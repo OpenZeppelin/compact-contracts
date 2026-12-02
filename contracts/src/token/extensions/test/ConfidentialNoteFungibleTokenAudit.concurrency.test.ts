@@ -68,13 +68,13 @@ const NAMES = ['admin', 'alice', 'bob'] as const;
 type Holder = 'alice' | 'bob';
 
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: composed.deriveIdentifier(labelledSecret('alice'), NOTE_SALT),
-  bob: composed.deriveIdentifier(labelledSecret('bob'), NOTE_SALT),
+  alice: composed.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
+  bob: composed.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
 };
 
 const RECOVERY = composed.deriveIdentifier(
-  labelledSecret('recovery'),
   NOTE_SALT,
+  labelledSecret('recovery'),
 );
 
 const AUDIT_SCALAR = 111222333444555n;
