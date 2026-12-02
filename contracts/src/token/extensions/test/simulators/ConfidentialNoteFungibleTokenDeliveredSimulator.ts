@@ -24,7 +24,8 @@ import {
 
 /**
  * The core's witnesses, then delivery's, over the core's private state. Both
- * modules read `wit_RandPrfExpandSeed`, so the delivery wallet's seed answers.
+ * modules read `wit_RandPrfExpandSeed`, so the delivery wallet's seed answers
+ * every draw and the note wallet's `nonceSeed` is never read.
  */
 const ConfidentialNoteFungibleTokenDeliveredWitnesses = (
   noteWallet: NoteWallet,

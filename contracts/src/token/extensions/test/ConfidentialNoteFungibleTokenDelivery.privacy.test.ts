@@ -89,10 +89,10 @@ const EK_BOB = 999888777666555n;
 const ENC_ALICE = ecMulGenerator(EK_ALICE);
 const ENC_BOB = ecMulGenerator(EK_BOB);
 
-// Planted so two probes derive byte-identical notes and ephemerals; the
-// differential tests need every input equal except the one under study.
+// The one seed both modules draw from, planted so two probes derive
+// byte-identical notes and ephemerals: the differential tests need every
+// input equal except the one under study.
 const SEED = secretKey('DIFFERENTIAL-SEED');
-const DELIVERY_SEED = secretKey('DIFFERENTIAL-DELIVERY-SEED');
 
 /** The constructor mints this to Alice and delivers it to her key. */
 const CTOR_VALUE = 1000n;
@@ -135,8 +135,7 @@ class Probe {
   );
 
   private constructor() {
-    this.wallet.nonceSeed = SEED;
-    this.deliveryWallet.deliverySeed = DELIVERY_SEED;
+    this.deliveryWallet.deliverySeed = SEED;
   }
 
   static async create(): Promise<Probe> {
@@ -343,7 +342,7 @@ describe.skipIf(isLiveBackend())(
       const published = bytesIn(trace.transcript);
 
       expectAbsent(published, [ENC_BOB.x, ENC_BOB.y, 1000n, note.nonce, BOB]);
-      expect(published).not.toContain(encoded(DELIVERY_SEED));
+      expect(published).not.toContain(encoded(SEED));
     });
 
     // The mirror image: the seed does exist, on the side that never leaves
@@ -352,8 +351,8 @@ describe.skipIf(isLiveBackend())(
       const probe = await Probe.create();
       const [, trace] = await probe.mint(BOB, ENC_BOB, 1000n);
 
-      expect(bytesIn(trace.privateOutputs)).toContain(encoded(DELIVERY_SEED));
-      expect(bytesIn(trace.transcript)).not.toContain(encoded(DELIVERY_SEED));
+      expect(bytesIn(trace.privateOutputs)).toContain(encoded(SEED));
+      expect(bytesIn(trace.transcript)).not.toContain(encoded(SEED));
     });
 
     // The positive control for the scans above: the pads are what the push

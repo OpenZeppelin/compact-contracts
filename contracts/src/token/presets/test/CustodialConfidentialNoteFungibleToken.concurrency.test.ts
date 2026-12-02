@@ -140,6 +140,26 @@ const predict = (
     ? 'second-rejected'
     : 'both-landed';
 
+const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/**
+ * The replay's rejection text for each conflict. It carries the expected and
+ * actual value of the pinned read and names no cell or key.
+ */
+const REASON = {
+  /** The owner read: the issuer at build, the first target at replay. */
+  ownerMoved: `mismatch between expected (<[01, ${hex(ISSUER.left)}, -]: b1b32b32>) and actual (<[01, ${hex(TARGETS[0].left)}, -]: b1b32b32>) read`,
+  /** The nullifier membership read: false at build, true at replay. */
+  noteSpent:
+    'mismatch between expected (<[-]: b1>) and actual (<[01]: b1>) read',
+} as const;
+
+/** Why the second call fails, when {@link predict} says it does. */
+const reasonFor = (first: Operation, second: Operation): string =>
+  WRITES_OWNER[first] && READS_OWNER[second]
+    ? REASON.ownerMoved
+    : REASON.noteSpent;
+
 /** The owner left after the race: the last handover that landed, if any. */
 const ownerAfter = (
   first: Operation,
@@ -297,10 +317,14 @@ describe.skipIf(isLiveBackend())(
           ),
         );
 
-        expect(verdict.outcome).toBe(testCase.expected);
-        if (verdict.outcome === 'second-rejected') {
-          expect(verdict.reason).not.toBe('');
-        }
+        expect(verdict).toStrictEqual(
+          testCase.expected === 'both-landed'
+            ? { outcome: 'both-landed' }
+            : {
+                outcome: 'second-rejected',
+                reason: reasonFor(testCase.first, testCase.second),
+              },
+        );
         expect((await view()).Token_Ownable__owner).toStrictEqual(
           ownerAfter(testCase.first, testCase.second, verdict.outcome),
         );
@@ -309,18 +333,25 @@ describe.skipIf(isLiveBackend())(
 
     // The conflict is on the owner's value: a handover that writes the id it
     // found leaves every pinned read valid.
-    it('should let an in-flight mint land after a handover to the same id', async () => {
-      const verdict = await race(
-        harness,
-        { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
-        await callFor('mint', 1, 'alice', undefined),
-      );
+    it.each([
+      { second: 'mint', owner: ISSUER, leaves: 1n },
+      { second: 'transferOwnership', owner: TARGETS[1], leaves: 0n },
+      { second: 'owner', owner: ISSUER, leaves: 0n },
+    ] as const)(
+      'should let an in-flight $second land after a handover to the same id',
+      async ({ second, owner, leaves }) => {
+        const verdict = await race(
+          harness,
+          { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
+          await callFor(second, 1, 'alice', undefined),
+        );
 
-      expect(verdict.outcome).toBe('both-landed');
-      const state = await view();
-      expect(state.Token_Ownable__owner).toStrictEqual(ISSUER);
-      expect(state.Token_Core__commitments.firstFree()).toBe(1n);
-    });
+        expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+        const state = await view();
+        expect(state.Token_Ownable__owner).toStrictEqual(owner);
+        expect(state.Token_Core__commitments.firstFree()).toBe(leaves);
+      },
+    );
 
     it('should not let an in-flight mint commit a note after a handover', async () => {
       const verdict = await race(
@@ -329,7 +360,10 @@ describe.skipIf(isLiveBackend())(
         await callFor('mint', 1, 'alice', undefined),
       );
 
-      expect(verdict.outcome).toBe('second-rejected');
+      expect(verdict).toStrictEqual({
+        outcome: 'second-rejected',
+        reason: REASON.ownerMoved,
+      });
       expect((await view()).Token_Core__commitments.firstFree()).toBe(0n);
     });
   },

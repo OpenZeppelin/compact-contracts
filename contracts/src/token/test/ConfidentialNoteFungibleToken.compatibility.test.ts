@@ -87,12 +87,9 @@ const NOTE: Note = { value: 100n, nonce: 7n };
 // ---------------------------------------------------------------------------
 
 /**
- * Domain-separated hashes. The tags are permanent parts of the format:
- * `CNFT:commitment`, `CNFT:nullifier`, `CNFT:issued`,
- * `CNFT:nonce:core`, `CNFT:mint`, `CNFT:out`, `CNFT:change`. So is
- * each preimage's field order, and the binder every derived nonce is taken
- * over: the recipient for a mint, the consumed note's nonce for a spend, and
- * both for a transfer's recipient note.
+ * Domain-separated hashes. The `CNFT:commitment`, `CNFT:nullifier` and
+ * `CNFT:issued` tags and each preimage's field order are wire format:
+ * changing one orphans every existing note.
  */
 describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
   // Pure circuits: no deployment, so these run on either backend.
@@ -142,12 +139,28 @@ describe('ConfidentialNoteFungibleToken compatibility: issued tag', () => {
 // ---------------------------------------------------------------------------
 
 /**
+ * The nonce tag `CNFT:nonce:core` and its slots `CNFT:mint`, `CNFT:out` and
+ * `CNFT:change` are sender-side: changing them orphans nothing, so these
+ * vectors only catch accidental drift. Each also covers its binder: the
+ * recipient for a mint, the consumed note's nonce for a change note, and both
+ * for a transfer's recipient note.
+ *
  * These deploy, since nonce derivation happens inside a circuit. Worth the cost on
  * live too: it proves the deployed bytecode derives the same nonces as the local
  * artifact, which nothing else here checks.
  */
 describe('ConfidentialNoteFungibleToken compatibility: nonce derivation', () => {
   let token: ConfidentialNoteFungibleTokenSimulator;
+
+  /** Alice spends `NOTE`, sending 30 to Bob. */
+  const transferKnownNote = async (): Promise<[Note, Note]> => {
+    await token._mintNote(NOTE, ALICE);
+    token.wallet.secretKey = ALICE_SK;
+    token.wallet.inputNote = NOTE;
+    token.wallet.pathOverride = undefined;
+
+    return token.transfer(BOB, 30n);
+  };
 
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenSimulator.create();
@@ -162,18 +175,19 @@ describe('ConfidentialNoteFungibleToken compatibility: nonce derivation', () => 
     );
   });
 
+  it('should derive the pinned nonce for a transfer recipient note', async () => {
+    const [out] = await transferKnownNote();
+
+    expect(out.nonce).toBe(
+      137708808518800751314190759962263984006443576698292527316675022186389779913n,
+    );
+  });
+
+  // A different slot tag from the recipient note, which is why one reused seed
+  // still yields two distinct nonces.
   it('should derive the pinned nonce for a change note', async () => {
-    await token._mintNote(NOTE, ALICE);
-    token.wallet.secretKey = ALICE_SK;
-    token.wallet.inputNote = NOTE;
-    token.wallet.pathOverride = undefined;
-    token.wallet.nonceSeed = FIXED_SEED;
+    const [, change] = await transferKnownNote();
 
-    const [, change] = await token.transfer(BOB, 30n);
-
-    // A different slot tag from the output note, which is why one reused seed
-    // still yields two distinct nonces. The vector also covers the spend
-    // binder: it is taken over `NOTE`'s nonce.
     expect(change.nonce).toBe(
       132575093691875010006157095844422476004937787564662524211190565135442673584n,
     );

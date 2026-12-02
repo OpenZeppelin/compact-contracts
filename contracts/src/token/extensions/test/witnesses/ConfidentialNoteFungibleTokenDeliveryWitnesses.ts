@@ -36,7 +36,7 @@ export interface IConfidentialNoteFungibleTokenDeliveryWitnesses<L, P> {
 /**
  * `L` and `P` are the composing contract's ledger and private state, so the
  * same factory serves the standalone mock and a core + delivery composition
- * (spread it next to the core's witnesses).
+ * (spread it after the core's witnesses: its seed then answers both modules).
  */
 export const ConfidentialNoteFungibleTokenDeliveryWitnesses = <
   L,

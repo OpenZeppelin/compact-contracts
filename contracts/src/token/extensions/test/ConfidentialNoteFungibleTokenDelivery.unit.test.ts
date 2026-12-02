@@ -4,7 +4,6 @@ import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
 import {
-  createNoteWallet,
   INSTANCE_SALT,
   type Note,
 } from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
@@ -322,13 +321,12 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   const deliveries = async (): Promise<bigint> =>
     (await delivered.getPublicState()).Delivery__deliveries.length();
 
-  /** A deployment whose core and delivery seeds are both planted. */
-  const deployReusingSeeds = () =>
+  /** A deployment with the one seed both modules draw from planted. */
+  const deployReusingSeed = () =>
     ConfidentialNoteFungibleTokenDeliveredSimulator.create({
       ownerPk: ALICE,
       ownerEncPk: ENC_ALICE,
       value: CTOR_VALUE,
-      wallet: { ...createNoteWallet(), nonceSeed: FIXED_SEED },
       deliveryWallet: { deliverySeed: FIXED_SEED },
     });
 
@@ -435,7 +433,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   // The output nonces bind the mint recipient or the spent nonce, so a reused
   // seed still gives every entry its own ephemeral.
   it('should keep every ephemeral distinct under a reused seed', async () => {
-    delivered = await deployReusingSeeds();
+    delivered = await deployReusingSeed();
     spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
     await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
     spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
@@ -461,7 +459,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   // The core refuses the repeated nonce before anything is written, so two
   // committed notes never share a pad.
   it('should not pad a second note when a reused seed repeats a mint', async () => {
-    delivered = await deployReusingSeeds();
+    delivered = await deployReusingSeed();
     await delivered.mint(BOB, ENC_BOB, 10n);
 
     await expectRejection(

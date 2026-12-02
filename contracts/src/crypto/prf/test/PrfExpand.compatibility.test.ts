@@ -21,8 +21,12 @@
  * circuits reproduce them.
  */
 
+import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PrfExpandSimulator } from './simulators/PrfExpandSimulator.js';
+import {
+  PrfExpandSimulator,
+  type TupleContext,
+} from './simulators/PrfExpandSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -45,6 +49,12 @@ const GOLDEN_SLOT = bytes32('Prf:slot');
 const GOLDEN_BYTES_CONTEXT = bytes32('CONTEXT');
 /** The largest `Field`, so the context's encoding runs at full width. */
 const GOLDEN_FIELD_CONTEXT = P - 1n;
+/** The largest `Field` and `Uint<128>` around the point `7 * G`. */
+const GOLDEN_TUPLE_CONTEXT: TupleContext = [
+  P - 1n,
+  ecMulGenerator(7n),
+  (1n << 128n) - 1n,
+];
 const GOLDEN_SEED = bytes32('SEED');
 
 const GOLDEN = {
@@ -52,6 +62,8 @@ const GOLDEN = {
     '0x84d78513599b1b62e2462b2398b16364c5d14233c9a2ee13493885d6f694d5bc',
   expandOfField:
     '0x9f468138603b6fb964594c60bd686debbf11af7d5e70b79e110c65abd3cbfcf4',
+  expandOfTuple:
+    '0x7786a9d99413d5cd5918b2977b0a024db598c548cf7cd836acfafc2e7cf50a59',
 } as const;
 
 /** Lowercase `0x…` rendering, so a failed vector prints readably. */
@@ -110,6 +122,25 @@ describe('PrfExpand compatibility: nesting', () => {
       ),
     );
   });
+
+  // The reference lists the tuple's fields and the point's coordinates flat.
+  it('should hash a nested tuple context as its flat preimage', async () => {
+    expect(
+      await prf.expandOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_SLOT,
+        GOLDEN_TUPLE_CONTEXT,
+        GOLDEN_SEED,
+      ),
+    ).toStrictEqual(
+      await prf.refExpandOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_SLOT,
+        GOLDEN_TUPLE_CONTEXT,
+        GOLDEN_SEED,
+      ),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -161,5 +192,28 @@ describe('PrfExpand compatibility: golden vectors', () => {
         ),
       ),
     ).toBe(GOLDEN.expandOfField);
+  });
+
+  it('should reproduce the pinned value over a tuple', async () => {
+    expect(
+      hex(
+        await prf.expandOfTuple(
+          GOLDEN_DOMAIN,
+          GOLDEN_SLOT,
+          GOLDEN_TUPLE_CONTEXT,
+          GOLDEN_SEED,
+        ),
+      ),
+    ).toBe(GOLDEN.expandOfTuple);
+    expect(
+      hex(
+        await prf.refExpandOfTuple(
+          GOLDEN_DOMAIN,
+          GOLDEN_SLOT,
+          GOLDEN_TUPLE_CONTEXT,
+          GOLDEN_SEED,
+        ),
+      ),
+    ).toBe(GOLDEN.expandOfTuple);
   });
 });

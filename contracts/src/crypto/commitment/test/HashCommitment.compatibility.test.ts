@@ -23,7 +23,10 @@
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HashCommitmentSimulator } from './simulators/HashCommitmentSimulator.js';
+import {
+  HashCommitmentSimulator,
+  type TupleMessage,
+} from './simulators/HashCommitmentSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -45,6 +48,11 @@ const GOLDEN_DOMAIN = bytes32('Commitment:golden');
 const GOLDEN_BYTES_MESSAGE = bytes32('MESSAGE');
 /** The largest `Field`, so the message's encoding runs at full width. */
 const GOLDEN_FIELD_MESSAGE = P - 1n;
+/** The largest `Uint<128>` and both arms set, so the inactive arm is covered. */
+const GOLDEN_TUPLE_MESSAGE: TupleMessage = [
+  (1n << 128n) - 1n,
+  { is_left: true, left: bytes32('LEFT'), right: { bytes: bytes32('RIGHT') } },
+];
 const GOLDEN_RANDOMNESS = bytes32('RANDOMNESS');
 
 const GOLDEN = {
@@ -52,6 +60,8 @@ const GOLDEN = {
     '0x9e6a43f6707b98e82439cdc01830d4ccf4f4abd3ed2506733b627cc6d2c95723',
   commitOfField:
     '0x71f93219b4a4de9115d95773fe6506477953126789b8d1a07c7e050fa2e55e7e',
+  commitOfTuple:
+    '0x0aa8a8173203ca8f7be79c010425ddab07ff7107cc129055770501db06e820be',
 } as const;
 
 /** Lowercase `0x…` rendering, so a failed vector prints readably. */
@@ -150,6 +160,39 @@ describe('HashCommitment compatibility: layout', () => {
     );
   });
 
+  // The references list the value, the `Either` flag and both arms flat.
+  it('should commit a tuple message as its flat persistentCommit reference', async () => {
+    expect(
+      await commitment.commitOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_TUPLE_MESSAGE,
+        GOLDEN_RANDOMNESS,
+      ),
+    ).toStrictEqual(
+      await commitment.refCommitOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_TUPLE_MESSAGE,
+        GOLDEN_RANDOMNESS,
+      ),
+    );
+  });
+
+  it('should hash the randomness, the tag, then the fields of a tuple message', async () => {
+    expect(
+      await commitment.commitOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_TUPLE_MESSAGE,
+        GOLDEN_RANDOMNESS,
+      ),
+    ).toStrictEqual(
+      await commitment.refHashOfTuple(
+        GOLDEN_DOMAIN,
+        GOLDEN_TUPLE_MESSAGE,
+        GOLDEN_RANDOMNESS,
+      ),
+    );
+  });
+
   // The caller duty "one message type per tag": types are not hashed, only
   // the bytes of their fields.
   it('should commit a Field message and its Bytes<32> encoding to the same digest', async () => {
@@ -232,5 +275,35 @@ describe('HashCommitment compatibility: golden vectors', () => {
         ),
       ),
     ).toBe(GOLDEN.commitOfField);
+  });
+
+  it('should reproduce the pinned commitment over a tuple', async () => {
+    expect(
+      hex(
+        await commitment.commitOfTuple(
+          GOLDEN_DOMAIN,
+          GOLDEN_TUPLE_MESSAGE,
+          GOLDEN_RANDOMNESS,
+        ),
+      ),
+    ).toBe(GOLDEN.commitOfTuple);
+    expect(
+      hex(
+        await commitment.refCommitOfTuple(
+          GOLDEN_DOMAIN,
+          GOLDEN_TUPLE_MESSAGE,
+          GOLDEN_RANDOMNESS,
+        ),
+      ),
+    ).toBe(GOLDEN.commitOfTuple);
+    expect(
+      hex(
+        await commitment.refHashOfTuple(
+          GOLDEN_DOMAIN,
+          GOLDEN_TUPLE_MESSAGE,
+          GOLDEN_RANDOMNESS,
+        ),
+      ),
+    ).toBe(GOLDEN.commitOfTuple);
   });
 });

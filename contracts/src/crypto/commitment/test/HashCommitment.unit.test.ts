@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HashCommitmentSimulator } from './simulators/HashCommitmentSimulator.js';
+import {
+  HashCommitmentSimulator,
+  type TupleMessage,
+} from './simulators/HashCommitmentSimulator.js';
 
 /** Deterministic 32 bytes from a label. */
 const bytes32 = (label: string): Uint8Array => {
@@ -20,6 +23,17 @@ const FIELD_MESSAGE = 123456789n;
 const RANDOMNESS = bytes32('randomness');
 const OTHER_RANDOMNESS = bytes32('other randomness');
 const ZERO = new Uint8Array(32);
+const VALUE = 1000n;
+const LEFT = bytes32('left');
+const RIGHT = bytes32('right');
+
+/** A `[Uint<128>, Either<Bytes<32>, ContractAddress>]` message. */
+const tupleMessage = (
+  value: bigint,
+  isLeft: boolean,
+  left: Uint8Array,
+  right: Uint8Array,
+): TupleMessage => [value, { is_left: isLeft, left, right: { bytes: right } }];
 
 const HASH_COMMITMENT_SOURCE = readFileSync(
   new URL('../HashCommitment.compact', import.meta.url),
@@ -110,6 +124,111 @@ describe('HashCommitment', () => {
         await commitment.commitOfField(DOMAIN, P - 1n, RANDOMNESS),
       ).toStrictEqual(
         await commitment.refCommitOfField(DOMAIN, P - 1n, RANDOMNESS),
+      );
+    });
+
+    it('should commit a tuple message as its flat fields', async () => {
+      const message = tupleMessage(VALUE, true, LEFT, RIGHT);
+
+      expect(
+        await commitment.commitOfTuple(DOMAIN, message, RANDOMNESS),
+      ).toStrictEqual(
+        await commitment.refCommitOfTuple(DOMAIN, message, RANDOMNESS),
+      );
+    });
+
+    it('should return distinct commitments when only the Uint<128> of a tuple message changes', async () => {
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, ZERO),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE + 1n, true, LEFT, ZERO),
+          RANDOMNESS,
+        ),
+      );
+    });
+
+    it('should return distinct commitments when only the active arm of a tuple message changes', async () => {
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, ZERO),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, RIGHT, ZERO),
+          RANDOMNESS,
+        ),
+      );
+    });
+
+    it('should return distinct commitments when only the Either flag of a tuple message changes', async () => {
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, RIGHT),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, false, LEFT, RIGHT),
+          RANDOMNESS,
+        ),
+      );
+    });
+
+    // The inactive arm is hashed: a caller that leaves it free commits one
+    // owner to many digests.
+    it('should return distinct commitments when only the inactive arm of a tuple message is non-zero', async () => {
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, ZERO),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, RIGHT),
+          RANDOMNESS,
+        ),
+      );
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, false, ZERO, RIGHT),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, false, LEFT, RIGHT),
+          RANDOMNESS,
+        ),
+      );
+    });
+
+    it('should return distinct commitments when the arms of a tuple message swap bytes', async () => {
+      expect(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, LEFT, RIGHT),
+          RANDOMNESS,
+        ),
+      ).not.toStrictEqual(
+        await commitment.commitOfTuple(
+          DOMAIN,
+          tupleMessage(VALUE, true, RIGHT, LEFT),
+          RANDOMNESS,
+        ),
       );
     });
   });

@@ -23,7 +23,7 @@ pragma language_version >= 0.28.0;
  * export circuit mint(
  *   recipientPk: Either<Bytes<32>, ContractAddress>,
  *   value: Uint<128>
- * ): Token_Note {
+ * ): Token_Core_Note {
  *   return Token_mint(recipientPk, value);
  * }
  * ```
@@ -49,6 +49,9 @@ pragma language_version >= 0.28.0;
  *   The core adds one nullifier per note spent, one tag and one leaf per note
  *   created, and the root a spend proves against.
  * - Private: amounts, senders, recipients, and which holder the issuer is.
+ * - Counterparty: whoever knows a note's nonce sees when it is spent. The
+ *   issuer sees the first spend of each note it minted, a sender the spend
+ *   of the note it sent. See the core's Counterparty line.
  *
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
@@ -57,6 +60,16 @@ pragma language_version >= 0.28.0;
  *   here could spend its note.
  * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts are `sealed`.
+ *
+ * @notice Concurrency:
+ * - `mint`, `transferOwnership` and `owner` pin the owner id they read;
+ *   `transferOwnership` also writes it.
+ * - Mints commute with each other and with spends.
+ * - A handover rejects every `mint`, `transferOwnership` and `owner` built
+ *   before it. This is intended: the caller re-proves.
+ * - A handover to the current id moves nothing, so those calls still land.
+ * - `transfer` and `burn` follow the core's rules: only two spends of the
+ *   SAME note conflict.
  *
  * @dev Performance:
  * `CustodialConfidentialNoteFungibleTokenExample` fixes `depth` at 32. The

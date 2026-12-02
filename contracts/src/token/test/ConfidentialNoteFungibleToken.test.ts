@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
+import { pureCircuits as customSpend } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleTokenCustomSpend/contract/index.js';
 import { ConfidentialNoteFungibleTokenCtorMintSimulator } from './simulators/ConfidentialNoteFungibleTokenCtorMintSimulator.js';
+import { ConfidentialNoteFungibleTokenCustomSpendSimulator } from './simulators/ConfidentialNoteFungibleTokenCustomSpendSimulator.js';
 import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 import {
   INSTANCE_SALT,
@@ -376,6 +378,144 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
 });
 
 // ---------------------------------------------------------------------------
+// custom spend
+// ---------------------------------------------------------------------------
+
+// A composer with its own output shape pairs `_consumeNote` with `_mintNote`.
+// Neither accounts for value, so conservation is the composer's own assert.
+describe('ConfidentialNoteFungibleToken: custom spend', () => {
+  const INPUT: Note = { value: 100n, nonce: 987654321n };
+  const TO_BOB: Note = { value: 30n, nonce: 111n };
+  const CHANGE: Note = { value: 70n, nonce: 222n };
+  const NOT_CONSERVED =
+    'MockConfidentialNoteFungibleTokenCustomSpend: outputs do not conserve value';
+
+  let composer: ConfidentialNoteFungibleTokenCustomSpendSimulator;
+
+  const spendCustomAs = (sk: Uint8Array, note: Note): void => {
+    composer.wallet.secretKey = sk;
+    composer.wallet.inputNote = note;
+  };
+
+  const isCommittedTo = async (note: Note, ownerPk: bigint): Promise<boolean> =>
+    (await composer.getPublicState()).Core__commitments.findPathForLeaf(
+      customSpend.commitOf(note, ownerPk),
+    ) !== undefined;
+
+  const isNullified = async (note: Note): Promise<boolean> =>
+    (await composer.getPublicState()).Core__nullifiers.member(
+      customSpend.nullifierOf(note),
+    );
+
+  /** Leaves, nullifiers and issued tags published so far. */
+  const counts = async () => {
+    const ledger = await composer.getPublicState();
+    return {
+      commitments: ledger.Core__commitments.firstFree(),
+      nullifiers: ledger.Core__nullifiers.size(),
+      issued: ledger.Core__issuedNonces.size(),
+    };
+  };
+
+  beforeEach(async () => {
+    composer = await ConfidentialNoteFungibleTokenCustomSpendSimulator.create();
+    await composer._mintNote(INPUT, ALICE);
+    spendCustomAs(ALICE_SK, INPUT);
+  });
+
+  it('should commit both outputs when they conserve value', async () => {
+    await composer.spend(TO_BOB, BOB, CHANGE, ALICE);
+
+    expect(await isNullified(INPUT)).toBe(true);
+    expect(await isCommittedTo(TO_BOB, BOB)).toBe(true);
+    expect(await isCommittedTo(CHANGE, ALICE)).toBe(true);
+    expect(await counts()).toStrictEqual({
+      commitments: 3n,
+      nullifiers: 1n,
+      issued: 3n,
+    });
+  });
+
+  it('should let each owner spend its output', async () => {
+    await composer.spend(TO_BOB, BOB, CHANGE, ALICE);
+
+    spendCustomAs(BOB_SK, TO_BOB);
+    await composer.spend(
+      { value: 30n, nonce: 333n },
+      CAROL,
+      { value: 0n, nonce: 444n },
+      BOB,
+    );
+    spendCustomAs(ALICE_SK, CHANGE);
+    await composer.spend(
+      { value: 50n, nonce: 555n },
+      CAROL,
+      { value: 20n, nonce: 666n },
+      ALICE,
+    );
+
+    expect(await isNullified(TO_BOB)).toBe(true);
+    expect(await isNullified(CHANGE)).toBe(true);
+    expect(await counts()).toStrictEqual({
+      commitments: 7n,
+      nullifiers: 3n,
+      issued: 7n,
+    });
+  });
+
+  it('should reject outputs that sum to more than the input', async () => {
+    await expectRejection(
+      composer.spend(TO_BOB, BOB, { ...CHANGE, value: 71n }, ALICE),
+      NOT_CONSERVED,
+    );
+  });
+
+  it('should reject outputs whose sum wraps past 2^128 onto the input', async () => {
+    await expectRejection(
+      composer.spend(
+        { ...TO_BOB, value: UINT128_MAX },
+        BOB,
+        { ...CHANGE, value: INPUT.value + 1n },
+        ALICE,
+      ),
+      NOT_CONSERVED,
+    );
+  });
+
+  it('should reject outputs that sum to less than the input', async () => {
+    await expectRejection(
+      composer.spend(TO_BOB, BOB, { ...CHANGE, value: 69n }, ALICE),
+      NOT_CONSERVED,
+    );
+  });
+
+  it('should leave the ledger untouched when the outputs do not conserve value', async () => {
+    const before = await counts();
+
+    await expectRejection(
+      composer.spend(TO_BOB, BOB, { ...CHANGE, value: 71n }, ALICE),
+      NOT_CONSERVED,
+    );
+
+    expect(await counts()).toStrictEqual(before);
+    expect(await isNullified(INPUT)).toBe(false);
+    expect(await isCommittedTo(TO_BOB, BOB)).toBe(false);
+  });
+
+  it('should reject an output whose nonce is already issued', async () => {
+    const before = await counts();
+
+    await expectRejection(
+      composer.spend({ ...TO_BOB, nonce: INPUT.nonce }, BOB, CHANGE, ALICE),
+      'ConfidentialNoteFungibleToken: nonce already issued',
+    );
+
+    expect(await counts()).toStrictEqual(before);
+    expect(await isNullified(INPUT)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // commitOf
 // ---------------------------------------------------------------------------
 
@@ -471,6 +611,18 @@ describe('ConfidentialNoteFungibleToken: burn', () => {
     );
     expect(await isSpent(input)).toBe(false);
   });
+
+  it('should not burn more than the note holds by inflating its value', async () => {
+    token.wallet.inputNote = { ...input, value: 1000n };
+    token.wallet.pathOverride = await pathFor(input, ALICE);
+
+    await expectRejection(
+      token.burn(500n),
+      'ConfidentialNoteFungibleToken: input root not recognized',
+    );
+    expect(await isSpent(input)).toBe(false);
+    expect(await commitmentCount()).toBe(1n);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -510,6 +662,32 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
       token._consumeNote(ALICE),
       'wit_ConfidentialNotePath: commitment not found in tree',
     );
+  });
+
+  // The path is the real note's, so the witness answers and the circuit's
+  // rebuilt leaf is what refuses the altered note.
+  it('should not consume a note with an inflated value even with its real path', async () => {
+    token.wallet.inputNote = { ...input, value: input.value + 1n };
+    token.wallet.pathOverride = await pathFor(input, ALICE);
+
+    await expectRejection(
+      token._consumeNote(ALICE),
+      'ConfidentialNoteFungibleToken: input root not recognized',
+    );
+    expect(await isSpent(input)).toBe(false);
+    expect(await nullifierCount()).toBe(0n);
+  });
+
+  it('should not consume a note with a changed nonce even with its real path', async () => {
+    token.wallet.inputNote = { ...input, nonce: input.nonce + 1n };
+    token.wallet.pathOverride = await pathFor(input, ALICE);
+
+    await expectRejection(
+      token._consumeNote(ALICE),
+      'ConfidentialNoteFungibleToken: input root not recognized',
+    );
+    expect(await isSpent(input)).toBe(false);
+    expect(await nullifierCount()).toBe(0n);
   });
 
   it('should not consume a note under an owner pk it was not committed to', async () => {
@@ -739,6 +917,18 @@ describe('ConfidentialNoteFungibleToken: transfer', () => {
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
     expect(await isSpent(input)).toBe(false);
+  });
+
+  it('should not send more than the note holds by inflating its value', async () => {
+    token.wallet.inputNote = { ...input, value: 1000n };
+    token.wallet.pathOverride = await pathFor(input, ALICE);
+
+    await expectRejection(
+      token.transfer(BOB, 500n),
+      'ConfidentialNoteFungibleToken: input root not recognized',
+    );
+    expect(await isSpent(input)).toBe(false);
+    expect(await commitmentCount()).toBe(1n);
   });
 
   it('should leave the ledger untouched when a transfer reverts', async () => {

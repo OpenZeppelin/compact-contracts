@@ -62,6 +62,8 @@ const nonCanonical = (account: Identifier): Identifier =>
     ? { ...account, right: { bytes: JUNK } }
     : { ...account, left: JUNK };
 
+const SEED = secretKey('SEED');
+
 /** Any 32 entries: the calls under test fail before the path is read. */
 const UNUSED_PATH = Array.from({ length: 32 }, () => ({
   sibling: { field: 0n },
@@ -86,6 +88,10 @@ const ERR = {
   unsafeTransfer: 'Ownable: unsafe ownership transfer',
   notOwner: 'Ownable: caller is not the owner',
   rootNotRecognized: 'ConfidentialNoteFungibleToken: input root not recognized',
+  alreadySpent: 'ConfidentialNoteFungibleToken: note already spent',
+  insufficientValue: 'ConfidentialNoteFungibleToken: insufficient note value',
+  nonceAlreadyIssued: 'ConfidentialNoteFungibleToken: nonce already issued',
+  zeroSeed: 'RandPrfExpand: zero seed',
 } as const;
 
 /** The recipients no secret derives: a zero key, whatever the unused arm holds. */
@@ -94,6 +100,20 @@ const ZERO_RECIPIENTS = [
   {
     label: 'a zero key with data in the unused arm',
     recipient: nonCanonical(ZERO_ACCOUNT),
+  },
+];
+
+/** Notes that differ from a committed one in a single field. */
+const ALTERED_NOTES = [
+  {
+    label: 'an inflated value',
+    alter: (note: Note): Note => ({ ...note, value: 1000n }),
+    value: 150n,
+  },
+  {
+    label: 'another nonce',
+    alter: (note: Note): Note => ({ ...note, nonce: note.nonce + 1n }),
+    value: 30n,
   },
 ];
 
@@ -417,6 +437,18 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
     await expectRejection(token.mint(CONTRACT, 100n), ERR.notOwner);
   });
 
+  it('should add one tag and one leaf, and no nullifier', async () => {
+    const before = await cells();
+
+    await token.mint(ALICE, 100n);
+
+    expect(await cells()).toStrictEqual({
+      ...before,
+      commitments: before.commitments + 1n,
+      issuedNonces: before.issuedNonces + 1n,
+    });
+  });
+
   it('should let the owner spend a note minted to a non-canonical form of its key', async () => {
     const note = await token.mint(nonCanonical(ALICE), 100n);
 
@@ -549,6 +581,84 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
       expect(await isSpent(note)).toBe(false);
     },
   );
+
+  it.each(ALTERED_NOTES)(
+    "should not transfer a note with $label over the real note's path",
+    async ({ alter, value }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        token.transfer(BOB, value, alter(note), path),
+        ERR.rootNotRecognized,
+      );
+      expect(await cells()).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it('should not transfer more than the note holds', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(
+      token.transfer(BOB, 101n, note, path),
+      ERR.insufficientValue,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should not transfer one note twice', async () => {
+    await token.transfer(BOB, 30n, note, await token.pathOf(note, ALICE));
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(
+      token.transfer(BOB, 30n, note, path),
+      ERR.alreadySpent,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should let the sender spend the change', async () => {
+    const [, change] = await token.transfer(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+    );
+
+    await token.burn(70n, change, await token.pathOf(change, ALICE));
+
+    expect(await isSpent(change)).toBe(true);
+  });
+
+  it('should leave a zero-value change note on a full-value transfer', async () => {
+    const [out, change] = await token.transfer(
+      BOB,
+      100n,
+      note,
+      await token.pathOf(note, ALICE),
+    );
+
+    expect(out.value).toBe(100n);
+    expect(change.value).toBe(0n);
+    expect(await isCommitted(change, ALICE)).toBe(true);
+  });
+
+  it('should add one nullifier, two tags and two leaves', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await token.transfer(BOB, 30n, note, path);
+
+    expect(await cells()).toStrictEqual({
+      ...before,
+      commitments: before.commitments + 2n,
+      nullifiers: before.nullifiers + 1n,
+      issuedNonces: before.issuedNonces + 2n,
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -586,6 +696,107 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
       expect(await cells()).toStrictEqual(before);
     },
   );
+
+  it.each(ALTERED_NOTES)(
+    "should not burn a note with $label over the real note's path",
+    async ({ alter, value }) => {
+      const path = await token.pathOf(note, ALICE);
+      const before = await cells();
+
+      await expectRejection(
+        token.burn(value, alter(note), path),
+        ERR.rootNotRecognized,
+      );
+      expect(await cells()).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it('should not burn more than the note holds', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(token.burn(101n, note, path), ERR.insufficientValue);
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should not burn one note twice', async () => {
+    await token.burn(30n, note, await token.pathOf(note, ALICE));
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(token.burn(30n, note, path), ERR.alreadySpent);
+    expect(await cells()).toStrictEqual(before);
+  });
+
+  it('should let the owner spend the change', async () => {
+    const change = await token.burn(30n, note, await token.pathOf(note, ALICE));
+
+    await token.transfer(BOB, 70n, change, await token.pathOf(change, ALICE));
+
+    expect(await isSpent(change)).toBe(true);
+  });
+
+  it('should add one nullifier, one tag and one leaf', async () => {
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await token.burn(30n, note, path);
+
+    expect(await cells()).toStrictEqual({
+      ...before,
+      commitments: before.commitments + 1n,
+      nullifiers: before.nullifiers + 1n,
+      issuedNonces: before.issuedNonces + 1n,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The nonce seed
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: the nonce seed', () => {
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+  });
+
+  it.each([
+    { circuit: 'mint', sk: ISSUER_SK, call: () => token.mint(BOB, 100n) },
+    {
+      circuit: 'transfer',
+      sk: ALICE_SK,
+      call: async () =>
+        token.transfer(BOB, 30n, note, await token.pathOf(note, ALICE)),
+    },
+    {
+      circuit: 'burn',
+      sk: ALICE_SK,
+      call: async () => token.burn(30n, note, await token.pathOf(note, ALICE)),
+    },
+  ])(
+    'should not $circuit under a zero seed and leave the ledger unchanged',
+    async ({ sk, call }) => {
+      const before = await cells();
+      actAs(sk);
+      token.wallet.nonceSeed = ZERO;
+
+      await expectRejection(call(), ERR.zeroSeed);
+      expect(await cells()).toStrictEqual(before);
+    },
+  );
+
+  it('should not mint twice to one recipient under one seed', async () => {
+    token.wallet.nonceSeed = SEED;
+    await token.mint(BOB, 100n);
+    const before = await cells();
+
+    await expectRejection(token.mint(BOB, 100n), ERR.nonceAlreadyIssued);
+    expect(await cells()).toStrictEqual(before);
+  });
 });
 
 // ---------------------------------------------------------------------------

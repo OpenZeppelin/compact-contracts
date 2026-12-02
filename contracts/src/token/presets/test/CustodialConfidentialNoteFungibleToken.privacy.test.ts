@@ -26,7 +26,10 @@ import type {
   MerkleTreePathEntry,
   Op,
 } from '@midnight-ntwrk/compact-runtime';
-import { dummyContractAddress } from '@midnight-ntwrk/compact-runtime';
+import {
+  bigIntToValue,
+  dummyContractAddress,
+} from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
   isLiveBackend,
@@ -227,6 +230,10 @@ const encodingsOfBytes = (bytes: Uint8Array): string[] => [
   ...new Set([hex(bytes), encoded(bytes)]),
 ];
 
+/** The byte encodings an amount would be published as. */
+const encodingsOfAmount = (value: bigint): string[] =>
+  bigIntToValue(value).map(hex);
+
 /** The atoms an account is published as: the flag, then each arm. */
 const encodingsOfAccount = (account: Identifier): string[] => [
   account.is_left ? '01' : '',
@@ -412,6 +419,31 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
+    // Multi-byte amounts: a one-byte amount could match a cell index.
+    it('should not carry the minted amount', async () => {
+      const probe = await Probe.create();
+      const [, trace] = await probe.mint(ALICE, 1000n);
+      const published = bytesIn(trace.transcript);
+
+      for (const encoding of encodingsOfAmount(1000n)) {
+        expect(published).not.toContain(encoding);
+      }
+    });
+
+    it('should not carry the input, transferred or change amount', async () => {
+      const probe = await Probe.create();
+      const [note] = await probe.mint(ALICE, 1000n);
+      probe.actAs(ALICE_SK);
+      const [, trace] = await probe.transfer(BOB, 300n, note);
+      const published = bytesIn(trace.transcript);
+
+      for (const amount of [1000n, 300n, 700n]) {
+        for (const encoding of encodingsOfAmount(amount)) {
+          expect(published).not.toContain(encoding);
+        }
+      }
+    });
+
     it.each([
       {
         circuit: 'transfer',
@@ -523,6 +555,33 @@ describe.skipIf(isLiveBackend())(
       return (await probe.transfer(BOB, 30n, note))[1];
     };
 
+    /** A mint of `value` to `recipientPk` on a fresh deployment. */
+    const mintTraceTo = async (
+      recipientPk: Identifier,
+      value: bigint,
+    ): Promise<Trace> =>
+      (await (await Probe.create()).mint(recipientPk, value))[1];
+
+    /** A transfer of `value` to `recipientPk` out of an identical 1000 note. */
+    const transferTraceTo = async (
+      recipientPk: Identifier,
+      value: bigint,
+    ): Promise<Trace> => {
+      const probe = await Probe.create();
+      const [note] = await probe.mint(ALICE, 1000n);
+      probe.actAs(ALICE_SK);
+      return (await probe.transfer(recipientPk, value, note))[1];
+    };
+
+    /** Any `Uint<128>`, so the generated values straddle encoding widths. */
+    const anyAmount = () => fc.bigInt({ min: 0n, max: (1n << 128n) - 1n });
+
+    /** An amount the 1000 input note can pay. */
+    const payableAmount = () => fc.bigInt({ min: 0n, max: 1000n });
+
+    const anyNoteKey = () =>
+      anySecret().map((sk) => preset.deriveIdentifier(sk, NOTE_SALT));
+
     const expectSameShape = (left: Trace, right: Trace): void => {
       expect(shapeOf(left.transcript)).toStrictEqual(shapeOf(right.transcript));
       expect(bytesIn(left.transcript).map(widthOf)).toStrictEqual(
@@ -604,6 +663,54 @@ describe.skipIf(isLiveBackend())(
       await fc.assert(
         fc.asyncProperty(anySecret(), anySecret(), async (a, b) => {
           expectSameShape(await transferTrace(a), await transferTrace(b));
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should mint with the same transcript shape and widths for any amount', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyAmount(), anyAmount(), async (a, b) => {
+          expectSameShape(
+            await mintTraceTo(ALICE, a),
+            await mintTraceTo(ALICE, b),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should mint with the same transcript shape and widths for any recipient', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyNoteKey(), anyNoteKey(), async (a, b) => {
+          expectSameShape(
+            await mintTraceTo(a, 1000n),
+            await mintTraceTo(b, 1000n),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should transfer with the same transcript shape and widths for any amount', async () => {
+      await fc.assert(
+        fc.asyncProperty(payableAmount(), payableAmount(), async (a, b) => {
+          expectSameShape(
+            await transferTraceTo(BOB, a),
+            await transferTraceTo(BOB, b),
+          );
+        }),
+        { numRuns: 10 },
+      );
+    }, 60_000);
+
+    it('should transfer with the same transcript shape and widths for any recipient', async () => {
+      await fc.assert(
+        fc.asyncProperty(anyNoteKey(), anyNoteKey(), async (a, b) => {
+          expectSameShape(
+            await transferTraceTo(a, 300n),
+            await transferTraceTo(b, 300n),
+          );
         }),
         { numRuns: 10 },
       );
