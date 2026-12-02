@@ -23,10 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add an issuer-run allowlist and note freeze to `CustodialConfidentialNoteFungibleToken`, which now composes `AllowlistPrivate` and `Freezelist`. The issuer lists accounts with `allow` and `disallow`, and `mint` and `transfer` take the recipient's allowlist path and accept only a listed recipient. The spender is not checked, so a removed account can still transfer to listed accounts and burn. The issuer freezes a note by its nullifier with `freeze` and `unfreeze`, and a frozen note cannot be transferred or burned. `isFrozen` and `leafOf` are new views. Three ledger fields are appended, so the layout changes. (#1288)
 - Add auditing to `CustodialConfidentialNoteFungibleToken`, which now composes `ConfidentialNoteFungibleTokenAudit`: `mint`, `transfer` and `burn` take an `auditKey` before their secrets, record every note they create to it, and fail while that key is not registered. One `secretSeed` feeds the note nonces and the records. One ledger field is appended, so the layout changes. (#1288)
 - Add `seize(targetPk, recoveryPk, note, path, auditKey, secretKey, secretSeed)` to `CustodialConfidentialNoteFungibleToken`: the issuer spends a note without its owner's signature, frozen or not, and mints its whole value to a recovery account. A contract or zero recovery account is rejected. (#1288)
-- Add the issuer-gated `addAuditor` and `removeAuditor` to `CustodialConfidentialNoteFungibleToken`. Each issuer-gated circuit takes `secretKey` as its last parameter. With no key registered, `mint`, `transfer`, `burn` and `seize` all fail. (#1288)
+- Add the issuer-gated `addAuditor` and `removeAuditor` to `CustodialConfidentialNoteFungibleToken`. They and `allow`, `disallow`, `freeze` and `unfreeze` take `secretKey` as their last parameter. With no key registered, `mint`, `transfer`, `burn` and `seize` all fail. (#1288)
 - Add the pure `readAuditRecord` to `CustodialConfidentialNoteFungibleToken`: an auditor opens a record from its list with its scalar. (#1288)
 - Add `math/Bytes32` and `math/Uint256`: the pure `Bytes32.toUint256(bytes)` splits a `Bytes<32>` into a `Uint256` struct of two little-endian `Uint<128>` limbs, `low` (bytes 0 to 15) and `high` (bytes 16 to 31), and `Uint256.toBytes32(value)` joins them back. Conversion only, no arithmetic, and no input fails. (#1288)
-- Add `EcdhMask.encrypt<#n>` and `decrypt<#n>`: `n` values under one exchange (#1288)
+- Add `EcdhMask.encrypt<#n>` and `decrypt<#n>`: `n` values under one exchange. `encrypt<#n>` returns a `Ciphertext<n>` and `decrypt<#n>` a `Vector<n, Uint<248>>` (#1288)
 
 ### Changed (breaking)
 
@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ConfidentialNoteFungibleTokenDelivery._deliver(encPk, value, nonce, slot, secretSeed)` expands its ephemeral from `secretSeed` through `PrfExpand`, bound to the nonce, the key and the value, in place of `wit_ConfidentialNoteDeliveryRandomness`. A zero seed fails with `ConfidentialNoteFungibleTokenDelivery: zero seed`. The `Delivery` entry format is unchanged (#1244)
 - `ConfidentialNoteFungibleTokenDelivery.recoverNote` is renamed `read`. Its signature and the `Delivery` entry format are unchanged (#1288)
 - `EcdhMask.Ciphertext` is now `Ciphertext<#n> { ephemeralPk, cts }` (#1288)
-- `EcdhMask.encrypt` and `decrypt` pad mod 2^248: `encrypt` returns `Ciphertext<1>` and `decrypt` returns `Uint<248>` (#1288)
+- The single-value `EcdhMask.encrypt` and `decrypt` pad mod 2^248: `encrypt` returns `Ciphertext<1>` and `decrypt` returns `Uint<248>` (#1288)
 - `ConfidentialFungibleToken` memos (`_memos`, `EscrowEntry.ownerMemo`) are `Ciphertext<1>`, so the stored layout changes (#1288)
 
 ### Removed
