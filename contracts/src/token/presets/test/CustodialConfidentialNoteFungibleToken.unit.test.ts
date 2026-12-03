@@ -92,6 +92,7 @@ const ERR = {
   insufficientValue: 'ConfidentialNoteFungibleToken: insufficient note value',
   nonceAlreadyIssued: 'ConfidentialNoteFungibleToken: nonce already issued',
   zeroSeed: 'ConfidentialNoteFungibleToken: zero seed',
+  zeroSecretKey: 'AuthPrfPseudonym: zero secret key',
 } as const;
 
 /** The recipients no secret derives: a zero key, whatever the unused arm holds. */
@@ -398,16 +399,16 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it.each([
-    { label: 'another secret', sk: MALLORY_SK },
-    { label: "a holder's secret", sk: ALICE_SK },
-    { label: 'the zero secret', sk: ZERO },
+    { label: 'another secret', sk: MALLORY_SK, error: ERR.notOwner },
+    { label: "a holder's secret", sk: ALICE_SK, error: ERR.notOwner },
+    { label: 'the zero secret', sk: ZERO, error: ERR.zeroSecretKey },
   ])(
     'should not mint for $label and leave the ledger unchanged',
-    async ({ sk }) => {
+    async ({ sk, error }) => {
       const before = await cells();
       actAs(sk);
 
-      await expectRejection(token.mint(ALICE, 100n), ERR.notOwner);
+      await expectRejection(token.mint(ALICE, 100n), error);
       expect(await cells()).toStrictEqual(before);
     },
   );

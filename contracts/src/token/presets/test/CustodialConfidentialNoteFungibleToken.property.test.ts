@@ -23,8 +23,11 @@ import { CustodialConfidentialNoteFungibleTokenSimulator } from './simulators/Cu
 // Generators, each pinned to the circuit's own type
 // ---------------------------------------------------------------------------
 
-/** `Bytes<32>`, the declared width of a secret. */
-const secret = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
+/** A `Bytes<32>` secret key `authenticate` accepts: anything but zero. */
+const secret = () =>
+  fc
+    .uint8Array({ minLength: 32, maxLength: 32 })
+    .filter((bytes) => bytes.some((byte) => byte !== 0));
 
 /** A `Bytes<32>` salt `initialize` accepts on its own: anything but zero. */
 const salt = () =>

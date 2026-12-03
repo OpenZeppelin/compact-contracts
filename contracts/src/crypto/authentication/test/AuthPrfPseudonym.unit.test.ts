@@ -31,6 +31,7 @@ const OTHER_SALT = bytes32('other salt');
 const SK = bytes32('key');
 const OTHER_SK = bytes32('other key');
 const ZERO = new Uint8Array(32);
+const ZERO_SECRET_KEY = 'AuthPrfPseudonym: zero secret key';
 
 const ARTIFACT = 'crypto/authentication/test/mocks/MockAuthPrfPseudonym';
 
@@ -115,10 +116,9 @@ describe('AuthPrfPseudonym', () => {
       );
     });
 
-    // No guard: an all-zero secret key still derives.
-    it('should accept a zero-byte secret key', async () => {
-      expect(await auth.deriveIdentifier(SALT, ZERO)).toEqual(
-        buildAccount(ZERO, SALT),
+    it('should reject a zero secret key', async () => {
+      await expect(auth.deriveIdentifier(SALT, ZERO)).rejects.toThrow(
+        ZERO_SECRET_KEY,
       );
     });
   });
@@ -150,6 +150,14 @@ describe('AuthPrfPseudonym', () => {
       expect(await auth.authenticate(OTHER_SALT)).not.toEqual(
         await auth.authenticate(SALT),
       );
+    });
+
+    it('should reject a zero secret key', async () => {
+      const zero = await AuthPrfPseudonymSimulator.create({
+        privateState: AuthPrfPseudonymPrivateState.withSecretKey(ZERO),
+      });
+
+      await expect(zero.authenticate(SALT)).rejects.toThrow(ZERO_SECRET_KEY);
     });
   });
 
@@ -183,6 +191,16 @@ describe('AuthPrfPseudonym', () => {
       });
       expect(await other.authenticateForThisContract()).not.toEqual(
         await auth.authenticateForThisContract(),
+      );
+    });
+
+    it('should reject a zero secret key', async () => {
+      const zero = await AuthPrfPseudonymSimulator.create({
+        privateState: AuthPrfPseudonymPrivateState.withSecretKey(ZERO),
+      });
+
+      await expect(zero.authenticateForThisContract()).rejects.toThrow(
+        ZERO_SECRET_KEY,
       );
     });
   });
@@ -220,12 +238,14 @@ describe('AuthPrfPseudonym', () => {
       );
     });
 
-    it('should declare no witness and hold no ledger or assert', () => {
+    it('should declare no witness, hold no ledger and assert only a non-zero key', () => {
       const code = codeLines(AUTH_SOURCE);
 
       expect(code.filter((line) => /\bwitness\b/.test(line))).toStrictEqual([]);
       expect(code.filter((line) => /\bledger\b/.test(line))).toStrictEqual([]);
-      expect(code.join('\n')).not.toMatch(/\bassert\(/);
+      expect(code.filter((line) => /\bassert\(/.test(line))).toStrictEqual([
+        `assert(secretKey != default<Bytes<32>>, "${ZERO_SECRET_KEY}");`,
+      ]);
     });
 
     // The mock's call counter is unexported, so a reader sees no state.
