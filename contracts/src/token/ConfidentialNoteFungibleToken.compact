@@ -100,7 +100,7 @@ pragma language_version >= 0.28.0;
  *   clawback: two spends race for one `nf`, first to land wins.
  * - Freshness: the `secretSeed` behind default nonces MUST be fresh and
  *   secret per circuit call. A zero seed is rejected.
- *   Outputs bind their context, and `_mintNote` rejects an already-issued
+ *   Outputs bind their context, and `_commit` rejects an already-issued
  *   nonce, so a repeated seed fails loudly instead of producing a dead
  *   note. A note handed to another party also binds its recipient, so a
  *   spend retried under the same seed to a different recipient gets a
@@ -108,11 +108,11 @@ pragma language_version >= 0.28.0;
  * - Ownership: a spend proves `cm` binds the `pk` it is given. Proving that
  *   the caller is that owner is the composer's job.
  * - Conservation: `_transfer` and `_burn` cannot create value, since every
- *   output is computed from the consumed note. `_consumeNote` and
- *   `_mintNote` do no value accounting: a composer that pairs them MUST
+ *   output is computed from the consumed note. `_spend` and
+ *   `_commit` do no value accounting: a composer that pairs them MUST
  *   assert that what it mints does not exceed what it consumed.
- * - No authorization: `_mint`, `_mintNote`, `_transfer`, `_burn` and
- *   `_consumeNote` are ungated. Re-exporting one from a deployed contract is
+ * - No authorization: `_mint`, `_commit`, `_transfer`, `_burn` and
+ *   `_spend` are ungated. Re-exporting one from a deployed contract is
  *   a permissionless mint or spend. The composer gates them.
  *
  * @notice Concurrency:
@@ -184,13 +184,13 @@ pragma language_version >= 0.28.0;
  *   `T` adds rows to every commitment.
  *
  * @dev Composition:
- * Value creation has no default gate. `_mint` / `_mintNote` are ungated, and
+ * Value creation has no default gate. `_mint` / `_commit` are ungated, and
  * the composer decides who may create value. `_mint`, `_transfer` and
  * `_burn` are the default operations, with core-derived nonces. A composer
  * with its own nonce policy or output shape, such as several recipients or
- * a fee, pairs `_consumeNote` with `_mintNote` and asserts conservation
+ * a fee, pairs `_spend` with `_commit` and asserts conservation
  * itself. A constructor cannot return, so a constructor-time mint is
- * `_mintNote` with a deployer-built note unless the same constructor records
+ * `_commit` with a deployer-built note unless the same constructor records
  * the note on chain encrypted to its owner.
  *
  * A spend is gated the same way. With the caller's account as the owner
@@ -249,7 +249,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
 
   /**
    * @description One tag per note ever committed. Separate from `_nullifiers`
-   * so that set keeps meaning "spent". See `_mintNote`.
+   * so that set keeps meaning "spent". See `_commit`.
    * @type {Set<Bytes<32>>} _issuedNonces - The issued-tag set.
    */
   export ledger _issuedNonces: Set<Bytes<32>>;
@@ -398,13 +398,13 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @warning Constructor use:
    * A constructor cannot return, so a note minted from one is unreachable
    * unless the same constructor records it on chain. Otherwise build the
-   * note off-chain and call `_mintNote`.
+   * note off-chain and call `_commit`.
    *
    * @dev Recipient-bound nonce:
    * With no note consumed, the nonce's context is `recipientPk`. Two calls
    * for one recipient under one seed derive the same nonce, and the second
    * fails. A composer minting twice to one recipient in one circuit, or
-   * wanting its own nonce policy, calls `_mintNote`.
+   * wanting its own nonce policy, calls `_commit`.
    *
    * Requirements:
    *
@@ -428,7 +428,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(note, recipientPk);
+    _commit(note, recipientPk);
     return disclose(note);
   }
 
@@ -481,7 +481,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @param {T} ownerPk - The owner key that will own it.
    * @return {[]} - Empty tuple.
    */
-  export circuit _mintNote(note: Note, ownerPk: T): [] {
+  export circuit _commit(note: Note, ownerPk: T): [] {
     // Reserve before committing, so a duplicate fails with nothing written.
     const tag = issuedTagOf(note);
     assert(!_issuedNonces.member(disclose(tag)),
@@ -529,7 +529,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretSeed: Bytes<32>
                    ): Note {
-    _consumeNote(note, spenderPk, path);
+    _spend(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
@@ -544,7 +544,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(changeNote, spenderPk);
+    _commit(changeNote, spenderPk);
     return disclose(changeNote);
   }
 
@@ -564,7 +564,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * does not recognize.
    *
    * @warning No value accounting:
-   * Value leaves here and enters at `_mintNote`. A composer pairing the two
+   * Value leaves here and enters at `_commit`. A composer pairing the two
    * asserts conservation itself.
    *
    * @warning No authorization:
@@ -582,7 +582,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * entries from the note's commitment to the root.
    * @return {[]} - Empty tuple.
    */
-  export circuit _consumeNote(
+  export circuit _spend(
                    note: Note,
                    ownerPk: T,
                    path: Vector<depth, MerkleTreePathEntry>
@@ -653,7 +653,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretSeed: Bytes<32>
                    ): [Note, Note] {
-    _consumeNote(note, spenderPk, path);
+    _spend(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
@@ -677,8 +677,8 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(outNote, recipientPk);
-    _mintNote(changeNote, spenderPk);
+    _commit(outNote, recipientPk);
+    _commit(changeNote, spenderPk);
     return [disclose(outNote), disclose(changeNote)];
   }
 }

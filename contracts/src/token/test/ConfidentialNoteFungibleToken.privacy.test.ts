@@ -197,10 +197,10 @@ class Probe {
     );
   }
 
-  async consumeNote(note: Note, ownerPk: bigint): Promise<[[], Trace]> {
+  async spend(note: Note, ownerPk: bigint): Promise<[[], Trace]> {
     const path = await this.pathOf(note, ownerPk);
     return this.run(() =>
-      this.contract.impureCircuits._consumeNote(
+      this.contract.impureCircuits._spend(
         this.manager.getContext(),
         note,
         ownerPk,
@@ -684,13 +684,13 @@ describe.skipIf(isLiveBackend())(
     it('should publish the same nullifier whoever consumes the note', async () => {
       const probeA = await Probe.create();
       const [note] = await probeA.mint(ALICE, 1000n);
-      const [, traceA] = await probeA.consumeNote(note, ALICE);
+      const [, traceA] = await probeA.spend(note, ALICE);
 
       // A second deployment, same note, consumed from another coin public key
       // naming Alice as the owner: the ungated clawback path.
       const probeB = await Probe.create('1'.repeat(64));
       await probeB.mint(ALICE, 1000n);
-      const [, traceB] = await probeB.consumeNote(note, ALICE);
+      const [, traceB] = await probeB.spend(note, ALICE);
 
       const nullifier = hex(await utils.nullifierOf(note));
       expect(bytesIn(traceA.transcript)).toContain(nullifier);

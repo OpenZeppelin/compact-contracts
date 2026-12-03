@@ -78,7 +78,7 @@ export circuit seize(
   note: Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
 ): Core_Note {
-  Core__consumeNote(note, targetPk, path);
+  Core__spend(note, targetPk, path);
   const seed = wit_Seed();
   assert(seed != default<Bytes<32>>, "MockFreezable: zero seed");
   const seized = Core_Note {
@@ -87,7 +87,7 @@ export circuit seize(
       pad(32, "MockFreezable:nonce"), pad(32, "MockFreezable:seize"), [note.nonce, recoveryPk], seed
     ))
   };
-  Core__mintNote(seized, recoveryPk);
+  Core__commit(seized, recoveryPk);
   return disclose(seized);
 }
 

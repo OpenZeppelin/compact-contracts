@@ -15,11 +15,11 @@
  *
  * What each operation pins:
  *
- *   `_mint` / `_mintNote`   read `_issuedNonces.member(tag)`, pinning that ONE
+ *   `_mint` / `_commit`   read `_issuedNonces.member(tag)`, pinning that ONE
  *                           key, then insert into `_commitments` at the LIVE
  *                           first-free index. Distinct nonces commute.
  *   `_transfer` / `_burn` / read `_nullifiers.member(nf)`, pinning that ONE key,
- *   `_consumeNote`          and `checkRoot(root)`, which on a HistoricMerkleTree
+ *   `_spend`          and `checkRoot(root)`, which on a HistoricMerkleTree
  *                           pins "in history" and survives concurrent inserts.
  *
  * Two pinned key spaces, so the matrix holds one of them still: every call below
@@ -80,7 +80,7 @@ const SPEND_VALUE = 30n;
 
 /**
  * A caller-built note, for the one operation that takes one as an argument. Per
- * actor, because `_mintNote` reserves its nonce: one shared note would collide
+ * actor, because `_commit` reserves its nonce: one shared note would collide
  * on that reservation and measure the wrong axis.
  */
 const callerBuilt = (actor: string): Note => ({
@@ -95,10 +95,10 @@ const callerBuilt = (actor: string): Note => ({
 /** Every circuit the mock exposes that writes to the ledger. */
 const OPERATIONS = [
   '_mint',
-  '_mintNote',
+  '_commit',
   '_transfer',
   '_burn',
-  '_consumeNote',
+  '_spend',
 ] as const;
 
 type Operation = (typeof OPERATIONS)[number];
@@ -106,10 +106,10 @@ type Operation = (typeof OPERATIONS)[number];
 /** Whether an operation consumes the caller's input note. */
 const SPENDS: Readonly<Record<Operation, boolean>> = {
   _mint: false,
-  _mintNote: false,
+  _commit: false,
   _transfer: true,
   _burn: true,
-  _consumeNote: true,
+  _spend: true,
 };
 
 /**
@@ -236,10 +236,10 @@ describe.skipIf(isLiveBackend())(
             circuitId: '_mint',
             args: [self, NOTE_VALUE, freshSeed()],
           };
-        case '_mintNote':
+        case '_commit':
           return {
             actor,
-            circuitId: '_mintNote',
+            circuitId: '_commit',
             args: [callerBuilt(actor), self],
           };
         case '_transfer': {
@@ -258,11 +258,11 @@ describe.skipIf(isLiveBackend())(
             args: [self, SPEND_VALUE, note, path, freshSeed()],
           };
         }
-        case '_consumeNote': {
+        case '_spend': {
           const { note, path } = await heldNote(actor);
           return {
             actor,
-            circuitId: '_consumeNote',
+            circuitId: '_spend',
             args: [note, self, path],
           };
         }
@@ -310,7 +310,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 /**
- * `_mintNote` reserves its output nonce, which gives mints a pinned key of their
+ * `_commit` reserves its output nonce, which gives mints a pinned key of their
  * own. The claim is that it pins the KEY and not the set.
  *
  * That is the whole reason the reservation reads `Set.member` rather than a
@@ -334,17 +334,17 @@ describe.skipIf(isLiveBackend())(
       });
     });
 
-    const mintNote = (actor: Actor, nonce: bigint, ownerPk: bigint): Call => ({
+    const commit = (actor: Actor, nonce: bigint, ownerPk: bigint): Call => ({
       actor,
-      circuitId: '_mintNote',
+      circuitId: '_commit',
       args: [{ value: NOTE_VALUE, nonce }, ownerPk],
     });
 
     it('should let two mints of distinct nonces both land', async () => {
       const verdict = await race(
         harness,
-        mintNote('alice', 1n, PARTY_KEYS.alice),
-        mintNote('bob', 2n, PARTY_KEYS.bob),
+        commit('alice', 1n, PARTY_KEYS.alice),
+        commit('bob', 2n, PARTY_KEYS.bob),
       );
 
       expect(verdict.outcome).toBe('both-landed');
@@ -353,8 +353,8 @@ describe.skipIf(isLiveBackend())(
     it('should not let two mints of one nonce both land', async () => {
       const verdict = await race(
         harness,
-        mintNote('alice', 1n, PARTY_KEYS.alice),
-        mintNote('bob', 1n, PARTY_KEYS.bob),
+        commit('alice', 1n, PARTY_KEYS.alice),
+        commit('bob', 1n, PARTY_KEYS.bob),
       );
 
       expect(verdict.outcome).toBe('second-rejected');

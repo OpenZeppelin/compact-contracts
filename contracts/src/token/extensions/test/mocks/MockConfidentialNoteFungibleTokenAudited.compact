@@ -98,7 +98,7 @@ export circuit seize(
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
 ): Core_Note {
-  Core__consumeNote(note, targetPk, path);
+  Core__spend(note, targetPk, path);
   const seed = wit_Seed();
   assert(seed != default<Bytes<32>>, "MockAudited: zero seed");
   const seized = Core_Note {
@@ -110,7 +110,7 @@ export circuit seize(
       seed
     ))
   };
-  Core__mintNote(seized, recoveryPk);
+  Core__commit(seized, recoveryPk);
   Audit__record(auditKey, recoveryPk, seized.value, seized.nonce, pad(32, "MockAudited:seize"), seed);
   return disclose(seized);
 }

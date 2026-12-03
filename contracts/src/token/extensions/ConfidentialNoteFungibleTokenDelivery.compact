@@ -59,7 +59,7 @@ pragma language_version >= 0.28.0;
  *   composer's gate on note creation is the gate on delivery.
  * - Not checked here: that the delivered pair is the committed note, and that
  *   `encPk` pairs with the owner's `pk`. The composer passes one note to
- *   `_mintNote` and to `_deliver` in one circuit. A wrong `encPk` makes the
+ *   `_commit` and to `_deliver` in one circuit. A wrong `encPk` makes the
  *   note undiscoverable, not stealable, since `cm` binds the owner's `pk`.
  *
  * @notice Concurrency:

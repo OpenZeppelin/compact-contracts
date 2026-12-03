@@ -429,7 +429,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     assert(!Utils_isTargetZero(recoveryPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
     const recovery = Utils_canonicalize<Bytes<32>, ContractAddress>(recoveryPk);
-    Core__consumeNote(note, Utils_canonicalize<Bytes<32>, ContractAddress>(targetPk), path);
+    Core__spend(note, Utils_canonicalize<Bytes<32>, ContractAddress>(targetPk), path);
     const seized = Core__mint(recovery, note.value, secretSeed);
     Audit__record(auditKey, recovery, seized.value, seized.nonce, pad(32, "Custodial:seize"),
                   secretSeed);
