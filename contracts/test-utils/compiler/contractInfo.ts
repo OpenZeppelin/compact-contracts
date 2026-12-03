@@ -192,8 +192,11 @@ export type LedgerStorage = (typeof LEDGER_STORAGE_KINDS)[number];
 /** What every ledger slot carries, whatever its storage kind. */
 interface LedgerSlotBase {
   readonly name: string;
-  /** The storage slot, fixed by declaration order. Reordering repoints readers. */
-  readonly index: number;
+  /**
+   * The storage slot, fixed by declaration order. Reordering repoints readers.
+   * A nested ledger gives `[group, slot]`.
+   */
+  readonly index: number | readonly [number, number];
   /** Whether the slot appears in the generated `ledger()` reader. */
   readonly exported: boolean;
 }

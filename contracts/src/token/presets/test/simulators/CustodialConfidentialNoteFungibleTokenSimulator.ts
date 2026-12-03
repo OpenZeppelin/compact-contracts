@@ -14,7 +14,9 @@ import {
   Contract as MockCustodial,
   pureCircuits,
   type Token_AuditRecord,
+  type Token_Delivery,
   type Token_Note,
+  type Token_RecoveredNote,
   type Token_RecoveredRecord,
 } from '../../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
@@ -37,11 +39,21 @@ export type AuditRecord = Token_AuditRecord;
 
 export type RecoveredRecord = Token_RecoveredRecord;
 
+export type Delivery = Token_Delivery;
+
+export type RecoveredNote = Token_RecoveredNote;
+
 /** The auditor scalar the specs register by default. */
 export const AUDIT_SCALAR = 111222333444555n;
 
 /** `g^AUDIT_SCALAR`, the key every note-creating call passes by default. */
 export const AUDIT_KEY: JubjubPoint = ecMulGenerator(AUDIT_SCALAR);
+
+/** The scalar every delivery goes to by default. */
+export const EK_SCALAR = 555444333222111n;
+
+/** `g^EK_SCALAR`, the encryption key every note-creating call passes by default. */
+export const ENC_PK: JubjubPoint = ecMulGenerator(EK_SCALAR);
 
 type Ledger = ReturnType<typeof ledger>;
 
@@ -104,7 +116,9 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
  * arguments, see {@link pathOf}. `mint` and `transfer` also take the
  * recipient's allowlist path, see {@link allowPathOf}. `mint`, `transfer`,
  * `burn` and `seize` pass {@link auditKey} unless given another key. Nothing
- * registers it: a spec calls {@link addAuditor} in its setup.
+ * registers it: a spec calls {@link addAuditor} in its setup. Every
+ * encryption key defaults to {@link defaultEncPk} and comes last, after
+ * `auditKey`.
  */
 export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialConfidentialNoteFungibleTokenSimulatorBase {
   /** The private inputs the witnesses answer with. Mutate between calls. */
@@ -112,6 +126,9 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
 
   /** The key note-creating calls record to by default. Mutate between calls. */
   public auditKey: JubjubPoint = AUDIT_KEY;
+
+  /** The key every delivery goes to by default. Mutate between calls. */
+  public defaultEncPk: JubjubPoint = ENC_PK;
 
   /**
    * @param options Standard simulator options, plus a `wallet` to reuse across
@@ -168,9 +185,11 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     value: bigint,
     recipientAllowPath?: MerkleTreePathEntry[],
     auditKey: JubjubPoint = this.auditKey,
+    recipientEncPk: JubjubPoint = this.defaultEncPk,
   ): Promise<Note> {
     return this.circuits.impure.mint(
       recipientPk,
+      recipientEncPk,
       value,
       recipientAllowPath ?? (await this.defaultAllowPathOf(recipientPk)),
       auditKey,
@@ -188,9 +207,13 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     path: MerkleTreePathEntry[],
     recipientAllowPath?: MerkleTreePathEntry[],
     auditKey: JubjubPoint = this.auditKey,
+    recipientEncPk: JubjubPoint = this.defaultEncPk,
+    callerEncPk: JubjubPoint = this.defaultEncPk,
   ): Promise<[Note, Note]> {
     return this.circuits.impure.transfer(
       recipientPk,
+      recipientEncPk,
+      callerEncPk,
       value,
       note,
       path,
@@ -205,8 +228,9 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     note: Note,
     path: MerkleTreePathEntry[],
     auditKey: JubjubPoint = this.auditKey,
+    callerEncPk: JubjubPoint = this.defaultEncPk,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path, auditKey);
+    return this.circuits.impure.burn(value, note, path, callerEncPk, auditKey);
   }
 
   /**
@@ -219,10 +243,12 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     note: Note,
     path: MerkleTreePathEntry[],
     auditKey: JubjubPoint = this.auditKey,
+    recoveryEncPk: JubjubPoint = this.defaultEncPk,
   ): Promise<Note> {
     return this.circuits.impure.seize(
       targetPk,
       recoveryPk,
+      recoveryEncPk,
       note,
       path,
       auditKey,
@@ -301,6 +327,18 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     auditScalar: bigint,
   ): Promise<RecoveredRecord> {
     return this.circuits.pure.readAuditRecord(record, auditScalar);
+  }
+
+  public readDelivery(
+    delivery: Delivery,
+    ekScalar: bigint,
+  ): Promise<RecoveredNote> {
+    return this.circuits.pure.readDelivery(delivery, ekScalar);
+  }
+
+  /** Every `_deliveries` entry, newest first. */
+  public async deliveries(): Promise<Delivery[]> {
+    return [...(await this.getPublicState()).Token__deliveries];
   }
 
   /** The records written to `auditKey`, newest first. Empty for an unregistered key. */

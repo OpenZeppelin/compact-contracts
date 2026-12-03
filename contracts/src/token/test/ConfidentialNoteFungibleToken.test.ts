@@ -568,9 +568,7 @@ describe('ConfidentialNoteFungibleToken: _spend', () => {
       ALICE,
     );
 
-    await expect(
-      token._spend(foreignNote, ALICE, foreignPath),
-    ).rejects.toThrow(
+    await expect(token._spend(foreignNote, ALICE, foreignPath)).rejects.toThrow(
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });

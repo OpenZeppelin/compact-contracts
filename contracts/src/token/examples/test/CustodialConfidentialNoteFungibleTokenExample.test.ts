@@ -13,6 +13,8 @@ import {
 import {
   AUDIT_KEY,
   AUDIT_SCALAR,
+  EK_SCALAR,
+  ENC_PK,
 } from '../../presets/test/simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   type CustodialConfidentialNoteFungibleTokenPrivateState,
@@ -93,6 +95,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     await ex.circuits.impure.allow(account);
     return ex.circuits.impure.mint(
       account,
+      ENC_PK,
       100n,
       await allowPathOf(account),
       AUDIT_KEY,
@@ -129,6 +132,8 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     const [out, change] = await ex.circuits.impure.transfer(
       BOB,
+      ENC_PK,
+      ENC_PK,
       30n,
       note,
       path,
@@ -149,7 +154,13 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     const path = await pathOf(note, ALICE);
     wallet.secretKey = ALICE_SK;
 
-    const change = await ex.circuits.impure.burn(30n, note, path, AUDIT_KEY);
+    const change = await ex.circuits.impure.burn(
+      30n,
+      note,
+      path,
+      ENC_PK,
+      AUDIT_KEY,
+    );
 
     const state = await ex.getPublicState();
     expect(change.value).toStrictEqual(70n);
@@ -166,12 +177,13 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     expect(await ex.circuits.impure.owner()).toStrictEqual(SUCCESSOR);
     await expectRejection(
-      ex.circuits.impure.mint(ALICE, 100n, alicePath, AUDIT_KEY),
+      ex.circuits.impure.mint(ALICE, ENC_PK, 100n, alicePath, AUDIT_KEY),
       'Ownable: caller is not the owner',
     );
     wallet.secretKey = SUCCESSOR_SK;
     const note = await ex.circuits.impure.mint(
       ALICE,
+      ENC_PK,
       100n,
       alicePath,
       AUDIT_KEY,
@@ -206,7 +218,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     wallet.secretKey = ALICE_SK;
 
     await expectRejection(
-      ex.circuits.impure.burn(100n, note, path, AUDIT_KEY),
+      ex.circuits.impure.burn(100n, note, path, ENC_PK, AUDIT_KEY),
       'Freezelist: frozen',
     );
   });
@@ -219,7 +231,13 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     await ex.circuits.impure.unfreeze(nullifier);
     wallet.secretKey = ALICE_SK;
 
-    const change = await ex.circuits.impure.burn(30n, note, path, AUDIT_KEY);
+    const change = await ex.circuits.impure.burn(
+      30n,
+      note,
+      path,
+      ENC_PK,
+      AUDIT_KEY,
+    );
 
     expect(change.value).toStrictEqual(70n);
     expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(false);
@@ -232,7 +250,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
     expect([...(await ex.getPublicState()).Token__members]).toStrictEqual([]);
     await expectRejection(
-      ex.circuits.impure.mint(ALICE, 100n, allowPath, AUDIT_KEY),
+      ex.circuits.impure.mint(ALICE, ENC_PK, 100n, allowPath, AUDIT_KEY),
       'AllowlistPrivate: account not allowed',
     );
   });
@@ -246,7 +264,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       (await ex.getPublicState()).Token__auditTrails.member(AUDIT_KEY),
     ).toStrictEqual(false);
     await expectRejection(
-      ex.circuits.impure.mint(ALICE, 100n, allowPath, AUDIT_KEY),
+      ex.circuits.impure.mint(ALICE, ENC_PK, 100n, allowPath, AUDIT_KEY),
       'ConfidentialNoteFungibleTokenAudit: unknown auditor',
     );
   });
@@ -264,6 +282,17 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     ]);
   });
 
+  it('should surface the deliveries in ledger() and open an entry with readDelivery', async () => {
+    const note = await mintTo(ALICE);
+
+    const [entry, ...rest] = [...(await ex.getPublicState()).Token__deliveries];
+    expect(rest).toStrictEqual([]);
+    expect(pureCircuits.readDelivery(entry, EK_SCALAR)).toStrictEqual({
+      value: note.value,
+      nonce: note.nonce,
+    });
+  });
+
   it('should let the issuer seize a note to a recovery account', async () => {
     const note = await mintTo(ALICE);
     const path = await pathOf(note, ALICE);
@@ -271,6 +300,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     const seized = await ex.circuits.impure.seize(
       ALICE,
       BOB,
+      ENC_PK,
       note,
       path,
       AUDIT_KEY,

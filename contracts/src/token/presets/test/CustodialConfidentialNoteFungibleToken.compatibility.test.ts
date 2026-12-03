@@ -251,6 +251,20 @@ const RECOVERED_RECORD: CompactTypeInfo = {
     type: UINT_248,
   })),
 };
+const DELIVERY: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'Delivery',
+  elements: [
+    { name: 'ephemeralPk', type: JUBJUB_POINT },
+    { name: 'valueCt', type: UINT_248 },
+    { name: 'nonceCt', type: UINT_248 },
+  ],
+};
+const RECOVERED_NOTE: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'RecoveredNote',
+  elements: ['value', 'nonce'].map((name) => ({ name, type: UINT_248 })),
+};
 const PATH: CompactTypeInfo = {
   'type-name': 'Vector',
   length: 32,
@@ -285,27 +299,28 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
    * `index` is the slot a client reads and `exported` whether it can. Asserted
    * whole, so an added or removed slot fails too. The preset's salts come
    * first, then the core's seven slots, `Ownable`'s two, `AllowlistPrivate`'s
-   * two, `Freezelist`'s one and the audit module's one.
+   * two, `Freezelist`'s one, the audit module's one and the delivery module's
+   * one. Sixteen slots nest: the first in group 0, the rest in group 1.
    */
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(mock)).toStrictEqual([
       {
         name: '_issuerSalt',
-        index: 0,
+        index: [0, 0],
         exported: true,
         storage: 'Cell',
         type: BYTES_32,
       },
       {
         name: '_noteSalt',
-        index: 1,
+        index: [1, 0],
         exported: true,
         storage: 'Cell',
         type: BYTES_32,
       },
       {
         name: '_commitments',
-        index: 2,
+        index: [1, 1],
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -313,63 +328,63 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_nullifiers',
-        index: 3,
+        index: [1, 2],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_issuedNonces',
-        index: 4,
+        index: [1, 3],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_isInitialized',
-        index: 5,
+        index: [1, 4],
         exported: false,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_name',
-        index: 6,
+        index: [1, 5],
         exported: false,
         storage: 'Cell',
         type: { 'type-name': 'Opaque', tsType: 'string' },
       },
       {
         name: '_symbol',
-        index: 7,
+        index: [1, 6],
         exported: false,
         storage: 'Cell',
         type: { 'type-name': 'Opaque', tsType: 'string' },
       },
       {
         name: '_decimals',
-        index: 8,
+        index: [1, 7],
         exported: false,
         storage: 'Cell',
         type: { 'type-name': 'Uint', maxval: 255 },
       },
       {
         name: '_isInitialized',
-        index: 9,
+        index: [1, 8],
         exported: true,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_owner',
-        index: 10,
+        index: [1, 9],
         exported: true,
         storage: 'Cell',
         type: ACCOUNT,
       },
       {
         name: '_allowed',
-        index: 11,
+        index: [1, 10],
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -377,25 +392,32 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_members',
-        index: 12,
+        index: [1, 11],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_frozen',
-        index: 13,
+        index: [1, 12],
         exported: true,
         storage: 'Set',
         type: ACCOUNT,
       },
       {
         name: '_auditTrails',
-        index: 14,
+        index: [1, 13],
         exported: true,
         storage: 'Map',
         key: JUBJUB_POINT,
         value: { 'type-name': 'List', type: AUDIT_RECORD },
+      },
+      {
+        name: '_deliveries',
+        index: [1, 14],
+        exported: true,
+        storage: 'List',
+        type: DELIVERY,
       },
     ]);
   });
@@ -441,6 +463,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'callerEncPk', type: JUBJUB_POINT },
         { name: 'auditKey', type: JUBJUB_POINT },
       ],
       'result-type': NOTE_TYPE,
@@ -495,6 +518,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       proof: true,
       arguments: [
         { name: 'recipientPk', type: ACCOUNT },
+        { name: 'recipientEncPk', type: JUBJUB_POINT },
         { name: 'value', type: UINT_128 },
         { name: 'recipientAllowPath', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
@@ -517,6 +541,15 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': RECOVERED_RECORD,
     },
+    readDelivery: {
+      pure: true,
+      proof: false,
+      arguments: [
+        { name: 'delivery', type: DELIVERY },
+        { name: 'ekScalar', type: { 'type-name': 'JubjubScalar' } },
+      ],
+      'result-type': RECOVERED_NOTE,
+    },
     removeAuditor: {
       pure: false,
       proof: true,
@@ -529,6 +562,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       arguments: [
         { name: 'targetPk', type: ACCOUNT },
         { name: 'recoveryPk', type: ACCOUNT },
+        { name: 'recoveryEncPk', type: JUBJUB_POINT },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
@@ -540,6 +574,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       proof: true,
       arguments: [
         { name: 'recipientPk', type: ACCOUNT },
+        { name: 'recipientEncPk', type: JUBJUB_POINT },
+        { name: 'callerEncPk', type: JUBJUB_POINT },
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
@@ -607,6 +643,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       leafOf: true,
       nullifierOf: true,
       readAuditRecord: true,
+      readDelivery: true,
     };
 
     expect(
@@ -634,6 +671,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       Token__allowed: true,
       Token__auditTrails: true,
       Token__commitments: true,
+      Token__deliveries: true,
       Token__frozen: true,
       Token__isInitialized: true,
       Token__issuedNonces: true,

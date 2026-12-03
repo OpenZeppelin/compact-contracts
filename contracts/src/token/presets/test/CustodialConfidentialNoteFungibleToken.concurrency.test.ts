@@ -18,6 +18,8 @@
  *   `mint`, `transfer`             pin "allowlist root in history".
  *   `mint`, `transfer`, `burn`,    pin `_auditTrails.member(auditKey)`.
  *   `seize`                        Each record pushed pins nothing.
+ *   `mint`, `transfer`, `burn`,    push one delivery per new note, reading
+ *   `seize`                        and pinning nothing.
  *
  * So a handover invalidates every in-flight call that reads the owner, two
  * spends conflict only on one note, and nothing else conflicts. Six
@@ -52,6 +54,7 @@ import {
 } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
   AUDIT_KEY,
+  ENC_PK,
   type Identifier,
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
@@ -152,7 +155,10 @@ const SPENDS: Readonly<Record<Operation, boolean>> = {
   seize: true,
 };
 
-/** Records a call adds to the audit key's list when it lands. */
+/**
+ * Records a call adds to the audit key's list when it lands. It adds as many
+ * deliveries: one of each per new note.
+ */
 const RECORDS: Readonly<Record<Operation, bigint>> = {
   mint: 1n,
   transferOwnership: 0n,
@@ -272,6 +278,10 @@ describe.skipIf(isLiveBackend())(
     const recordsIn = async (): Promise<bigint> =>
       (await view()).Token__auditTrails.lookup(AUDIT_KEY).length();
 
+    /** The delivery feed's length. */
+    const deliveriesIn = async (): Promise<bigint> =>
+      (await view()).Token__deliveries.length();
+
     /** Gives `holder` a spendable note, committed on the shared ledger. */
     const arm = async (holder: Holder): Promise<Note> =>
       harness.apply<Note>({
@@ -279,6 +289,7 @@ describe.skipIf(isLiveBackend())(
         circuitId: 'mint',
         args: [
           NOTE_KEYS[holder],
+          ENC_PK,
           NOTE_VALUE,
           await allowPathOf(NOTE_KEYS[holder]),
           AUDIT_KEY,
@@ -307,6 +318,7 @@ describe.skipIf(isLiveBackend())(
             circuitId: 'mint',
             args: [
               NOTE_KEYS.alice,
+              ENC_PK,
               NOTE_VALUE,
               await allowPathOf(NOTE_KEYS.alice),
               AUDIT_KEY,
@@ -334,6 +346,8 @@ describe.skipIf(isLiveBackend())(
                 circuitId: 'transfer',
                 args: [
                   recipient,
+                  ENC_PK,
+                  ENC_PK,
                   SPEND_VALUE,
                   note,
                   path,
@@ -345,13 +359,20 @@ describe.skipIf(isLiveBackend())(
               return {
                 actor: holder,
                 circuitId: 'burn',
-                args: [SPEND_VALUE, note, path, AUDIT_KEY],
+                args: [SPEND_VALUE, note, path, ENC_PK, AUDIT_KEY],
               };
             case 'seize':
               return {
                 actor: 'issuer',
                 circuitId: 'seize',
-                args: [NOTE_KEYS[holder], RECOVERY, note, path, AUDIT_KEY],
+                args: [
+                  NOTE_KEYS[holder],
+                  RECOVERY,
+                  ENC_PK,
+                  note,
+                  path,
+                  AUDIT_KEY,
+                ],
               };
           }
         }
@@ -393,6 +414,7 @@ describe.skipIf(isLiveBackend())(
             ? await arm('bob')
             : undefined;
         const armed = await recordsIn();
+        const armedDeliveries = await deliveriesIn();
 
         const verdict = await race(
           harness,
@@ -416,11 +438,11 @@ describe.skipIf(isLiveBackend())(
         expect((await view()).Token__owner).toStrictEqual(
           ownerAfter(testCase.first, testCase.second, verdict.outcome),
         );
-        expect(await recordsIn()).toBe(
-          armed +
-            RECORDS[testCase.first] +
-            (verdict.outcome === 'both-landed' ? RECORDS[testCase.second] : 0n),
-        );
+        const landed =
+          RECORDS[testCase.first] +
+          (verdict.outcome === 'both-landed' ? RECORDS[testCase.second] : 0n);
+        expect(await recordsIn()).toBe(armed + landed);
+        expect(await deliveriesIn()).toBe(armedDeliveries + landed);
       });
     }
 
@@ -599,19 +621,21 @@ describe.skipIf(isLiveBackend())(
       },
     );
 
-    // Two pushes to one list commute: each record lands in landing order.
+    // Two pushes to one list commute: each record and delivery lands in
+    // landing order.
     it.each([
       ['mint', 'mint'],
       ['transfer', 'burn'],
       ['seize', 'transfer'],
     ] as const)(
-      'should keep every record when %s and %s to one key race',
+      'should keep every record and delivery when %s and %s to one key race',
       async (firstOperation, secondOperation) => {
         const aliceNote =
           firstOperation === 'mint' ? undefined : await arm('alice');
         const bobNote =
           secondOperation === 'mint' ? undefined : await arm('bob');
         const armed = await recordsIn();
+        const armedDeliveries = await deliveriesIn();
 
         const verdict = await race(
           harness,
@@ -619,10 +643,10 @@ describe.skipIf(isLiveBackend())(
           await callFor(secondOperation, 1, 'bob', bobNote),
         );
 
+        const landed = RECORDS[firstOperation] + RECORDS[secondOperation];
         expect(verdict.outcome).toBe('both-landed');
-        expect(await recordsIn()).toBe(
-          armed + RECORDS[firstOperation] + RECORDS[secondOperation],
-        );
+        expect(await recordsIn()).toBe(armed + landed);
+        expect(await deliveriesIn()).toBe(armedDeliveries + landed);
       },
     );
 

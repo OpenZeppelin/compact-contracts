@@ -1,6 +1,6 @@
 /**
- * Properties of the two salts, the issuer gate, holder spends and the
- * allowlist over generated secrets and salts.
+ * Properties of the two salts, the issuer gate, holder spends, deliveries and
+ * the allowlist over generated secrets, salts and keys.
  *
  * The unit suite states each claim at hand-picked points. This states the same
  * claims where nobody chose, and a failure shrinks to the smallest
@@ -12,6 +12,7 @@
  * run twice there.
  */
 
+import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -239,6 +240,75 @@ describe(
             await expect(token.burn(100n, note, path)).resolves.toMatchObject({
               value: 0n,
             });
+          },
+        ),
+        { numRuns: PROPERTY_RUNS },
+      );
+    });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Deliveries
+// ---------------------------------------------------------------------------
+
+/** A Jubjub scalar well below the subgroup order, never zero. */
+const ekScalar = () => fc.bigInt({ min: 1n, max: 1n << 200n });
+
+const ISSUER_SK = new Uint8Array(32).fill(1);
+const RECIPIENT_SK = new Uint8Array(32).fill(2);
+const ISSUER_SALT = new Uint8Array(32).fill(3);
+const NOTE_SALT = new Uint8Array(32).fill(4);
+
+describe(
+  'CustodialConfidentialNoteFungibleToken property: deliveries',
+  GENERATED_INPUT_OPTIONS,
+  () => {
+    it("should deliver both notes of any transfer to their owners' scalars only", async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          secret(),
+          ekScalar(),
+          ekScalar(),
+          fc.bigInt({ min: 0n, max: 100n }),
+          async (holder, senderEk, recipientEk, value) => {
+            fc.pre(senderEk !== recipientEk);
+            fc.pre(hex(holder) !== hex(RECIPIENT_SK));
+            const token = await deploy(ISSUER_SK, ISSUER_SALT, NOTE_SALT);
+            const sender = preset.deriveIdentifier(NOTE_SALT, holder);
+            const recipient = preset.deriveIdentifier(NOTE_SALT, RECIPIENT_SK);
+            await token.allow(sender);
+            await token.allow(recipient);
+            const note = await token.mint(sender, 100n);
+            const path = await token.pathOf(note, sender);
+            token.wallet.secretKey = holder;
+
+            const [out, change] = await token.transfer(
+              recipient,
+              value,
+              note,
+              path,
+              undefined,
+              AUDIT_KEY,
+              ecMulGenerator(recipientEk),
+              ecMulGenerator(senderEk),
+            );
+            const [changeEntry, outEntry] = await token.deliveries();
+
+            expect(
+              await token.readDelivery(outEntry, recipientEk),
+            ).toStrictEqual({ value: out.value, nonce: out.nonce });
+            expect(
+              await token.readDelivery(changeEntry, senderEk),
+            ).toStrictEqual({ value: change.value, nonce: change.nonce });
+            expect(
+              (await token.readDelivery(outEntry, senderEk)).value >=
+                1n << 128n,
+            ).toBe(true);
+            expect(
+              (await token.readDelivery(changeEntry, recipientEk)).value >=
+                1n << 128n,
+            ).toBe(true);
           },
         ),
         { numRuns: PROPERTY_RUNS },
