@@ -57,15 +57,16 @@ export const AuthPrfPseudonymPrivateState = {
 
 /**
  * @description Factory function creating witness implementations for AuthPrfPseudonym operations.
- * @returns An object implementing the Witnesses interface for AuthPrfPseudonymPrivateState.
+ * @template L - The ledger type.
+ * @template P - The private state type. A contract that composes the
+ * authenticator with other witnesses passes its own, which holds a secret key.
+ * @returns An object implementing the Witnesses interface.
  */
-export const AuthPrfPseudonymWitnesses = <L>(): IAuthPrfPseudonymWitnesses<
+export const AuthPrfPseudonymWitnesses = <
   L,
-  AuthPrfPseudonymPrivateState
-> => ({
-  wit_AuthPrfPseudonymSK(
-    context: WitnessContext<L, AuthPrfPseudonymPrivateState>,
-  ): [AuthPrfPseudonymPrivateState, Uint8Array] {
+  P extends AuthPrfPseudonymPrivateState = AuthPrfPseudonymPrivateState,
+>(): IAuthPrfPseudonymWitnesses<L, P> => ({
+  wit_AuthPrfPseudonymSK(context: WitnessContext<L, P>): [P, Uint8Array] {
     return [
       context.privateState,
       Uint8Array.from(context.privateState.secretKey),

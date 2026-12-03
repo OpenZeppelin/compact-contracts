@@ -57,15 +57,16 @@ export const RandBlindingPrivateState = {
 
 /**
  * @description Factory function creating witness implementations for RandBlinding operations.
- * @returns An object implementing the Witnesses interface for RandBlindingPrivateState.
+ * @template L - The ledger type.
+ * @template P - The private state type. A contract that composes the module
+ * with other witnesses passes its own, which holds a blinding factor.
+ * @returns An object implementing the Witnesses interface.
  */
-export const RandBlindingWitnesses = <L>(): IRandBlindingWitnesses<
+export const RandBlindingWitnesses = <
   L,
-  RandBlindingPrivateState
-> => ({
-  wit_RandBlindingFactor(
-    context: WitnessContext<L, RandBlindingPrivateState>,
-  ): [RandBlindingPrivateState, Uint8Array] {
+  P extends RandBlindingPrivateState = RandBlindingPrivateState,
+>(): IRandBlindingWitnesses<L, P> => ({
+  wit_RandBlindingFactor(context: WitnessContext<L, P>): [P, Uint8Array] {
     return [
       context.privateState,
       Uint8Array.from(context.privateState.blinding),

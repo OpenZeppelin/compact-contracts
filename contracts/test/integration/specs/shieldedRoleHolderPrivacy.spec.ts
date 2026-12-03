@@ -47,15 +47,15 @@ describe('ShieldedAccessControl role holder privacy', () => {
     const minterRole = (await sim.getPublicState()).MINTER_ROLE;
     await sim.grantRole(minterRole, ADMIN.accountCommitment);
     await sim.grantRole(minterRole, ALICE.accountCommitment);
-    await sim.mint(ALICE.account, 100n);
+    await sim.mint(ALICE.identifier, 100n);
     await actAs(sim, ALICE);
-    await sim.mint(BOB.account, 40n);
+    await sim.mint(BOB.identifier, 40n);
   });
 
   it('should not let an observer recompute the role holder from public state', async () => {
     const ledger = await sim.getPublicState();
-    expect(ledger.FungibleToken__balances.member(ALICE.account)).toBe(true);
-    expect(ledger.FungibleToken__balances.lookup(BOB.account)).toBe(40n);
+    expect(ledger.FungibleToken__balances.member(ALICE.identifier)).toBe(true);
+    expect(ledger.FungibleToken__balances.lookup(BOB.identifier)).toBe(40n);
 
     expect(findRoleHolders(ledger, publicValues(ledger))).toStrictEqual([]);
   });

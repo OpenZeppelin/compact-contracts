@@ -5,6 +5,7 @@ import {
 } from '@openzeppelin/compact-simulator';
 import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
+  type Caller,
   ledger,
   Contract as MockCFTRegister,
 } from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleTokenRegister/contract/index.js';
@@ -34,6 +35,7 @@ const Base = createSimulator<
 /**
  * Drives the registration-only CFT slice. Exists so `registerWithKey` can be
  * proven on the local node, where the full base mock is too large to deploy.
+ * The caller is an argument; the EK stays in the private state.
  */
 export class ConfidentialFungibleTokenRegisterSimulator extends Base {
   static async create(
@@ -52,17 +54,19 @@ export class ConfidentialFungibleTokenRegisterSimulator extends Base {
     ) as Promise<ConfidentialFungibleTokenRegisterSimulator>;
   }
 
-  /** Registers the active identity with the key derived from its EK. */
-  public async register(): Promise<Uint8Array> {
+  /** Registers the caller with the key derived from the private state's EK. */
+  public async register(caller: Caller): Promise<Uint8Array> {
     const ek = (await this.getPrivateState()).encryptionKey;
-    return this.registerWithKey(deriveEncryptionPk(ek));
+    return this.registerWithKey(caller, deriveEncryptionPk(ek));
   }
 
-  public registerWithKey(pk: JubjubPoint): Promise<Uint8Array> {
-    return this.circuits.impure.registerWithKey(pk);
+  public registerWithKey(caller: Caller, pk: JubjubPoint): Promise<Uint8Array> {
+    return this.circuits.impure.registerWithKey(caller, pk);
   }
 
   public isRegistered(account: Uint8Array): Promise<boolean> {
     return this.circuits.impure.isRegistered(account);
   }
 }
+
+export type { Caller };
