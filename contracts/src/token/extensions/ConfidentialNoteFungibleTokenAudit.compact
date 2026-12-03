@@ -29,12 +29,14 @@ pragma language_version >= 0.28.0;
  * @dev Notation. `pk`, `nonce` and `cm` are defined in the core
  * - `auditKey = g^auditScalar`: a key with a list in `_auditTrails`.
  * - `owner`: the `Either<Bytes<32>, ContractAddress>` the core commits for the
- *   output, always its key arm here.
- * - `ownerLo`, `ownerHi`: bytes 0 to 15 and 16 to 31 of `owner.left`, each
+ *   output, either arm.
+ * - `ownerBytes`: the 32 bytes of the active arm, `owner.left` or
+ *   `owner.right.bytes`.
+ * - `ownerLo`, `ownerHi`: bytes 0 to 15 and 16 to 31 of `ownerBytes`, each
  *   read as a little-endian `Uint<128>`.
  * - `e`: the ephemeral scalar, `PrfExpand.expand` of the caller's
  *   `secretSeed` under the tag `"CNFT:audit:e"`, the caller's `slot` and the
- *   context `(nonce, auditKey, value, owner.left)`, reduced to a scalar.
+ *   context `(nonce, auditKey, value, ownerBytes)`, reduced to a scalar.
  * - `E = g^e` and `S = auditKey^e = E^auditScalar`: the ECDH exchange in
  *   `EcdhMask`.
  * - `xCt = (x + kdf(S, "CNFT:audit:<x>")) mod 2^248` for `x` in `value`,
@@ -78,10 +80,12 @@ pragma language_version >= 0.28.0;
  * - Not checked here: that the recorded triple is the committed note. The
  *   composer passes one owner and one note to the core and to `_record` in one
  *   circuit.
- * - The owner must be a canonical key arm. It is checked, never rewritten: the
- *   core commits the whole `Either`, so a rewritten owner would give a record
- *   that matches no leaf. A zero key is accepted, since the record stays
- *   faithful to it.
+ * - The owner must be canonical, in either arm. It is checked, never
+ *   rewritten: the core commits the whole `Either`, so a rewritten owner would
+ *   give a record that matches no leaf. A zero owner is accepted, since the
+ *   record stays faithful to it.
+ * - A record carries `ownerBytes` and not the arm. The auditor recovers the
+ *   arm from the commitment tree (step 5 below).
  * - The nonce in a record is spend-critical. The key holder derives the
  *   note's nullifier, and together with a seizure gate it can claw the note
  *   back. Hold auditor keys and that gate apart.
@@ -141,11 +145,15 @@ pragma language_version >= 0.28.0;
  *   2. `r = read(record, auditScalar)`.
  *   3. Drop the record unless `r.value`, `r.ownerLo` and `r.ownerHi` are all
  *      below `2^128`.
- *   4. `owner = left<Bytes<32>, ContractAddress>(Uint256.toBytes32(l))` with
+ *   4. `bytes = Uint256.toBytes32(l)` with
  *      `l = Uint256 { low: r.ownerLo, high: r.ownerHi }` from `math/Uint256`,
  *      and `note = { value: r.value, nonce: r.nonce }`.
- *   5. Keep it only if `commitOf<T>(note, owner)` is a leaf of the core's
- *      `_commitments`. `nullifierOf(note)` in `_nullifiers` means spent.
+ *   5. Try `owner = left<Bytes<32>, ContractAddress>(bytes)`, then
+ *      `owner = right<Bytes<32>, ContractAddress>(ContractAddress { bytes: bytes })`.
+ *      Keep the record under the form whose `commitOf<T>(note, owner)` is a
+ *      leaf of the core's `_commitments`, and drop it if neither is. At most
+ *      one is: the core issues each nonce once, so a note is committed under
+ *      one owner. `nullifierOf(note)` in `_nullifiers` means spent.
  *   6. Completeness check, for an auditor that receives every output: every
  *      leaf has a kept record. A leaf with none is a wiring gap.
  *
@@ -161,7 +169,7 @@ pragma language_version >= 0.28.0;
 module ConfidentialNoteFungibleTokenAudit {
   import CompactStandardLibrary;
 
-  import { Identifier, IdentifierKind } from "../../identifier/Identifier";
+  import { Identifier } from "../../identifier/Identifier";
 
   import "../../crypto/EcdhMask" prefix EcdhMask_;
   import "../../identifier/Identifier" prefix Identifier_;
@@ -198,8 +206,10 @@ module ConfidentialNoteFungibleTokenAudit {
    * @type {Uint<248>} value - The note's value, below `2^128` for a record
    * addressed to the scalar's key.
    * @type {Uint<248>} nonce - The note's nonce.
-   * @type {Uint<248>} ownerLo - Bytes 0 to 15 of the owner key, little-endian.
-   * @type {Uint<248>} ownerHi - Bytes 16 to 31 of the owner key, little-endian.
+   * @type {Uint<248>} ownerLo - Bytes 0 to 15 of the owner's active arm,
+   * little-endian.
+   * @type {Uint<248>} ownerHi - Bytes 16 to 31 of the owner's active arm,
+   * little-endian.
    */
   export struct RecoveredRecord {
     value: Uint<248>;
@@ -266,15 +276,16 @@ module ConfidentialNoteFungibleTokenAudit {
    * modular `EcdhMask` pads, one record in the key's list. Call it beside the
    * core's note creation, once per output.
    *
-   * @constraints k=16, rows=34256
+   * @constraints k=16, rows=34252
    *
    * @warning No authorization:
    * The composer gates who may call this.
    *
    * @dev Bound ephemeral:
    * `e` is derived under `slot` and the context
-   * `(nonce, auditKey, value, owner.left)`, so it repeats only when all of
-   * `(secretSeed, slot, nonce, auditKey, value, owner)` repeat.
+   * `(nonce, auditKey, value, ownerBytes)`, so it repeats only when all of
+   * `(secretSeed, slot, nonce, auditKey, value, ownerBytes)` repeat. It binds
+   * the owner's bytes, not its arm.
    *
    * @dev Constant shape:
    * No branch on the ledger: the transcript is the same for every input.
@@ -282,8 +293,7 @@ module ConfidentialNoteFungibleTokenAudit {
    * Requirements:
    *
    * - `auditKey` is registered.
-   * - `owner` is a key arm.
-   * - `owner` is canonical: its unused `right` arm is the default.
+   * - `owner` is canonical: its unused arm is the default.
    * - The seed is not zero.
    * - `nonce < 2^248`. Every `degradeToTransient` output qualifies.
    *
@@ -310,9 +320,8 @@ module ConfidentialNoteFungibleTokenAudit {
     assert(_auditTrails.member(key),
            "ConfidentialNoteFungibleTokenAudit: unknown auditor");
     // The one place the owner is checked. Asserts, never rewrites: the record
-    // must reproduce the committed `Either` exactly.
+    // must carry the bytes of the committed `Either`.
     const id = Identifier_unpack(owner);
-    assert(id.kind == IdentifierKind.Key, "ConfidentialNoteFungibleTokenAudit: contract owner");
     assert(owner == Utils_canonicalize<Bytes<32>, ContractAddress>(owner),
            "ConfidentialNoteFungibleTokenAudit: non-canonical owner");
     const limbs = Bytes32_toUint256(id.bytes);

@@ -922,12 +922,11 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(7);
+      expect(calls).toHaveLength(6);
       expect(messages).toStrictEqual([
         'ConfidentialNoteFungibleTokenAudit: identity audit key',
         'ConfidentialNoteFungibleTokenAudit: auditor already registered',
         'ConfidentialNoteFungibleTokenAudit: unknown auditor',
-        'ConfidentialNoteFungibleTokenAudit: contract owner',
         'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
         'ConfidentialNoteFungibleTokenAudit: zero seed',
         'ConfidentialNoteFungibleTokenAudit: identity ephemeral',

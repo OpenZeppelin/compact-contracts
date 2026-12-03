@@ -53,11 +53,21 @@ const ALICE = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
 const BOB = preset.deriveIdentifier(NOTE_SALT, BOB_SK);
 const CAROL = preset.deriveIdentifier(NOTE_SALT, CAROL_SK);
 
-const CONTRACT: Identifier = {
+/** The canonical contract arm of `address`. */
+const contractOf = (address: Uint8Array): Identifier => ({
   is_left: false,
   left: ZERO,
-  right: { bytes: secretKey('CONTRACT') },
-};
+  right: { bytes: address },
+});
+
+/** The canonical key arm of `bytes`. */
+const keyOf = (bytes: Uint8Array): Identifier => ({
+  is_left: true,
+  left: bytes,
+  right: { bytes: ZERO },
+});
+
+const CONTRACT = contractOf(secretKey('CONTRACT'));
 const ZERO_ACCOUNT: Identifier = {
   is_left: true,
   left: ZERO,
@@ -477,11 +487,21 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
     expect(state.issuedNonces).toBe(2n);
   });
 
-  it('should not mint to a contract recipient', async () => {
+  it('should mint to a listed contract under its contract arm only', async () => {
+    await token.allow(CONTRACT);
     const before = await cells();
 
-    await expectRejection(token.mint(CONTRACT, 100n), ERR.contractRecipient);
-    expect(await cells()).toStrictEqual(before);
+    const note = await token.mint(CONTRACT, 100n);
+
+    expect(await cells()).toStrictEqual({
+      ...before,
+      commitments: before.commitments + 1n,
+      issuedNonces: before.issuedNonces + 1n,
+      auditRecords: before.auditRecords + 1n,
+      deliveries: before.deliveries + 1n,
+    });
+    expect(await isCommitted(note, CONTRACT)).toBe(true);
+    expect(await isCommitted(note, keyOf(CONTRACT.right.bytes))).toBe(false);
   });
 
   it('should check the issuer before the recipient', async () => {
@@ -597,15 +617,23 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
     );
   });
 
-  it('should not transfer to a contract recipient', async () => {
-    const path = await token.pathOf(note, ALICE);
-    const before = await cells();
+  it('should transfer to a listed contract with the change back to the caller', async () => {
+    actAs(ISSUER_SK);
+    await token.allow(CONTRACT);
+    actAs(ALICE_SK);
 
-    await expectRejection(
-      token.transfer(CONTRACT, 30n, note, path),
-      ERR.contractRecipient,
+    const [out, change] = await token.transfer(
+      CONTRACT,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
     );
-    expect(await cells()).toStrictEqual(before);
+
+    expect([out.value, change.value]).toStrictEqual([30n, 70n]);
+    expect(await isCommitted(out, CONTRACT)).toBe(true);
+    expect(await isCommitted(out, keyOf(CONTRACT.right.bytes))).toBe(false);
+    expect(await isCommitted(change, ALICE)).toBe(true);
+    expect(await isSpent(note)).toBe(true);
   });
 
   it('should let the recipient spend a note transferred to a non-canonical form of its key', async () => {
@@ -1253,14 +1281,29 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
 // seize
 // ---------------------------------------------------------------------------
 
-/** Bytes 0 to 15 and 16 to 31 of `owner.left`, each read little-endian. */
+/** The 32 bytes of the active arm. */
+const bytesOf = (owner: Identifier): Uint8Array =>
+  owner.is_left ? owner.left : owner.right.bytes;
+
+/** Bytes 0 to 15 and 16 to 31 of the active arm, each read little-endian. */
 const limbsOf = (owner: Identifier): { ownerLo: bigint; ownerHi: bigint } => {
   const littleEndian = (bytes: Uint8Array): bigint =>
     bytes.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n);
+  const bytes = bytesOf(owner);
   return {
-    ownerLo: littleEndian(owner.left.subarray(0, 16)),
-    ownerHi: littleEndian(owner.left.subarray(16, 32)),
+    ownerLo: littleEndian(bytes.subarray(0, 16)),
+    ownerHi: littleEndian(bytes.subarray(16, 32)),
   };
+};
+
+/** The 32 bytes `limbsOf` splits, joined back. */
+const bytesOfLimbs = (ownerLo: bigint, ownerHi: bigint): Uint8Array => {
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < 16; i++) {
+    bytes[i] = Number((ownerLo >> BigInt(8 * i)) & 0xffn);
+    bytes[16 + i] = Number((ownerHi >> BigInt(8 * i)) & 0xffn);
+  }
+  return bytes;
 };
 
 /** What `readAuditRecord` must return for `note` owned by `owner`. */
@@ -1367,6 +1410,38 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     expect(await cells()).toStrictEqual(before);
   });
 
+  it('should not seize to a listed contract recovery account', async () => {
+    await token.allow(CONTRACT);
+    const path = await token.pathOf(note, ALICE);
+    const before = await cells();
+
+    await expectRejection(
+      token.seize(ALICE, CONTRACT, note, path),
+      ERR.contractRecipient,
+    );
+    expect(await cells()).toStrictEqual(before);
+    expect(await isSpent(note)).toBe(false);
+  });
+
+  it('should seize a contract-owned note to the recovery account', async () => {
+    await token.allow(CONTRACT);
+    const held = await token.mint(CONTRACT, 50n);
+
+    const seized = await token.seize(
+      CONTRACT,
+      CAROL,
+      held,
+      await token.pathOf(held, CONTRACT),
+    );
+
+    expect(seized.value).toBe(50n);
+    expect(await isSpent(held)).toBe(true);
+    expect(await isCommitted(seized, CAROL)).toBe(true);
+    actAs(CAROL_SK);
+    await token.burn(50n, seized, await token.pathOf(seized, CAROL));
+    expect(await isSpent(seized)).toBe(true);
+  });
+
   it.each(ZERO_RECIPIENTS)(
     'should not seize to $label and leave the note unspent',
     async ({ recipient }) => {
@@ -1435,6 +1510,196 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
       frozenEntryOf(nullifier),
     ]);
     expect(await token.isFrozen(preset.nullifierOf(seized))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A contract recipient
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
+  const OPERATOR_EK = 2468013579246n;
+  const OPERATOR_ENC = ecMulGenerator(OPERATOR_EK);
+
+  // Alice's key bytes as a contract address: listing, committing and
+  // spending must all tell the two arms apart.
+  const ALICE_TWIN = contractOf(ALICE.left);
+
+  let note: Note;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    note = await issue(ALICE, 100n);
+    await token.allow(CONTRACT);
+  });
+
+  /** Every cell, the list and freeze cells, each delivery and each record. */
+  const everything = async () => [
+    await cells(),
+    await listCells(),
+    await token.deliveries(),
+    await token.trailOf(AUDIT_KEY),
+  ];
+
+  /** Mints to `recipient`, or transfers 30 of alice's note to it. */
+  const send = async (
+    circuit: string,
+    recipient: Identifier,
+  ): Promise<Note> => {
+    if (circuit === 'mint') {
+      return issue(recipient, 10n);
+    }
+    const path = await token.pathOf(note, ALICE);
+    actAs(ALICE_SK);
+    return (await token.transfer(recipient, 30n, note, path))[0];
+  };
+
+  it.each(
+    ['mint', 'transfer'].flatMap((circuit) => [
+      {
+        circuit,
+        label: 'an unlisted contract',
+        recipient: contractOf(secretKey('UNLISTED')),
+      },
+      {
+        circuit,
+        label: 'a contract whose address is a listed key',
+        recipient: ALICE_TWIN,
+      },
+    ]),
+  )(
+    'should not $circuit to $label and leave the ledger unchanged',
+    async ({ circuit, recipient }) => {
+      const before = await everything();
+
+      await expectRejection(send(circuit, recipient), ERR.notAllowed);
+      expect(await everything()).toStrictEqual(before);
+    },
+  );
+
+  it.each(
+    ['mint', 'transfer'].flatMap((circuit) => [
+      { circuit, label: 'the zero contract', recipient: contractOf(ZERO) },
+      {
+        circuit,
+        label: 'the zero contract with data in the unused arm',
+        recipient: nonCanonical(contractOf(ZERO)),
+      },
+    ]),
+  )(
+    'should not $circuit to $label and leave the ledger unchanged',
+    async ({ circuit, recipient }) => {
+      const before = await everything();
+
+      await expectRejection(send(circuit, recipient), ERR.invalidRecipient);
+      expect(await everything()).toStrictEqual(before);
+    },
+  );
+
+  it.each([{ circuit: 'mint' }, { circuit: 'transfer' }])(
+    'should $circuit to a non-canonical contract under its canonical form',
+    async ({ circuit }) => {
+      const out = await send(circuit, nonCanonical(CONTRACT));
+
+      expect(await isCommitted(out, CONTRACT)).toBe(true);
+      expect(await isCommitted(out, keyOf(JUNK))).toBe(false);
+    },
+  );
+
+  // The auditor rebuilds both arms from the record's bytes and keeps the one
+  // whose commitment is a leaf.
+  it.each([
+    {
+      circuit: 'mint',
+      call: () => token.mint(CONTRACT, 10n, undefined, AUDIT_KEY, OPERATOR_ENC),
+    },
+    {
+      circuit: 'transfer',
+      call: async () => {
+        const path = await token.pathOf(note, ALICE);
+        actAs(ALICE_SK);
+        const [out] = await token.transfer(
+          CONTRACT,
+          30n,
+          note,
+          path,
+          undefined,
+          AUDIT_KEY,
+          OPERATOR_ENC,
+          ENC_PK,
+        );
+        return out;
+      },
+    },
+  ])(
+    'should record a $circuit to a contract under its address and deliver it to the key passed',
+    async ({ call }) => {
+      const out = await call();
+      const opened = await Promise.all(
+        (await token.trailOf(AUDIT_KEY)).map((record) =>
+          token.readAuditRecord(record, AUDIT_SCALAR),
+        ),
+      );
+      const record = opened.find(
+        ({ value, nonce }) => value === out.value && nonce === out.nonce,
+      );
+      if (record === undefined) throw new Error('test setup: no record');
+      const bytes = bytesOfLimbs(record.ownerLo, record.ownerHi);
+      const kept: Identifier[] = [];
+      for (const owner of [keyOf(bytes), contractOf(bytes)]) {
+        if (await isCommitted(out, owner)) kept.push(owner);
+      }
+
+      expect(record).toStrictEqual(openingOf(out, CONTRACT));
+      expect(kept).toStrictEqual([CONTRACT]);
+      const deliveries = await token.deliveries();
+      const delivered = await Promise.all(
+        deliveries.map((entry) => token.readDelivery(entry, OPERATOR_EK)),
+      );
+      expect(delivered).toContainEqual({ value: out.value, nonce: out.nonce });
+    },
+  );
+
+  it.each([
+    {
+      circuit: 'transfer',
+      spend: (path: MerkleTreePathEntry[]) =>
+        token.transfer(BOB, 5n, note, path),
+    },
+    {
+      circuit: 'burn',
+      spend: (path: MerkleTreePathEntry[]) => token.burn(5n, note, path),
+    },
+  ])(
+    "should not $circuit a contract's note with any secret",
+    async ({ spend }) => {
+      await token.allow(ALICE_TWIN);
+      note = await issue(ALICE_TWIN, 10n);
+      const path = await token.pathOf(note, ALICE_TWIN);
+      const before = await everything();
+
+      for (const sk of [ALICE_SK, ISSUER_SK, MALLORY_SK]) {
+        actAs(sk);
+        await expectRejection(spend(path), ERR.rootNotRecognized);
+      }
+      expect(await everything()).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+      expect(await isCommitted(note, ALICE)).toBe(false);
+    },
+  );
+
+  it('should allow and disallow a contract for the issuer', async () => {
+    const before = await listCells();
+
+    await token.disallow(CONTRACT, await token.allowPathOf(CONTRACT));
+
+    expect((await listCells()).members).toStrictEqual(
+      before.members.filter((leaf) => leaf !== hex(preset.leafOf(CONTRACT))),
+    );
+    await expectRejection(token.mint(CONTRACT, 10n), ERR.notAllowed);
+    await token.allow(CONTRACT);
+    expect((await listCells()).members).toStrictEqual(before.members);
+    expect((await token.mint(CONTRACT, 10n)).value).toBe(10n);
   });
 });
 

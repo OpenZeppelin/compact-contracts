@@ -77,7 +77,6 @@ const ERR = {
   alreadyRegistered:
     'ConfidentialNoteFungibleTokenAudit: auditor already registered',
   unknownAuditor: 'ConfidentialNoteFungibleTokenAudit: unknown auditor',
-  contractOwner: 'ConfidentialNoteFungibleTokenAudit: contract owner',
   nonCanonicalOwner: 'ConfidentialNoteFungibleTokenAudit: non-canonical owner',
   identityEphemeral: 'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
   zeroSeed: 'ConfidentialNoteFungibleTokenAudit: zero seed',
@@ -528,33 +527,42 @@ describe('ConfidentialNoteFungibleTokenAudit: owner checks', () => {
   });
 
   it.each([
-    { label: 'a contract arm', owner: contractArm(bytes32('CONTRACT')) },
-    { label: 'the zero contract arm', owner: contractArm(ZERO) },
     {
-      label: 'a contract arm with a non-zero left arm',
-      owner: {
-        is_left: false,
-        left: OWNER.left,
-        right: { bytes: bytes32('CONTRACT') },
-      },
+      label: 'a contract arm',
+      owner: contractArm(OWNER.left),
+      limbs: { ownerLo: OWNER_LO, ownerHi: OWNER_HI },
+    },
+    {
+      label: 'the zero contract arm',
+      owner: contractArm(ZERO),
+      limbs: { ownerLo: 0n, ownerHi: 0n },
+    },
+  ])(
+    'should record $label and open to its address bytes',
+    async ({ owner, limbs }) => {
+      await token._record(AUDIT_KEY, owner, NOTE.value, NOTE.nonce, SLOT);
+      const [record] = await records();
+
+      expect(await trailLength()).toBe(1n);
+      expect(audit.read(record, AUDIT_SCALAR)).toStrictEqual({
+        ...NOTE,
+        ...limbs,
+      });
+    },
+  );
+
+  it.each([
+    {
+      label: 'a key arm whose inactive arm is non-zero',
+      owner: { ...OWNER, right: { bytes: bytes32('CONTRACT') } },
+    },
+    {
+      label: 'a contract arm whose inactive arm is non-zero',
+      owner: { ...contractArm(bytes32('CONTRACT')), left: OWNER.left },
     },
   ])('should not record $label', async ({ owner }) => {
     await expectRejection(
       token._record(AUDIT_KEY, owner, NOTE.value, NOTE.nonce, SLOT),
-      ERR.contractOwner,
-    );
-    expect(await trailLength()).toBe(0n);
-  });
-
-  it('should not record a key arm whose inactive arm is non-zero', async () => {
-    const nonCanonical: Identifier = {
-      is_left: true,
-      left: OWNER.left,
-      right: { bytes: bytes32('CONTRACT') },
-    };
-
-    await expectRejection(
-      token._record(AUDIT_KEY, nonCanonical, NOTE.value, NOTE.nonce, SLOT),
       ERR.nonCanonicalOwner,
     );
     expect(await trailLength()).toBe(0n);
@@ -650,6 +658,21 @@ describe('ConfidentialNoteFungibleTokenAudit: pads under a reused seed', () => {
   it('should repeat the record when every input repeats', async () => {
     await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
     await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    const [second, first] = await records();
+
+    expect(second).toStrictEqual(first);
+  });
+
+  // The record carries the active arm's bytes and no arm.
+  it('should repeat the record for a key and a contract with the same bytes', async () => {
+    await token._record(AUDIT_KEY, OWNER, NOTE.value, NOTE.nonce, SLOT);
+    await token._record(
+      AUDIT_KEY,
+      contractArm(OWNER.left),
+      NOTE.value,
+      NOTE.nonce,
+      SLOT,
+    );
     const [second, first] = await records();
 
     expect(second).toStrictEqual(first);
@@ -764,24 +787,33 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
 
   let audited: ConfidentialNoteFungibleTokenAuditedSimulator;
 
-  /** Every record in the list of `key`, newest first, as its auditor reads it. */
+  /**
+   * Every record in the list of `key`, newest first, as its auditor reads it:
+   * the owner is the key arm of the record's bytes, or the contract arm when
+   * only that one commits the note.
+   */
   const scan = async (
     key: JubjubPoint = AUDIT_KEY,
     scalar: bigint = AUDIT_SCALAR,
   ): Promise<Found[]> => {
     const state = await audited.getPublicState();
+    const isLeaf = (note: Note, owner: Identifier): boolean =>
+      state.Core__commitments.findPathForLeaf(
+        composed.commitOf(note, owner),
+      ) !== undefined;
     return (await audited.trailOf(key)).map((record) => {
       const r = composed.read(record, scalar);
       expect(passesFilter(r)).toBe(true);
-      const owner = composed.ownerOf(r.ownerLo, r.ownerHi);
+      const asKey = composed.ownerOf(r.ownerLo, r.ownerHi);
       const note = { value: r.value, nonce: r.nonce };
+      const committed = [asKey, contractArm(asKey.left)].filter((owner) =>
+        isLeaf(note, owner),
+      );
+      expect(committed.length).toBeLessThanOrEqual(1);
       return {
         ...note,
-        owner,
-        committed:
-          state.Core__commitments.findPathForLeaf(
-            composed.commitOf(note, owner),
-          ) !== undefined,
+        owner: committed[0] ?? asKey,
+        committed: committed.length === 1,
         spent: state.Core__nullifiers.member(composed.nullifierOf(note)),
       };
     });
@@ -989,72 +1021,64 @@ describe('ConfidentialNoteFungibleTokenAudit: composed with the core', () => {
 
   // A note the hook cannot record must not exist: the core's writes revert
   // with the failed `_record`.
-  it.each([
-    {
-      recipient: 'a contract arm',
-      pk: contractArm(bytes32('CONTRACT')),
-      reason: ERR.contractOwner,
-    },
-    {
-      recipient: 'a non-canonical key arm',
-      pk: {
-        is_left: true,
-        left: bytes32('BOB-KEY'),
-        right: { bytes: bytes32('CONTRACT') },
-      },
-      reason: ERR.nonCanonicalOwner,
-    },
-  ])(
-    'should create nothing when a mint names $recipient',
-    async ({ pk, reason }) => {
-      const before = await cells();
+  const NON_CANONICAL: Identifier = {
+    is_left: true,
+    left: bytes32('BOB-KEY'),
+    right: { bytes: bytes32('CONTRACT') },
+  };
 
-      await expectRejection(audited.mint(pk, 10n, AUDIT_KEY), reason);
-      expect(await cells()).toStrictEqual(before);
-    },
-  );
+  it('should create nothing when a mint names a non-canonical key arm', async () => {
+    const before = await cells();
 
-  it.each([
-    {
-      recipient: 'a contract arm',
-      pk: contractArm(bytes32('CONTRACT')),
-      reason: ERR.contractOwner,
-    },
-    {
-      recipient: 'a non-canonical key arm',
-      pk: {
-        is_left: true,
-        left: bytes32('BOB-KEY'),
-        right: { bytes: bytes32('CONTRACT') },
-      },
-      reason: ERR.nonCanonicalOwner,
-    },
-  ])(
-    'should spend nothing when a transfer names $recipient',
-    async ({ pk, reason }) => {
-      const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
-      const before = await cells();
+    await expectRejection(
+      audited.mint(NON_CANONICAL, 10n, AUDIT_KEY),
+      ERR.nonCanonicalOwner,
+    );
+    expect(await cells()).toStrictEqual(before);
+  });
 
-      await expectRejection(transferAs(ALICE_SK, ALICE, pk, 30n, note), reason);
-      expect(await cells()).toStrictEqual(before);
-    },
-  );
-
-  it('should consume nothing when a seize names a contract-arm recovery key', async () => {
+  it('should spend nothing when a transfer names a non-canonical key arm', async () => {
     const note = await audited.mint(ALICE, 100n, AUDIT_KEY);
     const before = await cells();
 
     await expectRejection(
-      audited.seize(
-        ALICE,
-        contractArm(bytes32('CONTRACT')),
-        note,
-        await audited.pathOf(note, ALICE),
-        AUDIT_KEY,
-      ),
-      ERR.contractOwner,
+      transferAs(ALICE_SK, ALICE, NON_CANONICAL, 30n, note),
+      ERR.nonCanonicalOwner,
     );
     expect(await cells()).toStrictEqual(before);
+  });
+
+  // Alice's key bytes as an address: the record alone cannot tell the arms
+  // apart, the tree can.
+  it('should record a mint, a transfer and a seize to a contract arm under its contract arm', async () => {
+    const vault = contractArm(ALICE.left);
+    const minted = await audited.mint(vault, 100n, AUDIT_KEY);
+    const note = await audited.mint(ALICE, 50n, AUDIT_KEY);
+    const [out, change] = await transferAs(ALICE_SK, ALICE, vault, 20n, note);
+    const held = await audited.mint(BOB, 10n, AUDIT_KEY);
+    const seized = await audited.seize(
+      BOB,
+      vault,
+      held,
+      await audited.pathOf(held, BOB),
+      AUDIT_KEY,
+    );
+
+    expect(
+      (await scan()).map(({ value, nonce, owner, committed }) => [
+        value,
+        nonce,
+        owner,
+        committed,
+      ]),
+    ).toStrictEqual([
+      [seized.value, seized.nonce, vault, true],
+      [held.value, held.nonce, BOB, true],
+      [change.value, change.nonce, ALICE, true],
+      [out.value, out.nonce, vault, true],
+      [note.value, note.nonce, ALICE, true],
+      [minted.value, minted.nonce, vault, true],
+    ]);
   });
 
   it('should mint and record a note to the zero key', async () => {
