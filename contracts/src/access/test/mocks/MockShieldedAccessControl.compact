@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: MIT
 
 // WARNING: FOR TESTING PURPOSES ONLY.
-// This contract exposes internal circuits and bypasses safety checks that the
-// corresponding production contract relies on. DO NOT deploy or use this
-// contract in any production application.
+// This contract exposes internal circuits and takes the caller and its
+// blinding factor as circuit arguments, so anyone can act as any account. DO
+// NOT deploy or use this contract in any production application.
 
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
+import { Caller } from "../../../identifier/Identifier";
 import { IdentifierCommitment } from "../../../identifier/extensions/IdentifierCommitment";
+import { Blinding } from "../../../crypto/randomness/RandBlinding";
 
-import "../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../crypto/randomness/RandBlinding" prefix RandBlinding_;
 import "../../ShieldedAccessControl" prefix ShieldedAccessControl_;
 
-export { MerkleTreePath,
+export { Caller,
+         ContractAddress,
+         Either,
+         MerkleTreePath,
          ShieldedAccessControl__operatorRoles,
          ShieldedAccessControl__roleCommitmentNullifiers,
          ShieldedAccessControl__adminRoles };
@@ -37,32 +40,29 @@ export pure circuit DEFAULT_ADMIN_ROLE(): ShieldedAccessControl_RoleIdentifier {
   return ShieldedAccessControl_DEFAULT_ADMIN_ROLE();
 }
 
-export circuit assertOnlyRole(role: ShieldedAccessControl_RoleIdentifier): [] {
-  ShieldedAccessControl_assertOnlyRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role
-  );
+export circuit assertOnlyRole(
+                 caller: Caller,
+                 blinding: Blinding,
+                 role: ShieldedAccessControl_RoleIdentifier
+                 ): [] {
+  return ShieldedAccessControl_assertOnlyRole(caller, blinding, role);
 }
 
-export circuit canProveRole(role: ShieldedAccessControl_RoleIdentifier): Boolean {
-  return ShieldedAccessControl_canProveRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role
-  );
+export circuit canProveRole(
+                 caller: Caller,
+                 blinding: Blinding,
+                 role: ShieldedAccessControl_RoleIdentifier
+                 ): Boolean {
+  return ShieldedAccessControl_canProveRole(caller, blinding, role);
 }
 
 export circuit grantRole(
+                 caller: Caller,
+                 blinding: Blinding,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitment: IdentifierCommitment
                  ): [] {
-  ShieldedAccessControl_grantRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role,
-    accountCommitment
-  );
+  return ShieldedAccessControl_grantRole(caller, blinding, role, accountCommitment);
 }
 
 export circuit _grantRole(
@@ -73,27 +73,26 @@ export circuit _grantRole(
 }
 
 export circuit renounceRole(
+                 caller: Caller,
+                 blinding: Blinding,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitmentConfirmation: IdentifierCommitment
                  ): [] {
-  ShieldedAccessControl_renounceRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role,
-    accountCommitmentConfirmation
-  );
+  return ShieldedAccessControl_renounceRole(
+           caller,
+           blinding,
+           role,
+           accountCommitmentConfirmation
+         );
 }
 
 export circuit revokeRole(
+                 caller: Caller,
+                 blinding: Blinding,
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitment: IdentifierCommitment
                  ): [] {
-  ShieldedAccessControl_revokeRole(
-    AuthPrfPseudonym_authenticate(ShieldedAccessControl__instanceSalt),
-    RandBlinding_read(),
-    role,
-    accountCommitment
-  );
+  return ShieldedAccessControl_revokeRole(caller, blinding, role, accountCommitment);
 }
 
 export circuit _revokeRole(
@@ -113,14 +112,13 @@ export circuit _setRoleAdmin(
                  role: ShieldedAccessControl_RoleIdentifier,
                  adminRole: ShieldedAccessControl_RoleIdentifier
                  ): [] {
-  ShieldedAccessControl__setRoleAdmin(role, adminRole);
+  return ShieldedAccessControl__setRoleAdmin(role, adminRole);
 }
 
 export circuit computeRoleCommitment(
                  role: ShieldedAccessControl_RoleIdentifier,
                  accountCommitment: IdentifierCommitment
                  ): ShieldedAccessControl_RoleCommitment {
-
   return ShieldedAccessControl_computeRoleCommitment(role, accountCommitment);
 }
 
@@ -132,7 +130,7 @@ export pure circuit computeNullifier(
 
 export pure circuit computeAccountCommitment(
                       account: Bytes<32>,
-                      blinding: RandBlinding_Blinding
+                      blinding: Blinding
                       ): IdentifierCommitment {
   return ShieldedAccessControl_computeAccountCommitment(account, blinding);
 }

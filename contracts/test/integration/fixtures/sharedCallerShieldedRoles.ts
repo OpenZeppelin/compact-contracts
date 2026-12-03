@@ -16,17 +16,23 @@ import {
   Contract as SharedCallerShieldedRoles,
 } from '../../../artifacts/integration/SharedCallerShieldedRoles/contract/index.js';
 import {
-  ShieldedAccessControlPrivateState,
-  ShieldedAccessControlWitnesses,
-} from '../../../src/access/test/witnesses/ShieldedAccessControlWitnesses.js';
+  accountCommitment,
+  CALLER_SALT,
+  generateShieldedCallerPrivateState,
+  makeShieldedUser,
+  type ShieldedCallerPrivateState,
+  type ShieldedTestUser,
+  shieldedCallerWitnesses,
+} from './authentication.js';
 
 /**
  * Integration fixture for `test/integration/_mocks/SharedCallerShieldedRoles`:
  * FungibleToken and ShieldedAccessControl driven by one caller, each holder
  * with a secret blinding factor.
  *
- * The spec helpers (test users, salts, `actAs`) and the observer scan
- * `findRoleHolders` live at the bottom of this file.
+ * The spec helpers (test users, `deploy`, `actAs`) and the observer scan
+ * `findRoleHolders` live at the bottom of this file. Users and the caller's
+ * witnesses come from `./authentication`.
  */
 type SharedCallerShieldedRolesArgs = readonly [
   name: string,
@@ -40,15 +46,15 @@ type SharedCallerShieldedRolesArgs = readonly [
 type Identifier = Either<Uint8Array, ContractAddress>;
 
 const Base = createSimulator<
-  ShieldedAccessControlPrivateState,
+  ShieldedCallerPrivateState,
   Ledger,
-  ReturnType<typeof ShieldedAccessControlWitnesses>,
-  SharedCallerShieldedRoles<ShieldedAccessControlPrivateState>,
+  ReturnType<typeof shieldedCallerWitnesses<Ledger>>,
+  SharedCallerShieldedRoles<ShieldedCallerPrivateState>,
   SharedCallerShieldedRolesArgs
 >({
   contractFactory: (witnesses) =>
-    new SharedCallerShieldedRoles<ShieldedAccessControlPrivateState>(witnesses),
-  defaultPrivateState: () => ShieldedAccessControlPrivateState.generate(),
+    new SharedCallerShieldedRoles<ShieldedCallerPrivateState>(witnesses),
+  defaultPrivateState: () => generateShieldedCallerPrivateState(),
   contractArgs: (name, symbol, decimals, callerSalt, instanceSalt, admin) => [
     name,
     symbol,
@@ -58,7 +64,7 @@ const Base = createSimulator<
     admin,
   ],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ShieldedAccessControlWitnesses<Ledger>(),
+  witnessesFactory: () => shieldedCallerWitnesses<Ledger>(),
   artifactName: 'SharedCallerShieldedRoles',
 });
 
@@ -71,8 +77,8 @@ export class SharedCallerShieldedRolesSimulator extends Base {
     instanceSalt: Uint8Array,
     admin: Uint8Array,
     options: SimulatorOptions<
-      ShieldedAccessControlPrivateState,
-      ReturnType<typeof ShieldedAccessControlWitnesses>
+      ShieldedCallerPrivateState,
+      ReturnType<typeof shieldedCallerWitnesses<Ledger>>
     > = {},
   ): Promise<SharedCallerShieldedRolesSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
@@ -102,7 +108,6 @@ export class SharedCallerShieldedRolesSimulator extends Base {
 // Observer scan
 // ---------------------------------------------------------------------------
 
-const ACCOUNT_DOMAIN = padTag('ShieldedAccessControl:account');
 const COMMITMENT_DOMAIN = padTag('ShieldedAccessControl:commitment');
 const NULLIFIER_DOMAIN = padTag('ShieldedAccessControl:nullifier');
 
@@ -114,17 +119,6 @@ export type RoleHolderLedger = Pick<
   | 'ShieldedAccessControl__grantedRoleNullifiers'
   | 'MINTER_ROLE'
 >;
-
-/** Mirrors `computeAccountCommitment(account, blinding)`. */
-export const accountCommitment = (
-  account: Uint8Array,
-  blinding: Uint8Array,
-): Uint8Array =>
-  persistentHash(new CompactTypeVector(3, new CompactTypeBytes(32)), [
-    blinding,
-    ACCOUNT_DOMAIN,
-    account,
-  ]);
 
 /** Mirrors `computeNullifier(computeRoleCommitment(role, accountCommitment))`. */
 export const roleNullifier = (
@@ -175,41 +169,12 @@ export const findRoleHolders = (
 // Spec helpers (specs/shieldedRoleHolderPrivacy)
 // ---------------------------------------------------------------------------
 
-export const CALLER_SALT = padTag('CALLER_SALT');
 export const INSTANCE_SALT = padTag('INSTANCE_SALT');
 
-/** Mirrors `AuthPrfPseudonym.deriveIdentifier(secretKey, CALLER_SALT).left`. */
-const buildAccountId = (secretKey: Uint8Array): Uint8Array =>
-  persistentHash(new CompactTypeVector(3, new CompactTypeBytes(32)), [
-    padTag('AuthPrfPseudonym:identifier'),
-    CALLER_SALT,
-    secretKey,
-  ]);
-
-export const makeUser = (label: string) => {
-  const secretKey = padTag(`${label}_SK`);
-  const blinding = padTag(`${label}_BLINDING`);
-  const accountId = buildAccountId(secretKey);
-  const account: Identifier = {
-    is_left: true,
-    left: accountId,
-    right: { bytes: new Uint8Array(32) },
-  };
-  return {
-    secretKey,
-    blinding,
-    accountId,
-    account,
-    accountCommitment: accountCommitment(accountId, blinding),
-  };
-};
-
-export type TestUser = ReturnType<typeof makeUser>;
-
 // Users
-export const ADMIN = makeUser('ADMIN');
-export const ALICE = makeUser('ALICE');
-export const BOB = makeUser('BOB');
+export const ADMIN = makeShieldedUser('ADMIN');
+export const ALICE = makeShieldedUser('ALICE');
+export const BOB = makeShieldedUser('BOB');
 
 // Token metadata
 export const TOKEN_NAME = 'Token';
@@ -226,10 +191,10 @@ export function deploy(): Promise<SharedCallerShieldedRolesSimulator> {
     INSTANCE_SALT,
     ADMIN.accountCommitment,
     {
-      privateState: ShieldedAccessControlPrivateState.withSecretKey(
-        ADMIN.secretKey,
-        ADMIN.blinding,
-      ),
+      privateState: {
+        secretKey: ADMIN.secretKey,
+        blinding: ADMIN.blinding,
+      },
     },
   );
 }
@@ -237,7 +202,7 @@ export function deploy(): Promise<SharedCallerShieldedRolesSimulator> {
 /** Switches the active user's secret key and blinding together. */
 export async function actAs(
   sim: SharedCallerShieldedRolesSimulator,
-  user: TestUser,
+  user: ShieldedTestUser,
 ): Promise<void> {
   await sim.updatePrivateState({
     secretKey: user.secretKey,

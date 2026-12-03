@@ -137,8 +137,9 @@ frozen; a change orphans old state.
 
 The suite mirrors the module map: each domain's `test/` holds mocks that expose internals,
 simulators and test witnesses, and presets keep their specs beside them. The same specs run dry on
-the simulator and, except the witness-only ones, live on a local Midnight stack. Integration specs
-compose modules into one contract to pin init-state isolation, supply conservation and privacy.
+the simulator and, except the witness-only ones, live on a local Midnight stack.
+Integration specs compose modules into one contract to pin caller authentication,
+init-state isolation, supply conservation, privacy, and more.
 The live harness and the CI scripts have their own dry tests.
 
 Beyond behaviour, specs pin invariants, properties, concurrency, compatibility and privacy.
