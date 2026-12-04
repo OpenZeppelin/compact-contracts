@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint128.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Uint128
+ * @description Checked multiplication, division, remainder, square root,
+ * `min` and `max` on `Uint<128>`. The language has `+`, `-`, the comparisons
+ * and `as` casts at this width, but `Uint<128> * Uint<128>` would be 256 bits
+ * and does not compile, and there is no `/`, `%` or square root; this module
+ * supplies those.
+ *
+ * ```compact
+ * import "../math/Uint128" prefix Uint128_;
+ *
+ * export circuit quote(amount: Uint<128>, price: Uint<128>, scale: Uint<128>): Uint<128> {
+ *   return Uint128_div(Uint128_mulChecked(amount, price), scale);
+ * }
+ * ```
+ *
+ * @dev Structure: hint and verify. A witness computes the result off-chain,
+ * its declared return type bounds it (the compiler range-checks every
+ * witness value), and an assert verifies it against the arguments. A
+ * witness can therefore fail a call, never bend its result.
+ *
+ * @dev Limbs. A product of two `Uint<128>` does not fit a `Uint`, so
+ * `mulChecked` and `divRem` split one operand into 64-bit halves with
+ * `halves` and multiply the other by each half: `a * b_hi` and `a * b_lo`
+ * are `Uint<192>`, which the compiler accepts. The halves are a witness,
+ * verified by `hi * 2^64 + lo == x` with both halves typed `Uint<64>`, which
+ * has exactly one solution.
+ *
+ * @dev Field wrap. `divRem` recombines `q * b_hi * 2^64 + q * b_lo + r` in
+ * `Field`, and a `Field` sum wraps at the modulus `p` (about `2^255`). For
+ * divisors of about `2^127` and above there is a second pair with `r < b`
+ * whose wrapped sum equals `a`. The circuit first asserts `q * b_hi < 2^64`, which keeps
+ * every term below `2^192` and the sum exact, so the honest pair is the only
+ * solution. `mulChecked` binds `a * b_hi` to a `Uint<64>` the same way.
+ *
+ * @notice Security:
+ * - No trusted witnesses: a wrong split, quotient, remainder or root fails
+ *   the circuit with the module's own message, and a value outside the
+ *   witness's return type fails the compiler's range check.
+ * - A zero divisor fails `divRem`, `div`, `rem` and `isMultiple`.
+ * - `mulChecked` fails on overflow with the compiler's range error, as
+ *   `(a + b) as Uint<128>` does.
+ * - `min` and `max` are pure: no witness, no failure path.
+ *
+ * @notice Caller duties:
+ * - Check `b != 0` before dividing if a zero divisor should produce a value
+ *   rather than fail the transaction.
+ * - Narrower operands are accepted by subtyping (`Uint<64>` is a `Uint<128>`), and a
+ *   result narrows with `as`.
+ * - Checked `+`, `-` and the comparisons are native: `(a + b) as Uint<128>`,
+ *   `a - b`, `a < b`. Wrapping addition and subtraction are in `UintN<128>`.
+ * - `halves` is a building block for wider arithmetic. It costs a witness
+ *   call; a contract that only needs the low or high half of a value it
+ *   constructed itself keeps the halves instead of splitting.
+ *
+ * @notice Client-side duties:
+ * - Implement `wit_Uint128Halves` as the low and high 64 bits of its
+ *   argument, `wit_Uint128DivRem` as the integer quotient and remainder, and
+ *   `wit_Uint128Sqrt` as the floor of the square root. Any other value fails
+ *   the transaction.
+ * - All three witnesses read only their arguments. A witness that reads the
+ *   caller's state reveals nothing more, since only one answer passes.
+ *
+ * @dev No ledger state.
+ *
+ * Supported Operations:
+ * - halves(x): the low and high 64 bits of `x`.
+ * - mulChecked(a, b): `a * b`, failing above `2^128 - 1`.
+ * - divRem(a, b): the quotient and remainder of `a / b`.
+ * - div(a, b): `a / b`, rounded down.
+ * - rem(a, b): `a mod b`.
+ * - isMultiple(a, b): whether `b` divides `a`.
+ * - sqrt(n): the floor of the square root of `n`.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
+ */
+module Uint128 {
+  /**
+   * @description The two 64-bit halves of a `Uint<128>`:
+   * `hi * 2^64 + lo == x`.
+   */
+  export struct Halves {
+    lo: Uint<64>,
+    hi: Uint<64>
+  }
+
+  /**
+   * @description The quotient and remainder of a division:
+   * `quotient * divisor + remainder == dividend` with `remainder < divisor`.
+   */
+  export struct DivRem {
+    quotient: Uint<128>,
+    remainder: Uint<128>
+  }
+
+  /**
+   * @witness wit_Uint128Halves
+   * @description Returns the low and high 64 bits of `x`.
+   *
+   * @param {Uint<128>} x - The value to split.
+   * @returns {Halves} `{ lo: x mod 2^64, hi: x / 2^64 }`. Any other pair
+   * fails `halves`.
+   */
+  witness wit_Uint128Halves(x: Uint<128>): Halves;
+
+  /**
+   * @witness wit_Uint128DivRem
+   * @description Returns the integer quotient and remainder of `a / b`.
+   * Called with `b != 0` only.
+   *
+   * @param {Uint<128>} a - The dividend.
+   * @param {Uint<128>} b - The divisor, never zero.
+   * @returns {DivRem} `{ quotient: a / b, remainder: a mod b }`. Any other
+   * pair fails `divRem`.
+   */
+  witness wit_Uint128DivRem(a: Uint<128>, b: Uint<128>): DivRem;
+
+  /**
+   * @witness wit_Uint128Sqrt
+   * @description Returns the floor of the square root of `n`.
+   *
+   * @param {Uint<128>} n - The radicand.
+   * @returns {Uint<64>} The largest `r` with `r * r <= n`. Any other value
+   * fails `sqrt`.
+   */
+  witness wit_Uint128Sqrt(n: Uint<128>): Uint<64>;
+
+  /**
+   * @description The low and high 64 bits of `x`.
+   *
+   * @dev `hi * 2^64 + lo == x` with both halves below `2^64` has exactly one
+   * solution. The sum is a `Uint<130>`, exact.
+   *
+   * @constraints k=8, rows=125
+   *
+   * Requirements:
+   *
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `x`.
+   *
+   * @param {Uint<128>} x - The value to split.
+   * @returns {Halves} The two halves.
+   */
+  export circuit halves(x: Uint<128>): Halves {
+    const result = wit_Uint128Halves(x);
+    assert(result.hi * 18446744073709551616 + result.lo == x, "Uint128: invalid halves");
+    return result;
+  }
+
+  /**
+   * @description `a * b`, failing when the product exceeds `2^128 - 1`.
+   *
+   * @dev `a * b == a * b_hi * 2^64 + a * b_lo`. The cast of `a * b_hi` to
+   * `Uint<64>` fails whenever `a * b_hi >= 2^64`, which is whenever the
+   * product reaches `2^128`; below that, both terms are below `2^192`, the
+   * `Field` sum is exact, and the final cast rejects the rest of the
+   * overflow range.
+   *
+   * @constraints k=8, rows=210
+   *
+   * Requirements:
+   *
+   * - `a * b` is below `2^128`.
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `b`.
+   *
+   * @param {Uint<128>} a - The first factor.
+   * @param {Uint<128>} b - The second factor.
+   * @returns {Uint<128>} The product.
+   */
+  export circuit mulChecked(a: Uint<128>, b: Uint<128>): Uint<128> {
+    const bh = halves(b);
+    const high = (a * bh.hi) as Uint<64>;
+    return ((high as Field) * 18446744073709551616 + ((a * bh.lo) as Field)) as Uint<128>;
+  }
+
+  /**
+   * @description The quotient and remainder of `a / b`.
+   *
+   * @dev `remainder < b` bounds the remainder, `quotient * b_hi < 2^64`
+   * keeps the recombination below the field modulus, and
+   * `quotient * b + remainder == a`, computed exactly in `Field`, then fixes
+   * the quotient. Without the bound a divisor of about `2^127` or more
+   * admits a second pair whose sum wraps to `a`.
+   *
+   * @constraints k=9, rows=299
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint128DivRem` returns the quotient and remainder of `a / b`.
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `b`.
+   *
+   * @param {Uint<128>} a - The dividend.
+   * @param {Uint<128>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  export circuit divRem(a: Uint<128>, b: Uint<128>): DivRem {
+    assert(b != 0, "Uint128: division by zero");
+    const result = wit_Uint128DivRem(a, b);
+    assert(result.remainder < b, "Uint128: invalid remainder");
+    const bh = halves(b);
+    assert(result.quotient * bh.hi < 18446744073709551616, "Uint128: invalid quotient");
+    const product = ((result.quotient * bh.hi) as Field) * 18446744073709551616
+                  + ((result.quotient * bh.lo) as Field);
+    assert(product + (result.remainder as Field) == (a as Field), "Uint128: invalid quotient");
+    return result;
+  }
+
+  /**
+   * @description `a / b`, rounded down.
+   *
+   * @constraints k=9, rows=278
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint128DivRem` returns the quotient and remainder of `a / b`.
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `b`.
+   *
+   * @param {Uint<128>} a - The dividend.
+   * @param {Uint<128>} b - The divisor.
+   * @returns {Uint<128>} The quotient.
+   */
+  export circuit div(a: Uint<128>, b: Uint<128>): Uint<128> {
+    return divRem(a, b).quotient;
+  }
+
+  /**
+   * @description `a mod b`.
+   *
+   * @constraints k=9, rows=278
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint128DivRem` returns the quotient and remainder of `a / b`.
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `b`.
+   *
+   * @param {Uint<128>} a - The dividend.
+   * @param {Uint<128>} b - The divisor.
+   * @returns {Uint<128>} The remainder, below `b`.
+   */
+  export circuit rem(a: Uint<128>, b: Uint<128>): Uint<128> {
+    return divRem(a, b).remainder;
+  }
+
+  /**
+   * @description Whether `b` divides `a`. Zero is a multiple of every
+   * non-zero `b`.
+   *
+   * @constraints k=9, rows=280
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint128DivRem` returns the quotient and remainder of `a / b`.
+   * - `wit_Uint128Halves` returns the low and high 64 bits of `b`.
+   *
+   * @param {Uint<128>} a - The candidate multiple.
+   * @param {Uint<128>} b - The divisor.
+   * @returns {Boolean} `true` when `a mod b == 0`.
+   */
+  export circuit isMultiple(a: Uint<128>, b: Uint<128>): Boolean {
+    return rem(a, b) == 0;
+  }
+
+  /**
+   * @description The floor of the square root of `n`.
+   *
+   * @dev `root * root <= n` rejects an overestimate and
+   * `(root + 1) * (root + 1) > n` an underestimate. The root is a `Uint<64>`
+   * because the square root of any `Uint<128>` fits one, so the squares are
+   * a `Uint<128>` and a `Uint<130>`, exact.
+   *
+   * @constraints k=9, rows=140
+   *
+   * Requirements:
+   *
+   * - `wit_Uint128Sqrt` returns the floor of the square root of `n`.
+   *
+   * @param {Uint<128>} n - The radicand.
+   * @returns {Uint<64>} The largest `root` with `root * root <= n`.
+   */
+  export circuit sqrt(n: Uint<128>): Uint<64> {
+    const root = wit_Uint128Sqrt(n);
+    assert(root * root <= n, "Uint128: sqrt overestimate");
+    assert((root + 1) * (root + 1) > n, "Uint128: sqrt underestimate");
+    return root;
+  }
+
+  /**
+   * @description The smaller of `a` and `b`.
+   *
+   * @constraints k=9, rows=137
+   *
+   * @param {Uint<128>} a - The first operand.
+   * @param {Uint<128>} b - The second operand.
+   * @returns {Uint<128>} `a` when `a < b`, else `b`.
+   */
+  export pure circuit min(a: Uint<128>, b: Uint<128>): Uint<128> {
+    return a < b ? a : b;
+  }
+
+  /**
+   * @description The larger of `a` and `b`.
+   *
+   * @constraints k=9, rows=137
+   *
+   * @param {Uint<128>} a - The first operand.
+   * @param {Uint<128>} b - The second operand.
+   * @returns {Uint<128>} `b` when `a < b`, else `a`.
+   */
+  export pure circuit max(a: Uint<128>, b: Uint<128>): Uint<128> {
+    return a < b ? b : a;
+  }
+}
