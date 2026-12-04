@@ -14,7 +14,6 @@
  * transaction on live, so they run twice there.
  */
 
-import { randomBytes } from 'node:crypto';
 import {
   ecMulGenerator,
   type JubjubPoint,
@@ -63,9 +62,6 @@ const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 
 /** A seed `_record` accepts: any 32 bytes but zero. */
 const seed = () => bytes32().filter((bytes) => bytes.some((b) => b !== 0));
-
-/** A fresh seed per call, as a wallet would draw. */
-const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 /** Any record `_record` could write, and more: any non-identity `E`, any pads. */
 const anyRecord = (): fc.Arbitrary<AuditRecord> =>
@@ -222,11 +218,12 @@ describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
           value(),
           nonce(),
           bytes32(),
-          async (s, other, owner, v, n, slot) => {
+          seed(),
+          async (s, other, owner, v, n, slot, auditSeed) => {
             fc.pre(s !== other);
             const key = ecMulGenerator(s);
             await ensureAuditor(key);
-            await token._record(key, keyArm(owner), v, n, slot, freshSeed());
+            await token._record(key, keyArm(owner), v, n, slot, auditSeed);
             const [newest] = await records(key);
 
             expect(passesFilter(audit.read(newest, other))).toBe(false);
