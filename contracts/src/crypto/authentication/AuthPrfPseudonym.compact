@@ -78,6 +78,10 @@ module AuthPrfPseudonym {
    * the account behind a secret key. Pure, so a wallet or a deploy script
    * computes it off-chain with no proof.
    *
+   * Requirements:
+   *
+   * - The secret key is not zero.
+   *
    * @param {Bytes<32>} salt - The per-deployment salt.
    * @param {Bytes<32>} secretKey - The caller's secret: 32 bytes from a
    * CSPRNG, not zero. A guessable key is found offline.
@@ -110,6 +114,10 @@ module AuthPrfPseudonym {
    * a per-deployment value unless the contracts are meant to share
    * identities.
    *
+   * Requirements:
+   *
+   * - The secret key is not zero.
+   *
    * @param {Bytes<32>} salt - The per-deployment salt.
    * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
    * CSPRNG, not zero, never disclosed.
@@ -131,6 +139,10 @@ module AuthPrfPseudonym {
    * The address does not exist while the deploy transaction is built, so no
    * constructor argument (an initial owner) can be derived under this salt.
    * Such a contract calls `authenticate` with a stored salt.
+   *
+   * Requirements:
+   *
+   * - The secret key is not zero.
    *
    * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
    * CSPRNG, not zero, never disclosed.
