@@ -119,8 +119,9 @@ pragma language_version >= 0.28.0;
  * - An auditor added later reads only the records written to its key from
  *   then on. Earlier records stay closed to it.
  * - To replace auditor `A` with `B`: `_addAuditor(B)`, then
- *   `_removeAuditor(A)` once `A` has read its list. While `A` stays
- *   registered a caller can still record to it.
+ *   `_removeAuditor(A)`. While `A` stays registered a caller can still record
+ *   to it, so `A` reads its list at the state the removal applies to: a read
+ *   taken before submitting the removal can miss a record.
  * - A composer whose `T` is `Bytes<32>` passes
  *   `left<Bytes<32>, ContractAddress>(pk)`, and its auditor recomputes the
  *   leaf with `commitOf<Bytes<32>>(note, owner.left)`.
