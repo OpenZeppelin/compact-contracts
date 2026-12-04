@@ -92,8 +92,10 @@ pragma language_version >= 0.28.0;
  *   caller passed, which is public.
  * - `seize` shows that the note behind the nullifier it publishes was seized.
  * - Private from everyone but an auditor: amounts, senders and recipients. An
- *   auditor learns all three for every note recorded to its key. An owner
- *   learns the value and nonce of every note delivered to its key.
+ *   auditor learns the owner, value and nonce of every note recorded to its
+ *   key: a sender through its change note. A `seize` records only the
+ *   recovery note, not the target. An owner learns the value and nonce of
+ *   every note delivered to its key.
  * - Private from everyone: which holder the issuer is.
  * - Counterparty: whoever knows a note's nonce sees when it is spent. The
  *   issuer sees the first spend of each note it minted, a sender the spend
