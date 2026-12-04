@@ -1341,29 +1341,25 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
     expect(await cells()).toStrictEqual(before);
   });
 
-  it('should restore transfer and burn on unfreeze', async () => {
+  it.each([
+    {
+      circuit: 'transfer',
+      spend: (path: MerkleTreePathEntry[]) =>
+        transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
+    },
+    {
+      circuit: 'burn',
+      spend: (path: MerkleTreePathEntry[]) =>
+        burnAs(30n, note, path, ALICE_SK, freshSeed()),
+    },
+  ])('should restore $circuit of the note on unfreeze', async ({ spend }) => {
     const nullifier = preset.nullifierOf(note);
     await token.freeze(nullifier, ISSUER_SK);
     await token.unfreeze(nullifier, ISSUER_SK);
 
-    const [, change] = await transferAs(
-      BOB,
-      30n,
-      note,
-      await token.pathOf(note, ALICE),
-      ALICE_SK,
-      freshSeed(),
-    );
-    await burnAs(
-      70n,
-      change,
-      await token.pathOf(change, ALICE),
-      ALICE_SK,
-      freshSeed(),
-    );
+    await spend(await token.pathOf(note, ALICE));
 
     expect(await isSpent(note)).toBe(true);
-    expect(await isSpent(change)).toBe(true);
     expect((await listCells()).frozen).toStrictEqual([]);
   });
 
