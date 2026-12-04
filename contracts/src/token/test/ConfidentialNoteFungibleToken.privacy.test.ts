@@ -197,10 +197,10 @@ class Probe {
     );
   }
 
-  async consumeNote(note: Note, ownerPk: bigint): Promise<[[], Trace]> {
+  async spend(note: Note, ownerPk: bigint): Promise<[[], Trace]> {
     const path = await this.pathOf(note, ownerPk);
     return this.run(() =>
-      this.contract.impureCircuits._consumeNote(
+      this.contract.impureCircuits._spend(
         this.manager.getContext(),
         note,
         ownerPk,
@@ -684,13 +684,13 @@ describe.skipIf(isLiveBackend())(
     it('should publish the same nullifier whoever consumes the note', async () => {
       const probeA = await Probe.create();
       const [note] = await probeA.mint(ALICE, 1000n);
-      const [, traceA] = await probeA.consumeNote(note, ALICE);
+      const [, traceA] = await probeA.spend(note, ALICE);
 
       // A second deployment, same note, consumed from another coin public key
       // naming Alice as the owner: the ungated clawback path.
       const probeB = await Probe.create('1'.repeat(64));
       await probeB.mint(ALICE, 1000n);
-      const [, traceB] = await probeB.consumeNote(note, ALICE);
+      const [, traceB] = await probeB.spend(note, ALICE);
 
       const nullifier = hex(await utils.nullifierOf(note));
       expect(bytesIn(traceA.transcript)).toContain(nullifier);
@@ -718,6 +718,9 @@ describe.skipIf(isLiveBackend())(
       'assert(_commitments.checkRoot(disclose(root)),',
       'assert(!_nullifiers.member(disclose(nf)),',
       '_nullifiers.insert(disclose(nf));',
+      '_name = disclose(name_);',
+      '_symbol = disclose(symbol_);',
+      '_decimals = disclose(decimals_);',
       // to the local caller only, across the exported-circuit boundary
       'return disclose(note);',
       'return disclose(changeNote);',
@@ -734,11 +737,12 @@ describe.skipIf(isLiveBackend())(
 
     it('should not disclose a witness value directly', async () => {
       // `disclose(wit_...)` would publish a secret verbatim. Every legitimate
-      // disclosure above publishes a hash, a root, or a locally-returned note.
+      // disclosure above publishes a hash, a root, a constructor argument, or a
+      // locally-returned note.
       expect(CORE_SOURCE).not.toMatch(/disclose\(\s*wit_/);
     });
 
-    it('should write no public state outside the tree and the two sets', async () => {
+    it('should write no public state outside the tree, the two sets and the metadata', async () => {
       const ledgerFields = CORE_SOURCE.split('\n')
         .map((line) => line.trim())
         .filter((line) => /^export (sealed )?ledger /.test(line));
@@ -747,6 +751,10 @@ describe.skipIf(isLiveBackend())(
         'export ledger _commitments: HistoricMerkleTree<depth, Bytes<32>>;',
         'export ledger _nullifiers: Set<Bytes<32>>;',
         'export ledger _issuedNonces: Set<Bytes<32>>;',
+        'export ledger _isInitialized: Boolean;',
+        'export sealed ledger _name: Opaque<"string">;',
+        'export sealed ledger _symbol: Opaque<"string">;',
+        'export sealed ledger _decimals: Uint<8>;',
       ]);
     });
   },

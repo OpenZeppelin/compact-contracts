@@ -342,7 +342,7 @@ module ConfidentialFungibleToken {
     // could grief by spending 1). Refreshed on `approve` (= cap) and on every
     // spend (= remaining). Owner-scoped: an auditor/viewing-key layer adds its own
     // reader copy in layer state rather than extending this struct.
-    ownerMemo: EcdhMask_Ciphertext;
+    ownerMemo: EcdhMask_Ciphertext<1>;
   }
 
   // Hash preimage for the per-spend randomness `_spendEscrow` derives. The epoch
@@ -402,11 +402,11 @@ module ConfidentialFungibleToken {
    * @description Per-account memo inbox. A credit pushes a masked memo the
    * recipient decrypts off-chain; `pushFront` means newest first.
    * @type {Bytes<32>} accountId - The recipient's identifier.
-   * @type {List<EcdhMask_Ciphertext>} memos - The recipient's memos.
+   * @type {List<EcdhMask_Ciphertext<1>>} memos - The recipient's memos.
    * @type {Map<accountId, memos>}
-   * @type {Map<Bytes<32>, List<EcdhMask_Ciphertext>>} _memos
+   * @type {Map<Bytes<32>, List<EcdhMask_Ciphertext<1>>>} _memos
    */
-  export ledger _memos: Map<Bytes<32>, List<EcdhMask_Ciphertext>>;
+  export ledger _memos: Map<Bytes<32>, List<EcdhMask_Ciphertext<1>>>;
 
   /**
    * @description Escrowed allowances, keyed by owner then spender. Membership is
@@ -658,9 +658,9 @@ module ConfidentialFungibleToken {
       return EscrowEntry {
         spenderCt: zeroCt,
         ownerCt:   zeroCt,
-        ownerMemo: EcdhMask_Ciphertext {
+        ownerMemo: EcdhMask_Ciphertext<1> {
           ephemeralPk: id,
-          ct: 0 as Field
+          cts: [0]
         }
       };
     }
@@ -886,7 +886,7 @@ module ConfidentialFungibleToken {
 
     // Ensure the recipient's memo list exists.
     if (!_memos.member(disclose(account))) {
-      _memos.insert(disclose(account), default<List<EcdhMask_Ciphertext>>);
+      _memos.insert(disclose(account), default<List<EcdhMask_Ciphertext<1>>>);
     }
 
     // Advance the recipient's credit epoch and use it as this credit's nonce.
@@ -1289,7 +1289,7 @@ module ConfidentialFungibleToken {
     assert(_creditEpochs.lookup(disclose(accountId)) as Field == expectedEpoch as Field,
            "ConfidentialFungibleToken: memo list changed");
 
-    _memos.insert(disclose(accountId), default<List<EcdhMask_Ciphertext>>);
+    _memos.insert(disclose(accountId), default<List<EcdhMask_Ciphertext<1>>>);
   }
 
   // ---------------------------------------------------------------------------
@@ -1523,9 +1523,9 @@ module ConfidentialFungibleToken {
           // on-curve no-op, and it is removed immediately below, so the memo is
           // never decrypted. Use an on-curve identity point (never a `default`,
           // which is off-curve).
-          ownerMemo: EcdhMask_Ciphertext {
+          ownerMemo: EcdhMask_Ciphertext<1> {
             ephemeralPk: ecMulGenerator(0 as JubjubScalar),
-            ct: 0 as Field
+            cts: [0]
           }
         })
       );

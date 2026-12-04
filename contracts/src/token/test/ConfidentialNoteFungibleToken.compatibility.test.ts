@@ -106,7 +106,7 @@ describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The tag `_mintNote` reserves is computed inside the circuit, so this deploys
+ * The tag `_commit` reserves is computed inside the circuit, so this deploys
  * and reads it back from the issued set.
  */
 describe('ConfidentialNoteFungibleToken compatibility: issued tag', () => {
@@ -114,7 +114,7 @@ describe('ConfidentialNoteFungibleToken compatibility: issued tag', () => {
   // pins that the two tags cannot be read as one another.
   it('should issue a known note under the pinned tag', async () => {
     const token = await ConfidentialNoteFungibleTokenSimulator.create();
-    await token._mintNote(NOTE, ALICE);
+    await token._commit(NOTE, ALICE);
 
     const issued = (await token.getPublicState()).Core__issuedNonces;
     const tag = Buffer.from(
@@ -148,7 +148,7 @@ describe('ConfidentialNoteFungibleToken compatibility: nonce derivation', () => 
 
   /** Alice spends `NOTE`, sending 30 to Bob. */
   const transferKnownNote = async (): Promise<[Note, Note]> => {
-    await token._mintNote(NOTE, ALICE);
+    await token._commit(NOTE, ALICE);
     const path = await pathFor(
       await token.getPublicState(),
       (note, ownerPk) => utils.commitOfField(note, ownerPk),
@@ -232,6 +232,34 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
         storage: 'Set',
         type: { 'type-name': 'Bytes', length: 32 },
       },
+      {
+        name: '_isInitialized',
+        index: 3,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Boolean' },
+      },
+      {
+        name: '_name',
+        index: 4,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_symbol',
+        index: 5,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_decimals',
+        index: 6,
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Uint', maxval: 255 },
+      },
     ]);
   });
 
@@ -249,9 +277,9 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
     Pick<CircuitSurface, 'pure' | 'proof'>
   > = {
     _burn: { pure: false, proof: true },
-    _consumeNote: { pure: false, proof: true },
+    _spend: { pure: false, proof: true },
     _mint: { pure: false, proof: true },
-    _mintNote: { pure: false, proof: true },
+    _commit: { pure: false, proof: true },
     _transfer: { pure: false, proof: true },
   };
 
@@ -275,9 +303,9 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
 
     const declared: Exhaustive<NameOf<ProvableCircuits<never>>> = {
       _burn: true,
-      _consumeNote: true,
+      _spend: true,
       _mint: true,
-      _mintNote: true,
+      _commit: true,
       _transfer: true,
     };
 

@@ -149,9 +149,9 @@ describe.skipIf(isLiveBackend())(
       ...(await delivered.getPublicState()).Delivery__deliveries,
     ];
 
-    /** `recoverNote` as a wallet reads it: a plain note, nothing checked. */
+    /** `read` as a wallet reads it: a plain note, nothing checked. */
     const open = (entry: Delivery, name: Name): Note => {
-      const { value, nonce } = composed.recoverNote(entry, PARTIES[name].ek);
+      const { value, nonce } = composed.read(entry, PARTIES[name].ek);
       return { value, nonce };
     };
 

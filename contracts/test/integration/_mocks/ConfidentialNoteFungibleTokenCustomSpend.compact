@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-// WARNING: FOR TESTING PURPOSES ONLY. `_mintNote` is UNGATED so a spec can
+// WARNING: FOR TESTING PURPOSES ONLY. `_commit` is UNGATED so a spec can
 // seed notes: re-exporting it is a permissionless mint. DO NOT deploy or use
 // this contract in any production application.
 
 // Top-level contract composing the ConfidentialNoteFungibleToken core at depth
 // 32 with `Field` owner keys, under its own output shape: `spend` pairs
-// `_consumeNote` with `_mintNote` over caller-built outputs and asserts
+// `_spend` with `_commit` over caller-built outputs and asserts
 // conservation itself, which the core leaves to the composer. The caller's key
 // is `derivePseudonym("CNFT:pk", _instanceSalt, sk)`, and the secret key,
 // input note and Merkle path come from witnesses.
@@ -46,8 +46,8 @@ circuit siblingsOf(note: Core_Note, ownerPk: Field): Vector<32, MerkleTreePathEn
   return wit_ConfidentialNotePath(Utils_commitOf<Field>(note, ownerPk)).path;
 }
 
-export circuit _mintNote(note: Core_Note, ownerPk: Field): [] {
-  return Core__mintNote(note, ownerPk);
+export circuit _commit(note: Core_Note, ownerPk: Field): [] {
+  return Core__commit(note, ownerPk);
 }
 
 export pure circuit commitOf(note: Core_Note, pk: Field): Bytes<32> {
@@ -66,11 +66,11 @@ export circuit spend(
                  ): [] {
   const pk = callerPk();
   const note = wit_ConfidentialNoteInputNote();
-  Core__consumeNote(note, pk, siblingsOf(note, pk));
+  Core__spend(note, pk, siblingsOf(note, pk));
   // The sum widens past `Uint<128>`, so two outputs cannot wrap onto the input.
   assert(recipientNote.value + changeNote.value == note.value,
          "ConfidentialNoteFungibleTokenCustomSpend: outputs do not conserve value");
 
-  Core__mintNote(recipientNote, recipientPk);
-  Core__mintNote(changeNote, changePk);
+  Core__commit(recipientNote, recipientPk);
+  Core__commit(changeNote, changePk);
 }

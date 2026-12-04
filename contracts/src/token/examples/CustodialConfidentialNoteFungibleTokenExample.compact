@@ -17,10 +17,17 @@ import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Note };
+export {
+  Token_Note,
+  Token_AuditRecord,
+  Token_RecoveredRecord,
+  Token_Delivery,
+  Token_RecoveredNote,
+};
 
-// Surface the preset's salts and the core's and `Ownable`'s state so
-// `ledger()` readers see every field.
+// Surface the preset's salts and its composed modules' state to `ledger()`
+// readers. The core's metadata fields stay unexported: the preset never sets
+// them.
 export {
   Token__issuerSalt,
   Token__noteSalt,
@@ -29,6 +36,11 @@ export {
   Token__issuedNonces,
   Token__owner,
   Token__isInitialized,
+  Token__allowed,
+  Token__members,
+  Token__frozen,
+  Token__auditTrails,
+  Token__deliveries,
 };
 
 /**
@@ -42,7 +54,8 @@ witness wit_SecretKey(): Bytes<32>;
 
 /**
  * @witness wit_Seed
- * @description Returns the seed the note nonces expand from.
+ * @description Returns the seed the note nonces, the audit records and the
+ * deliveries expand from.
  *
  * @returns {Bytes<32>} seed - 32 bytes from a CSPRNG, secret and fresh for
  * each circuit call.
@@ -68,20 +81,30 @@ constructor(
 }
 
 /**
- * @description Mints a note of `value` to `recipientPk`. Issuer only. Reads
- * `wit_SecretKey` and `wit_Seed`.
+ * @description Mints a note of `value` to the listed `recipientPk`. Issuer
+ * only. Reads `wit_SecretKey` and `wit_Seed`.
  *
  * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
  * account under `_noteSalt`.
+ * @param {JubjubPoint} recipientEncPk - The recipient's encryption key the
+ * note is delivered to.
  * @param {Uint<128>} value - The amount to create.
+ * @param {Vector<32, MerkleTreePathEntry>} recipientAllowPath - The allowlist
+ * path entries of the recipient's leaf.
+ * @param {JubjubPoint} auditKey - The auditor key the note is recorded to.
  * @return {Token_Note} - The new note, returned as a local private
  * result.
  */
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
+  recipientEncPk: JubjubPoint,
   value: Uint<128>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
 ): Token_Note {
-  return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
+  return Token_mint(
+    recipientPk, recipientEncPk, value, recipientAllowPath, auditKey, wit_SecretKey(), wit_Seed()
+  );
 }
 
 /**
@@ -90,20 +113,34 @@ export circuit mint(
  *
  * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
  * account under `_noteSalt`.
+ * @param {JubjubPoint} recipientEncPk - The recipient's encryption key its
+ * note is delivered to.
+ * @param {JubjubPoint} callerEncPk - The caller's encryption key the change is
+ * delivered to.
  * @param {Uint<128>} value - The amount to send.
  * @param {Token_Note} note - The note to spend.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the input note's commitment.
+ * @param {Vector<32, MerkleTreePathEntry>} recipientAllowPath - The allowlist
+ * path entries of the recipient's leaf.
+ * @param {JubjubPoint} auditKey - The auditor key both notes are recorded to.
  * @return {[Token_Note, Token_Note]} - The recipient's note and the
  * caller's change note.
  */
 export circuit transfer(
   recipientPk: Either<Bytes<32>, ContractAddress>,
+  recipientEncPk: JubjubPoint,
+  callerEncPk: JubjubPoint,
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
 ): [Token_Note, Token_Note] {
-  return Token_transfer(recipientPk, value, note, path, wit_SecretKey(), wit_Seed());
+  return Token_transfer(
+    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath, auditKey,
+    wit_SecretKey(), wit_Seed()
+  );
 }
 
 /**
@@ -114,14 +151,133 @@ export circuit transfer(
  * @param {Token_Note} note - The note to spend.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the input note's commitment.
+ * @param {JubjubPoint} callerEncPk - The caller's encryption key the change is
+ * delivered to.
+ * @param {JubjubPoint} auditKey - The auditor key the change is recorded to.
  * @return {Token_Note} - The caller's change note.
  */
 export circuit burn(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  callerEncPk: JubjubPoint,
+  auditKey: JubjubPoint,
 ): Token_Note {
-  return Token_burn(value, note, path, wit_SecretKey(), wit_Seed());
+  return Token_burn(value, note, path, callerEncPk, auditKey, wit_SecretKey(), wit_Seed());
+}
+
+/**
+ * @description Spends `targetPk`'s `note` with no signature from its owner
+ * and mints its value to `recoveryPk`. Issuer only. Reads `wit_SecretKey`
+ * and `wit_Seed`.
+ *
+ * @param {Either<Bytes<32>, ContractAddress>} targetPk - The owner key the
+ * note is committed to.
+ * @param {Either<Bytes<32>, ContractAddress>} recoveryPk - The account under
+ * `_noteSalt` that receives the value.
+ * @param {JubjubPoint} recoveryEncPk - The recovery account's encryption key
+ * the new note is delivered to.
+ * @param {Token_Note} note - The note to take.
+ * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
+ * the note's commitment.
+ * @param {JubjubPoint} auditKey - The auditor key the new note is recorded to.
+ * @return {Token_Note} - The note minted to `recoveryPk`.
+ */
+export circuit seize(
+  targetPk: Either<Bytes<32>, ContractAddress>,
+  recoveryPk: Either<Bytes<32>, ContractAddress>,
+  recoveryEncPk: JubjubPoint,
+  note: Token_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+): Token_Note {
+  return Token_seize(
+    targetPk, recoveryPk, recoveryEncPk, note, path, auditKey, wit_SecretKey(), wit_Seed()
+  );
+}
+
+/**
+ * @description Registers `auditKey` as an auditor. Issuer only. Reads
+ * `wit_SecretKey`.
+ *
+ * @param {JubjubPoint} auditKey - The auditor's key.
+ * @return {[]} - Empty tuple.
+ */
+export circuit addAuditor(auditKey: JubjubPoint): [] {
+  Token_addAuditor(auditKey, wit_SecretKey());
+}
+
+/**
+ * @description Removes `auditKey` and its records. Issuer only. Reads
+ * `wit_SecretKey`.
+ *
+ * @param {JubjubPoint} auditKey - The key to remove.
+ * @return {[]} - Empty tuple.
+ */
+export circuit removeAuditor(auditKey: JubjubPoint): [] {
+  Token_removeAuditor(auditKey, wit_SecretKey());
+}
+
+/**
+ * @description Adds `account` to the allowlist. Issuer only. Reads
+ * `wit_SecretKey`.
+ *
+ * @param {Either<Bytes<32>, ContractAddress>} account - The account under
+ * `_noteSalt`.
+ * @return {[]} - Empty tuple.
+ */
+export circuit allow(account: Either<Bytes<32>, ContractAddress>): [] {
+  Token_allow(account, wit_SecretKey());
+}
+
+/**
+ * @description Removes `account` from the allowlist. Issuer only. Reads
+ * `wit_SecretKey`.
+ *
+ * @param {Either<Bytes<32>, ContractAddress>} account - The account to
+ * remove.
+ * @param {Vector<32, MerkleTreePathEntry>} path - The allowlist path entries
+ * of the account's leaf.
+ * @return {[]} - Empty tuple.
+ */
+export circuit disallow(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+): [] {
+  Token_disallow(account, path, wit_SecretKey());
+}
+
+/**
+ * @description Freezes the note whose nullifier is `nullifier`. Issuer only.
+ * Reads `wit_SecretKey`.
+ *
+ * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+ * @return {[]} - Empty tuple.
+ */
+export circuit freeze(nullifier: Bytes<32>): [] {
+  Token_freeze(nullifier, wit_SecretKey());
+}
+
+/**
+ * @description Unfreezes the note whose nullifier is `nullifier`. Issuer
+ * only. Reads `wit_SecretKey`.
+ *
+ * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+ * @return {[]} - Empty tuple.
+ */
+export circuit unfreeze(nullifier: Bytes<32>): [] {
+  Token_unfreeze(nullifier, wit_SecretKey());
+}
+
+/**
+ * @description Whether the note whose nullifier is `nullifier` is frozen.
+ * Reads no witness.
+ *
+ * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+ * @return {Boolean} - True if the note is frozen.
+ */
+export circuit isFrozen(nullifier: Bytes<32>): Boolean {
+  return Token_isFrozen(nullifier);
 }
 
 /**
@@ -185,4 +341,44 @@ export pure circuit commitOf(
  */
 export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
   return Token_nullifierOf(note);
+}
+
+/**
+ * @description The allowlist leaf of `account`, for finding its path in
+ * `_allowed`.
+ *
+ * @param {Either<Bytes<32>, ContractAddress>} account - The account.
+ * @return {Bytes<32>} - The leaf digest.
+ */
+export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
+  return Token_leafOf(account);
+}
+
+/**
+ * @description Opens an audit record with the auditor's scalar, off-chain.
+ *
+ * @param {Token_AuditRecord} record - A record from the auditor's list.
+ * @param {JubjubScalar} auditScalar - The secret behind the auditor's key.
+ * @return {Token_RecoveredRecord} - The value, nonce and owner limbs.
+ */
+export pure circuit readAuditRecord(
+  record: Token_AuditRecord,
+  auditScalar: JubjubScalar,
+): Token_RecoveredRecord {
+  return Token_readAuditRecord(record, auditScalar);
+}
+
+/**
+ * @description Opens a delivery with its owner's scalar, off-chain.
+ *
+ * @param {Token_Delivery} delivery - An entry from `_deliveries`.
+ * @param {JubjubScalar} ekScalar - The secret behind the encryption key the
+ * entry was delivered to.
+ * @return {Token_RecoveredNote} - The value and nonce.
+ */
+export pure circuit readDelivery(
+  delivery: Token_Delivery,
+  ekScalar: JubjubScalar,
+): Token_RecoveredNote {
+  return Token_readDelivery(delivery, ekScalar);
 }

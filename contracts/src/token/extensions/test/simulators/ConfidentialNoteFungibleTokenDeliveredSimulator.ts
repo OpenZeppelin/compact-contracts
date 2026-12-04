@@ -80,7 +80,7 @@ const ConfidentialNoteFungibleTokenDeliveredSimulatorBase = createSimulator<
  * note and delivers it, so a deployment already has one leaf and one entry.
  * Each method is a thin pass-through to the mock's matching circuit. Every
  * circuit returns nothing: a spec learns the notes it created the way a wallet
- * does, by opening `Delivery__deliveries` with `pureCircuits.recoverNote`.
+ * does, by opening `Delivery__deliveries` with `pureCircuits.read`.
  */
 export class ConfidentialNoteFungibleTokenDeliveredSimulator extends ConfidentialNoteFungibleTokenDeliveredSimulatorBase {
   static async create(

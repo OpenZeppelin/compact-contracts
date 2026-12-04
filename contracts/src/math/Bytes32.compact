@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Bytes32.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Bytes32
+ * @description Converts a `Bytes<32>` to a `Uint256`. A packing shape:
+ * conversion only, no arithmetic. Every input is valid.
+ *
+ * Byte 0 is the least significant. Bytes 0 to 15 become `low` and bytes 16
+ * to 31 become `high`, each little-endian, so the value is
+ * `high * 2^128 + low`.
+ *
+ * Supported Operations:
+ * - toUint256(bytes): `bytes` as a `Uint256`.
+ */
+module Bytes32 {
+  import { Uint256 } from "./Uint256";
+
+  /**
+   * @description Converts `bytes` to a `Uint256`.
+   *
+   * @constraints k=13, rows=4553
+   *
+   * @param {Bytes<32>} bytes - The value, byte 0 least significant.
+   * @returns {Uint256} `bytes` as `low` and `high`.
+   */
+  export pure circuit toUint256(bytes: Bytes<32>): Uint256 {
+    const v = bytes as Vector<32, Uint<8>>;
+    return Uint256 { low: limbOf(slice<16>(v, 0)), high: limbOf(slice<16>(v, 16)) };
+  }
+
+  /**
+   * @description Reads 16 bytes as one little-endian `Uint<128>` limb.
+   *
+   * @dev A running field sum costs fewer rows than a cast through `Bytes<16>`.
+   *
+   * @param {Vector<16, Uint<8>>} bytes - The limb's bytes, byte 0 least
+   * significant.
+   * @returns {Uint<128>} `sum(bytes[i] * 256^i)`.
+   */
+  pure circuit limbOf(bytes: Vector<16, Uint<8>>): Uint<128> {
+    return fold((acc: [Field, Field], byte: Uint<8>): [Field, Field] =>
+                  [acc[0] + (byte as Field) * acc[1], acc[1] * 256],
+                [0 as Field, 1 as Field],
+                bytes)[0] as Uint<128>;
+  }
+}

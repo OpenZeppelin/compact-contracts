@@ -61,9 +61,9 @@ const entries = async (): Promise<Delivery[]> => [
 const feedLength = async (): Promise<bigint> =>
   (await token.getPublicState()).Delivery__deliveries.length();
 
-/** `recoverNote` as a wallet reads it: a plain note, nothing checked. */
+/** `read` as a wallet reads it: a plain note, nothing checked. */
 const opened = (entry: Delivery, ek: bigint): Note => {
-  const { value, nonce } = delivery.recoverNote(entry, ek);
+  const { value, nonce } = delivery.read(entry, ek);
   return { value, nonce };
 };
 
@@ -175,10 +175,10 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
 });
 
 // ---------------------------------------------------------------------------
-// recoverNote
+// read
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenDelivery: recoverNote', () => {
+describe('ConfidentialNoteFungibleTokenDelivery: read', () => {
   let entry: Delivery;
 
   beforeEach(async () => {
@@ -188,7 +188,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: recoverNote', () => {
   });
 
   it('should return a pair the wallet filter drops under another scalar', () => {
-    const wrong = delivery.recoverNote(entry, EK_BOB);
+    const wrong = delivery.read(entry, EK_BOB);
 
     expect(wrong.value).toBeGreaterThanOrEqual(U128);
     expect(wrong.nonce).not.toBe(NOTE.nonce);
@@ -197,14 +197,14 @@ describe('ConfidentialNoteFungibleTokenDelivery: recoverNote', () => {
   // The shared point collapses to the identity; the circuit still returns and
   // the wallet filter still drops the pair.
   it('should return under the zero scalar', () => {
-    const wrong = delivery.recoverNote(entry, 0n);
+    const wrong = delivery.read(entry, 0n);
 
     expect(wrong.value).toBeGreaterThanOrEqual(U128);
     expect(wrong.nonce).not.toBe(NOTE.nonce);
   });
 
   it('should reject a scalar of the group order at the API boundary', () => {
-    expect(() => delivery.recoverNote(entry, L)).toThrow(
+    expect(() => delivery.read(entry, L)).toThrow(
       'expected value of type JubjubScalar',
     );
   });
@@ -212,7 +212,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: recoverNote', () => {
   it('should not open an entry whose ephemeral is the identity', () => {
     const placeholder = { ...entry, ephemeralPk: ecMulGenerator(0n) };
 
-    expect(() => delivery.recoverNote(placeholder, EK_ALICE)).toThrow(
+    expect(() => delivery.read(placeholder, EK_ALICE)).toThrow(
       'ConfidentialNoteFungibleTokenDelivery: identity ephemeral',
     );
   });
@@ -313,7 +313,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
     const state = await delivered.getPublicState();
     const found: Found[] = [];
     for (const entry of state.Delivery__deliveries) {
-      const { value, nonce } = composed.recoverNote(entry, ek);
+      const { value, nonce } = composed.read(entry, ek);
       if (value >= U128) continue;
       const note = { value, nonce };
       const leaf = composed.commitOf(note, pk);
@@ -600,7 +600,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
     await mint(ALICE, ENC_BOB, 50n);
     const state = await delivered.getPublicState();
     const [entry] = [...state.Delivery__deliveries];
-    const { value, nonce } = composed.recoverNote(entry, EK_BOB);
+    const { value, nonce } = composed.read(entry, EK_BOB);
     const note = { value, nonce };
 
     expect(value).toBe(50n);
@@ -627,7 +627,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
     await mint(ALICE, ENC_BOB, 50n);
     const state = await delivered.getPublicState();
     const [entry] = [...state.Delivery__deliveries];
-    const { value, nonce } = composed.recoverNote(entry, EK_BOB);
+    const { value, nonce } = composed.read(entry, EK_BOB);
     const note = { value, nonce };
 
     const leafPath = await delivered.pathOf(note, ALICE);

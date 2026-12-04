@@ -27,7 +27,7 @@ import {
 // pair, or an ECDH memo. Any extra field is a plaintext leak.
 const POINT = { x: expect.any(BigInt), y: expect.any(BigInt) };
 const CIPHERTEXT = { c1: POINT, c2: POINT };
-const MEMO = { ephemeralPk: POINT, ct: expect.any(BigInt) };
+const MEMO = { ephemeralPk: POINT, cts: [expect.any(BigInt)] };
 
 let cft: ConfidentialFungibleTokenPublicSupplySimulator;
 

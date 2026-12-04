@@ -51,7 +51,9 @@ import type {
 } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import { pureCircuits as preset } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
+  AUDIT_KEY,
   CustodialConfidentialNoteFungibleTokenSimulator,
+  ENC_PK,
   type Identifier,
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
@@ -155,10 +157,16 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
     expect(hex((await token.getPublicState()).Token__owner.left)).toBe(
       PINNED_ACCOUNT,
     );
+    const recipient = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
+    await token.allow(recipient, ALICE_SK);
+    await token.addAuditor(AUDIT_KEY, ALICE_SK);
     await expect(
       token.mint(
-        preset.deriveIdentifier(NOTE_SALT, ALICE_SK),
+        recipient,
+        ENC_PK,
         1n,
+        await token.allowPathOf(recipient),
+        AUDIT_KEY,
         ALICE_SK,
         new Uint8Array(randomBytes(32)),
       ),
@@ -228,6 +236,45 @@ const NOTE_TYPE: CompactTypeInfo = {
     { name: 'nonce', type: FIELD },
   ],
 };
+const JUBJUB_POINT: CompactTypeInfo = { 'type-name': 'JubjubPoint' };
+// JSON numbers, so `2^248 - 1` reads back rounded to `2^248`.
+const UINT_248: CompactTypeInfo = {
+  'type-name': 'Uint',
+  maxval: Number((1n << 248n) - 1n),
+};
+const AUDIT_RECORD: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'AuditRecord',
+  elements: [
+    { name: 'ephemeralPk', type: JUBJUB_POINT },
+    ...['valueCt', 'nonceCt', 'ownerLoCt', 'ownerHiCt'].map((name) => ({
+      name,
+      type: UINT_248,
+    })),
+  ],
+};
+const RECOVERED_RECORD: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'RecoveredRecord',
+  elements: ['value', 'nonce', 'ownerLo', 'ownerHi'].map((name) => ({
+    name,
+    type: UINT_248,
+  })),
+};
+const DELIVERY: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'Delivery',
+  elements: [
+    { name: 'ephemeralPk', type: JUBJUB_POINT },
+    { name: 'valueCt', type: UINT_248 },
+    { name: 'nonceCt', type: UINT_248 },
+  ],
+};
+const RECOVERED_NOTE: CompactTypeInfo = {
+  'type-name': 'Struct',
+  name: 'RecoveredNote',
+  elements: ['value', 'nonce'].map((name) => ({ name, type: UINT_248 })),
+};
 const PATH: CompactTypeInfo = {
   'type-name': 'Vector',
   length: 32,
@@ -261,27 +308,29 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   /**
    * `index` is the slot a client reads and `exported` whether it can. Asserted
    * whole, so an added or removed slot fails too. The preset's salts come
-   * first, then the core's three slots, then `Ownable`'s two.
+   * first, then the core's seven slots, `Ownable`'s two, `AllowlistPrivate`'s
+   * two, `Freezelist`'s one, the audit module's one and the delivery module's
+   * one. Sixteen slots nest: the first in group 0, the rest in group 1.
    */
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(mock)).toStrictEqual([
       {
         name: '_issuerSalt',
-        index: 0,
+        index: [0, 0],
         exported: true,
         storage: 'Cell',
         type: BYTES_32,
       },
       {
         name: '_noteSalt',
-        index: 1,
+        index: [1, 0],
         exported: true,
         storage: 'Cell',
         type: BYTES_32,
       },
       {
         name: '_commitments',
-        index: 2,
+        index: [1, 1],
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -289,31 +338,96 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_nullifiers',
-        index: 3,
+        index: [1, 2],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_issuedNonces',
-        index: 4,
+        index: [1, 3],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_isInitialized',
-        index: 5,
+        index: [1, 4],
+        exported: false,
+        storage: 'Cell',
+        type: BOOLEAN,
+      },
+      {
+        name: '_name',
+        index: [1, 5],
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_symbol',
+        index: [1, 6],
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Opaque', tsType: 'string' },
+      },
+      {
+        name: '_decimals',
+        index: [1, 7],
+        exported: false,
+        storage: 'Cell',
+        type: { 'type-name': 'Uint', maxval: 255 },
+      },
+      {
+        name: '_isInitialized',
+        index: [1, 8],
         exported: true,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_owner',
-        index: 6,
+        index: [1, 9],
         exported: true,
         storage: 'Cell',
         type: ACCOUNT,
+      },
+      {
+        name: '_allowed',
+        index: [1, 10],
+        exported: true,
+        storage: 'HistoricMerkleTree',
+        depth: 32,
+        type: BYTES_32,
+      },
+      {
+        name: '_members',
+        index: [1, 11],
+        exported: true,
+        storage: 'Set',
+        type: BYTES_32,
+      },
+      {
+        name: '_frozen',
+        index: [1, 12],
+        exported: true,
+        storage: 'Set',
+        type: ACCOUNT,
+      },
+      {
+        name: '_auditTrails',
+        index: [1, 13],
+        exported: true,
+        storage: 'Map',
+        key: JUBJUB_POINT,
+        value: { 'type-name': 'List', type: AUDIT_RECORD },
+      },
+      {
+        name: '_deliveries',
+        index: [1, 14],
+        exported: true,
+        storage: 'List',
+        type: DELIVERY,
       },
     ]);
   });
@@ -340,6 +454,24 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     NameOf<Circuits<never>>,
     Omit<CircuitInfo, 'name'>
   > = {
+    addAuditor: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
+    allow: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'account', type: ACCOUNT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
     burn: {
       pure: false,
       proof: true,
@@ -347,6 +479,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'callerEncPk', type: JUBJUB_POINT },
+        { name: 'auditKey', type: JUBJUB_POINT },
         { name: 'secretKey', type: BYTES_32 },
         { name: 'secretSeed', type: BYTES_32 },
       ],
@@ -370,12 +504,46 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': ACCOUNT,
     },
+    disallow: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'account', type: ACCOUNT },
+        { name: 'path', type: PATH },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
+    freeze: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'nullifier', type: BYTES_32 },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
+    isFrozen: {
+      pure: false,
+      proof: true,
+      arguments: [{ name: 'nullifier', type: BYTES_32 }],
+      'result-type': BOOLEAN,
+    },
+    leafOf: {
+      pure: true,
+      proof: false,
+      arguments: [{ name: 'account', type: ACCOUNT }],
+      'result-type': BYTES_32,
+    },
     mint: {
       pure: false,
       proof: true,
       arguments: [
         { name: 'recipientPk', type: ACCOUNT },
+        { name: 'recipientEncPk', type: JUBJUB_POINT },
         { name: 'value', type: UINT_128 },
+        { name: 'recipientAllowPath', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
         { name: 'secretKey', type: BYTES_32 },
         { name: 'secretSeed', type: BYTES_32 },
       ],
@@ -388,14 +556,60 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       'result-type': BYTES_32,
     },
     owner: { pure: false, proof: true, arguments: [], 'result-type': ACCOUNT },
+    readAuditRecord: {
+      pure: true,
+      proof: false,
+      arguments: [
+        { name: 'record', type: AUDIT_RECORD },
+        { name: 'auditScalar', type: { 'type-name': 'JubjubScalar' } },
+      ],
+      'result-type': RECOVERED_RECORD,
+    },
+    readDelivery: {
+      pure: true,
+      proof: false,
+      arguments: [
+        { name: 'delivery', type: DELIVERY },
+        { name: 'ekScalar', type: { 'type-name': 'JubjubScalar' } },
+      ],
+      'result-type': RECOVERED_NOTE,
+    },
+    removeAuditor: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
+    seize: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'targetPk', type: ACCOUNT },
+        { name: 'recoveryPk', type: ACCOUNT },
+        { name: 'recoveryEncPk', type: JUBJUB_POINT },
+        { name: 'note', type: NOTE_TYPE },
+        { name: 'path', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+        { name: 'secretSeed', type: BYTES_32 },
+      ],
+      'result-type': NOTE_TYPE,
+    },
     transfer: {
       pure: false,
       proof: true,
       arguments: [
         { name: 'recipientPk', type: ACCOUNT },
+        { name: 'recipientEncPk', type: JUBJUB_POINT },
+        { name: 'callerEncPk', type: JUBJUB_POINT },
         { name: 'value', type: UINT_128 },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'recipientAllowPath', type: PATH },
+        { name: 'auditKey', type: JUBJUB_POINT },
         { name: 'secretKey', type: BYTES_32 },
         { name: 'secretSeed', type: BYTES_32 },
       ],
@@ -406,6 +620,15 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       proof: true,
       arguments: [
         { name: 'newOwner', type: ACCOUNT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
+      'result-type': UNIT,
+    },
+    unfreeze: {
+      pure: false,
+      proof: true,
+      arguments: [
+        { name: 'nullifier', type: BYTES_32 },
         { name: 'secretKey', type: BYTES_32 },
       ],
       'result-type': UNIT,
@@ -434,16 +657,27 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     const surface = circuitSurface(mock);
 
     const provable: Exhaustive<NameOf<ProvableCircuits<never>>> = {
+      addAuditor: true,
+      allow: true,
       burn: true,
+      disallow: true,
+      freeze: true,
+      isFrozen: true,
       mint: true,
       owner: true,
+      removeAuditor: true,
+      seize: true,
       transfer: true,
       transferOwnership: true,
+      unfreeze: true,
     };
     const pure: Exhaustive<NameOf<PureCircuits>> = {
       commitOf: true,
       deriveIdentifier: true,
+      leafOf: true,
       nullifierOf: true,
+      readAuditRecord: true,
+      readDelivery: true,
     };
 
     expect(
@@ -468,10 +702,15 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       .map(({ name }) => `Token_${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
+      Token__allowed: true,
+      Token__auditTrails: true,
       Token__commitments: true,
+      Token__deliveries: true,
+      Token__frozen: true,
       Token__isInitialized: true,
       Token__issuedNonces: true,
       Token__issuerSalt: true,
+      Token__members: true,
       Token__noteSalt: true,
       Token__nullifiers: true,
       Token__owner: true,

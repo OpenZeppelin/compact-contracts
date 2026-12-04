@@ -99,6 +99,6 @@ export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
   return Utils_nullifierOf(note);
 }
 
-export pure circuit recoverNote(delivery: Delivery_Delivery, ekScalar: JubjubScalar): Delivery_RecoveredNote {
-  return Delivery_recoverNote(delivery, ekScalar);
+export pure circuit read(delivery: Delivery_Delivery, ekScalar: JubjubScalar): Delivery_RecoveredNote {
+  return Delivery_read(delivery, ekScalar);
 }

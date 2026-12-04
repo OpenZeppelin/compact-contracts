@@ -1,0 +1,154 @@
+// TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
+// the Audit extension the way a deployed token would: every output note is
+// committed and audited in one circuit, so the auditor can match a record to
+// every leaf. `mint`, `_addAuditor`, `_removeAuditor` and `seize` are ungated,
+// so anyone can create value, change the auditors or seize a note. DO NOT
+// deploy this mock.
+//
+// Every private input is an argument, one seed per core or audit call. Spends
+// authenticate the caller under `_noteSalt` with `secretKey`. Every
+// note-creating call takes the `auditKey` it records to. Created notes are
+// returned.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
+import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../ConfidentialNoteFungibleTokenAudit" prefix Audit_;
+import { Uint256 } from "../../../../math/Uint256";
+import "../../../../math/Uint256" prefix Uint256_;
+import "../../../../crypto/prf/PrfExpand" prefix PrfExpand_;
+
+export { ContractAddress, Either };
+
+export { Core_Note, Audit_AuditRecord, Audit_RecoveredRecord };
+
+export {
+  Core__commitments,
+  Core__nullifiers,
+  Core__issuedNonces,
+  Audit__auditTrails,
+};
+
+// The salt every holder's note key on this deployment is derived under.
+sealed ledger _noteSalt: Bytes<32>;
+
+constructor(noteSalt: Bytes<32>, auditKey: JubjubPoint) {
+  _noteSalt = disclose(noteSalt);
+  Audit__addAuditor(auditKey);
+}
+
+export circuit _addAuditor(auditKey: JubjubPoint): [] {
+  Audit__addAuditor(auditKey);
+}
+
+export circuit _removeAuditor(auditKey: JubjubPoint): [] {
+  Audit__removeAuditor(auditKey);
+}
+
+export circuit mint(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  auditKey: JubjubPoint,
+  secretSeed: Bytes<32>,
+  auditSecretSeed: Bytes<32>,
+): Core_Note {
+  const note = Core__mint(recipientPk, value, secretSeed);
+  Audit__record(auditKey, recipientPk, note.value, note.nonce, pad(32, "MockAudited:mint"), auditSecretSeed);
+  return note;
+}
+
+// Both outputs are audited, the change to the spender, so the record count
+// per transfer is two whatever the amounts.
+export circuit transfer(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+  recipientAuditSecretSeed: Bytes<32>,
+  changeAuditSecretSeed: Bytes<32>,
+): [Core_Note, Core_Note] {
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+  const notes = Core__transfer(caller.identifier, recipientPk, value, note, path, secretSeed);
+  Audit__record(auditKey, recipientPk, notes[0].value, notes[0].nonce, pad(32, "MockAudited:out"), recipientAuditSecretSeed);
+  Audit__record(auditKey, caller.identifier, notes[1].value, notes[1].nonce, pad(32, "MockAudited:change"), changeAuditSecretSeed);
+  return notes;
+}
+
+export circuit burn(
+  value: Uint<128>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+  changeAuditSecretSeed: Bytes<32>,
+): Core_Note {
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+  const change = Core__burn(caller.identifier, value, note, path, secretSeed);
+  Audit__record(auditKey, caller.identifier, change.value, change.nonce, pad(32, "MockAudited:change"), changeAuditSecretSeed);
+  return change;
+}
+
+// The output carries the consumed value, so no conservation check is needed.
+export circuit seize(
+  targetPk: Either<Bytes<32>, ContractAddress>,
+  recoveryPk: Either<Bytes<32>, ContractAddress>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+  secretSeed: Bytes<32>,
+): Core_Note {
+  Core__spend(note, targetPk, path);
+  assert(secretSeed != default<Bytes<32>>, "MockAudited: zero seed");
+  const seized = Core_Note {
+    value: note.value,
+    nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(
+      pad(32, "MockAudited:nonce"),
+      pad(32, "MockAudited:seize"),
+      [note.nonce, recoveryPk],
+      secretSeed
+    ))
+  };
+  Core__commit(seized, recoveryPk);
+  Audit__record(auditKey, recoveryPk, seized.value, seized.nonce, pad(32, "MockAudited:seize"), secretSeed);
+  return disclose(seized);
+}
+
+export pure circuit deriveIdentifier(
+  salt: Bytes<32>,
+  secretKey: Bytes<32>,
+): Either<Bytes<32>, ContractAddress> {
+  return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
+}
+
+export pure circuit commitOf(
+  note: Core_Note,
+  pk: Either<Bytes<32>, ContractAddress>,
+): Bytes<32> {
+  return Utils_commitOf<Either<Bytes<32>, ContractAddress>>(note, pk);
+}
+
+export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
+  return Utils_nullifierOf(note);
+}
+
+export pure circuit read(
+  record: Audit_AuditRecord,
+  auditScalar: JubjubScalar,
+): Audit_RecoveredRecord {
+  return Audit_read(record, auditScalar);
+}
+
+// The composer's own limb join, not a module circuit.
+export pure circuit ownerOf(
+  ownerLo: Uint<128>,
+  ownerHi: Uint<128>,
+): Either<Bytes<32>, ContractAddress> {
+  return left<Bytes<32>, ContractAddress>(Uint256_toBytes32(Uint256 { low: ownerLo, high: ownerHi }));
+}

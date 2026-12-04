@@ -20,7 +20,7 @@ import {
 /**
  * Integration fixture for
  * `test/integration/_mocks/ConfidentialNoteFungibleTokenCustomSpend`: the note
- * core under a composer that pairs `_consumeNote` with `_mintNote` and asserts
+ * core under a composer that pairs `_spend` with `_commit` and asserts
  * conservation itself.
  */
 type Witnesses = ReturnType<
@@ -75,8 +75,8 @@ export class ConfidentialNoteFungibleTokenCustomSpendSimulator extends Base {
     return simulator;
   }
 
-  public _mintNote(note: Note, ownerPk: bigint): Promise<[]> {
-    return this.circuits.impure._mintNote(note, ownerPk);
+  public _commit(note: Note, ownerPk: bigint): Promise<[]> {
+    return this.circuits.impure._commit(note, ownerPk);
   }
 
   public spend(

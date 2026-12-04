@@ -99,4 +99,42 @@ export class EcdhMaskSimulator extends EcdhMaskSimulatorBase {
   ): Promise<bigint> {
     return this.circuits.impure.decrypt(ciphertext, ekScalar, domain);
   }
+
+  /** @description `encrypt<2>`: two values under one ephemeral. */
+  public encrypt2(
+    recipientPk: JubjubPoint,
+    values: bigint[],
+    e: bigint,
+    domains: Uint8Array[],
+  ): Promise<Ciphertext> {
+    return this.circuits.impure.encrypt2(recipientPk, values, e, domains);
+  }
+
+  /** @description `decrypt<2>`: recovers both values of an `encrypt2` output. */
+  public decrypt2(
+    ciphertext: Ciphertext,
+    ekScalar: bigint,
+    domains: Uint8Array[],
+  ): Promise<bigint[]> {
+    return this.circuits.impure.decrypt2(ciphertext, ekScalar, domains);
+  }
+
+  /** @description `encrypt<4>`: four values under one ephemeral. */
+  public encrypt4(
+    recipientPk: JubjubPoint,
+    values: bigint[],
+    e: bigint,
+    domains: Uint8Array[],
+  ): Promise<Ciphertext> {
+    return this.circuits.impure.encrypt4(recipientPk, values, e, domains);
+  }
+
+  /** @description `decrypt<4>`: recovers all four values of an `encrypt4` output. */
+  public decrypt4(
+    ciphertext: Ciphertext,
+    ekScalar: bigint,
+    domains: Uint8Array[],
+  ): Promise<bigint[]> {
+    return this.circuits.impure.decrypt4(ciphertext, ekScalar, domains);
+  }
 }

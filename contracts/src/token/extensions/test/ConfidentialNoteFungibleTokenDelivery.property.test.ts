@@ -8,7 +8,7 @@
  * Each run reads back only the deliveries it just made. Sequence claims live in
  * `ConfidentialNoteFungibleTokenDelivery.invariant.test.ts`.
  *
- * Runs on either backend. `recoverNote` is pure and evaluates locally even on
+ * Runs on either backend. `read` is pure and evaluates locally even on
  * live, so its properties run 100 times anywhere. The `_deliver` properties
  * deploy the standalone mock, and every delivery is a transaction on live, so
  * they run twice there.
@@ -75,15 +75,15 @@ const entries = async (): Promise<Delivery[]> => [
 ];
 
 // ---------------------------------------------------------------------------
-// recoverNote
+// read
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenDelivery property: recoverNote', () => {
+describe('ConfidentialNoteFungibleTokenDelivery property: read', () => {
   it('should be deterministic for any entry and scalar', () => {
     fc.assert(
       fc.property(anyEntry(), anyScalar(), (entry, ek) => {
-        expect(delivery.recoverNote(entry, ek)).toStrictEqual(
-          delivery.recoverNote(entry, ek),
+        expect(delivery.read(entry, ek)).toStrictEqual(
+          delivery.read(entry, ek),
         );
       }),
     );
@@ -92,7 +92,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: recoverNote', () => {
   it('should return a pair below 2^248 for any entry and scalar, without asserting', () => {
     fc.assert(
       fc.property(anyEntry(), anyScalar(), (entry, ek) => {
-        const pair = delivery.recoverNote(entry, ek);
+        const pair = delivery.read(entry, ek);
 
         expect(pair.value).toBeLessThan(U248);
         expect(pair.nonce).toBeLessThan(U248);
@@ -109,7 +109,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: recoverNote', () => {
           nonceCt,
         };
 
-        expect(() => delivery.recoverNote(placeholder, ek)).toThrow(
+        expect(() => delivery.read(placeholder, ek)).toThrow(
           'ConfidentialNoteFungibleTokenDelivery: identity ephemeral',
         );
       }),
@@ -139,7 +139,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
 
           expect(newest.valueCt).toBeLessThan(U248);
           expect(newest.nonceCt).toBeLessThan(U248);
-          expect(delivery.recoverNote(newest, ek)).toStrictEqual({
+          expect(delivery.read(newest, ek)).toStrictEqual({
             value: v,
             nonce: n,
           });
@@ -161,7 +161,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
           fc.pre(ek !== other);
           await token._deliver(ecMulGenerator(ek), v, n, slot, freshSeed());
           const [newest] = await entries();
-          const wrong = delivery.recoverNote(newest, other);
+          const wrong = delivery.read(newest, other);
 
           expect(wrong.value).toBeGreaterThanOrEqual(U128);
           expect(wrong.nonce).not.toBe(n);

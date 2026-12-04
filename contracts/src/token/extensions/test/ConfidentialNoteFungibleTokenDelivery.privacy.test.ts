@@ -230,7 +230,7 @@ class Probe {
     const state = this.state;
     const notes: Note[] = [];
     for (const entry of state.Delivery__deliveries) {
-      const { value, nonce } = composed.recoverNote(entry, ek);
+      const { value, nonce } = composed.read(entry, ek);
       if (value >= U128) continue;
       const note = { value, nonce };
       const leaf = composed.commitOf(note, pk);
@@ -778,7 +778,7 @@ describe.skipIf(isLiveBackend())(
 
         expect(scalarCircuits.length).toBeGreaterThan(0);
         for (const line of scalarCircuits) {
-          expect(line).toMatch(/^export pure circuit recoverNote\(/);
+          expect(line).toMatch(/^export pure circuit read\(/);
         }
       }
     });
@@ -843,7 +843,7 @@ describe.runIf(isLiveBackend())(
       expect(published.length).toBeGreaterThan(0);
       const wire = published.map((tx) => tx.raw.toLowerCase()).join('');
       const [entry] = [...(await token.getPublicState()).Delivery__deliveries];
-      const note = composed.recoverNote(entry, ek);
+      const note = composed.read(entry, ek);
       expect(note.value).toBe(amount);
 
       for (const secret of [

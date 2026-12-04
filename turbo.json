@@ -18,7 +18,11 @@
     "compile:crypto": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/crypto/**/*.compact", "src/identifier/**/*.compact"],
+      "inputs": [
+        "src/crypto/**/*.compact",
+        "src/identifier/**/*.compact",
+        "src/math/**/*.compact"
+      ],
       "outputLogs": "new-only",
       "outputs": ["artifacts/crypto/**"]
     },
@@ -54,6 +58,7 @@
         "src/access/**/*.compact",
         "src/identifier/**/*.compact",
         "src/crypto/**/*.compact",
+        "src/math/**/*.compact",
         "src/utils/**/*.compact"
       ],
       "outputLogs": "new-only",
@@ -75,6 +80,7 @@
         "src/identifier/**/*.compact",
         "src/crypto/**/*.compact",
         "src/math/**/*.compact",
+        "src/security/**/*.compact",
         "src/token/**/*.compact",
         "src/utils/**/*.compact"
       ],
@@ -86,7 +92,8 @@
         "^build",
         "compile:utils",
         "compile:crypto",
-        "compile:math"
+        "compile:math",
+        "compile:security"
       ],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
       "inputs": [
@@ -95,6 +102,7 @@
         "src/identifier/**/*.compact",
         "src/crypto/**/*.compact",
         "src/math/**/*.compact",
+        "src/security/**/*.compact",
         "src/utils/**/*.compact"
       ],
       "outputLogs": "new-only",

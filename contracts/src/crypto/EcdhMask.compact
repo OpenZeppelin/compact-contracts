@@ -5,13 +5,14 @@ pragma language_version >= 0.28.0;
 
 /**
  * @module EcdhMask
- * @description Stateless ECDH hybrid encryption of a single field element to a
- * Jubjub public key, built on the key agreement in `crypto/Ecdh`. Delivers a
- * value to whoever holds the secret behind a Jubjub public key WITHOUT encoding
- * it in the exponent, so recovery needs no discrete-log search and the value is
- * unbounded within `Uint<248>`. This is the direct-decrypt counterpart to the
- * homomorphic `crypto/ElGamal`: use ElGamal to accumulate ciphertexts, use this
- * to hand a recipient the plaintext.
+ * @description Stateless ECDH hybrid encryption of one value, or of `n`
+ * values under one exchange, to a Jubjub public key, built on the key
+ * agreement in `crypto/Ecdh`. Delivers a value to whoever holds the secret
+ * behind a Jubjub public key WITHOUT encoding it in the exponent, so recovery
+ * needs no discrete-log search and the value is unbounded within `Uint<248>`.
+ * This is the direct-decrypt counterpart to the homomorphic `crypto/ElGamal`:
+ * use ElGamal to accumulate ciphertexts, use this to hand a recipient the
+ * plaintext.
  *
  * @see https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf#page=461 Boneh and Shoup, A Graduate Course in Applied Cryptography v0.6, §11.5 ElGamal encryption (E_EG), Remark 11.1 (E'_EG), Theorem 11.4
  * @see https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf#page=495 Boneh and Shoup, §12.4 CCA-secure ElGamal encryption, Theorem 12.4
@@ -31,9 +32,11 @@ pragma language_version >= 0.28.0;
  *   `kdf` is `kdfFromDigest(pointDigest(S), domain)`, a one-step hash KDF
  *   (the `H(Z ‖ FixedInfo)` shape of NIST SP 800-56C §4, one block, 248-bit
  *   output); a consumer deriving several masks from one `S` digests it once.
- * - `ct = value + mask`: the field one-time pad [`c = E_s(k, m)`].
- * - `Ciphertext { ephemeralPk: E, ct }`: the ciphertext [`(v, c)`].
- * - Recipient recovers `S = E^ek`, `mask = KDF(S, domain)`, `value = ct - mask`.
+ * - `ct = (value + mask) mod 2^248`: the one-time pad [`c = E_s(k, m)`].
+ * - `Ciphertext<n> { ephemeralPk: E, cts }`: the ciphertext, one `ct` per
+ *   value under one `E` [`(v, c)`].
+ * - Recipient recovers `S = E^ek`, `mask = KDF(S, domain)`,
+ *   `value = (ct - mask) mod 2^248`.
  *
  * @dev Key agreement. `deriveShared`, `recoverShared` and the `SharedSecret`
  * struct live in `crypto/Ecdh` and are not re-exported here; a consumer that
@@ -62,9 +65,9 @@ pragma language_version >= 0.28.0;
  *
  * @dev Weak inputs. An identity `recipientPk` or a zero `e` collapses `S` to the
  * identity point, giving `mask = KDF(identity, domain)`, a value any observer can
- * recompute, so `ct = value + mask` opens trivially. `crypto/Ecdh.deriveShared`
- * rejects both, and `encrypt` reaches them only through it; that module's
- * weak-inputs note carries the full argument.
+ * recompute, so every `ct` opens trivially. `crypto/Ecdh.deriveShared`
+ * rejects both, and both forms of `encrypt` reach them only through it; that
+ * module's weak-inputs note carries the full argument.
  *
  * @dev Integrity. The pad is malleable and NO authentication is added here. This
  * is safe in the intended on-chain use, where the ciphertext is computed
@@ -76,20 +79,16 @@ pragma language_version >= 0.28.0;
  *
  * @dev Security. This is hashed ElGamal over Jubjub: Boneh and Shoup, *A
  * Graduate Course in Applied Cryptography* v0.6, §11.5, in the Remark 11.1
- * form that keys the KDF on the shared point alone. For plaintexts well below
- * the pad's width (see the hiding bound below) it inherits that scheme's
+ * form that keys the KDF on the shared point alone. It inherits that scheme's
  * guarantee: IND-CPA under CDH in the random-oracle model (Theorem 11.4, the
  * `persistentHash` KDF keyed by the secret point `S`), and so also under the
  * stronger Oracle Diffie-Hellman assumption. It is NOT IND-CCA: Theorem 12.4
  * needs a MAC, and the additive pad is malleable (see Integrity), which
  * is acceptable here only because the on-chain ciphertext is bound in-circuit to
- * the value it commits to elsewhere. Hiding depends on the plaintext width. The
- * `kdf` output is a `degradeToTransient` value in `[0, 2^248)`. Taken as
- * uniform, it hides a value below `2^w` within `2^(w-248)` statistical slack. A
- * `Uint<128>` keeps about `2^-120`, leaving only the assumption that the hash of
- * the DH secret is PRF-like. A full `Uint<248>` has no margin: a random one
- * loses under one bit on average, but two chosen values far apart are
- * distinguishable. The type excludes anything at or above `2^248`.
+ * the value it commits to elsewhere. The `kdf` output lies in `[0, 2^248)` and
+ * the pad is addition mod `2^248`, so with a uniform mask the pad hides every
+ * `Uint<248>` equally. The remaining assumption is that the hash of the DH
+ * secret is PRF-like.
  * Confidentiality relies on the runtime constraining every `JubjubPoint` into
  * the prime-order subgroup (see `crypto/ElGamal`), so `S` cannot be a
  * low-order point that leaks `ek`.
@@ -109,36 +108,39 @@ pragma language_version >= 0.28.0;
  * memo becomes a plaintext-check oracle for the ElGamal ciphertext.
  *
  * @dev No ledger state, no witnesses. Every circuit is pure and takes its keys,
- * value, and randomness as explicit arguments. `decrypt` is exposed as a pure
- * circuit for wallet/off-chain use (recovering a received value needs no proof);
- * the on-chain path only ever calls `encrypt`.
+ * value, and randomness as explicit arguments. Both forms of `decrypt` are
+ * exposed as pure circuits for wallet/off-chain use (recovering a received value
+ * needs no proof); the on-chain path only ever calls `encrypt`.
  */
 module EcdhMask {
   import CompactStandardLibrary;
   import "./Ecdh" prefix Ecdh_;
+  import "../math/UintN"<248> prefix U248_;
 
   /**
-   * @description An ECDH one-time-pad ciphertext, `(v, c)` in Boneh and Shoup.
-   * Public once written; neither field is secret on its own.
+   * @description An ECDH one-time-pad ciphertext of `n` values under one
+   * ephemeral key, `(v, c)` in Boneh and Shoup. Public once written; neither
+   * field is secret on its own.
    *
    * @notice `ephemeralPk` is never the identity for a ciphertext `encrypt`
    * produced, and `decrypt` rejects one that is. A consumer that hand-builds a
    * placeholder with an identity `ephemeralPk` must document it as a sentinel.
    */
-  export struct Ciphertext {
+  export struct Ciphertext<#n> {
     /** `E = g^e`, the sender's ephemeral public key. Never the identity. */
     ephemeralPk: JubjubPoint;
 
-    /** `value + KDF(S, domain)`, the field one-time pad over the value. */
-    ct: Field;
+    /** `(values[i] + kdf(S, domains[i])) mod 2^248`, in input order. */
+    cts: Vector<n, Uint<248>>;
   }
 
   /**
    * @description Encrypts `value` to `recipientPk` under ephemeral scalar `e`.
+   * This is the `n = 1` case of `encrypt<#n>`.
    *
    * @notice `e` MUST be fresh per call (see the module freshness precondition).
    *
-   * @constraints k=14, rows=9589
+   * @constraints k=14, rows=9760
    *
    * Requirements:
    *
@@ -146,22 +148,60 @@ module EcdhMask {
    * - `e` is non-zero, a valid Jubjub scalar (`< ℓ`), secret, and fresh per call.
    *
    * @param recipientPk - The recipient's Jubjub public key (`g^ek`).
-   * @param value - The value to deliver, any `Uint<248>`. The hiding margin
-   *                shrinks as its width grows (see the module security note).
+   * @param value - The value to deliver.
    * @param e - A fresh ephemeral scalar.
    * @param domain - The consumer's domain-separation tag (must match decrypt).
-   * @return The ciphertext `{ ephemeralPk = g^e, ct = value + KDF(pk^e) }`.
+   * @return `Ciphertext<1>` with `ephemeralPk = g^e` and
+   *         `cts = [(value + KDF(pk^e)) mod 2^248]`.
    */
   export pure circuit encrypt(
                         recipientPk: JubjubPoint,
                         value: Uint<248>,
                         e: JubjubScalar,
                         domain: Bytes<32>
-                        ): Ciphertext {
+                        ): Ciphertext<1> {
+    return encrypt<1>(recipientPk, [value], e, [domain]);
+  }
+
+  /**
+   * @description Encrypts `n` values to `recipientPk` under one ECDH and one
+   * point digest, one modular pad per value.
+   *
+   * @notice `e` MUST be fresh per call (see the module freshness precondition).
+   * The `domains` MUST be pairwise distinct; this is not checked. Two values
+   * under one domain share a pad.
+   *
+   * @constraints depends on n:
+   * - n = 2: k=14, rows=13846
+   * - n = 4: k=15, rows=22013
+   *
+   * Requirements:
+   *
+   * - `recipientPk` is not the identity point.
+   * - `e` is non-zero, a valid Jubjub scalar (`< ℓ`), secret, and fresh per call.
+   *
+   * @param recipientPk - The recipient's Jubjub public key (`g^ek`).
+   * @param values - The values to deliver.
+   * @param e - A fresh ephemeral scalar.
+   * @param domains - One distinct tag per value, in the order of `values`.
+   * @return `Ciphertext<n>` with `ephemeralPk = g^e` and one pad output per value.
+   */
+  export pure circuit encrypt<#n>(
+                        recipientPk: JubjubPoint,
+                        values: Vector<n, Uint<248>>,
+                        e: JubjubScalar,
+                        domains: Vector<n, Bytes<32>>
+                        ): Ciphertext<n> {
     // The weak-input guards come from `deriveShared`, not repeated here.
     const shared = Ecdh_deriveShared(recipientPk, e);
-    const mask = kdf(shared.sShared, domain);
-    return Ciphertext { ephemeralPk: shared.ephemeralPk, ct: (value as Field) + mask };
+    const digest = pointDigest(shared.sShared);
+    return Ciphertext<n> {
+      ephemeralPk: shared.ephemeralPk,
+      cts: map((value: Uint<248>, domain: Bytes<32>): Uint<248> =>
+                 U248_wrappingAdd(value, kdfFromDigest(digest, domain) as Uint<248>),
+               values,
+               domains)
+    };
   }
 
   /**
@@ -223,27 +263,53 @@ module EcdhMask {
   /**
    * @description Recovers the value from a ciphertext using the recipient's
    * secret scalar. Pure and off-chain (no proof needed to read a received value).
+   * This is the `n = 1` case of `decrypt<#n>`.
    *
    * @notice Rejects a ciphertext whose `ephemeralPk` is the identity point
    * (SEC 1 §5.1.4, action 3). `encrypt` cannot produce one, so a wallet that
    * meets one holds a placeholder, not an encryption.
    *
-   * @constraints k=14, rows=9247
+   * @constraints k=14, rows=9455
    *
    * @param ciphertext - The ciphertext to decrypt.
    * @param ekScalar - The recipient's secret scalar (`crypto/ElGamal`'s
    *                   `secretToScalar(EK)`).
    * @param domain - The consumer's domain-separation tag (must match encrypt).
-   * @return The recovered value as a `Field` (equal to the original `value`,
-   *         which is `< 2^248`).
+   * @return The recovered value.
    */
-  export pure circuit decrypt(ciphertext: Ciphertext, ekScalar: JubjubScalar, domain: Bytes<32>): Field {
+  export pure circuit decrypt(ciphertext: Ciphertext<1>, ekScalar: JubjubScalar, domain: Bytes<32>): Uint<248> {
+    return decrypt<1>(ciphertext, ekScalar, [domain])[0];
+  }
+
+  /**
+   * @description Recovers the `n` values from `encrypt<#n>`'s output with the
+   * recipient's secret scalar. Pure and off-chain.
+   *
+   * @notice Rejects an identity `ephemeralPk`. Nothing else is checked: a
+   * wrong scalar returns `n` uniform values.
+   *
+   * @constraints depends on n:
+   * - n = 2: k=14, rows=13522
+   * - n = 4: k=15, rows=21651
+   *
+   * @param ciphertext - The output of `encrypt<#n>`.
+   * @param ekScalar - The recipient's secret scalar.
+   * @param domains - The tags `encrypt<#n>` used, in the same order.
+   * @return The values, in input order.
+   */
+  export pure circuit decrypt<#n>(
+                        ciphertext: Ciphertext<n>,
+                        ekScalar: JubjubScalar,
+                        domains: Vector<n, Bytes<32>>
+                        ): Vector<n, Uint<248>> {
     // `encrypt` never emits an identity ephemeral; one here is a malformed
     // ciphertext whose mask is a public constant, so refuse rather than decrypt.
     assert(ciphertext.ephemeralPk != ecMulGenerator(0 as JubjubScalar),
            "EcdhMask: identity ephemeral");
-    const sShared = Ecdh_recoverShared(ciphertext.ephemeralPk, ekScalar);
-    const mask = kdf(sShared, domain);
-    return ciphertext.ct - mask;
+    const digest = pointDigest(Ecdh_recoverShared(ciphertext.ephemeralPk, ekScalar));
+    return map((ct: Uint<248>, domain: Bytes<32>): Uint<248> =>
+                 U248_wrappingSub(ct, kdfFromDigest(digest, domain) as Uint<248>),
+               ciphertext.cts,
+               domains);
   }
 }

@@ -100,7 +100,7 @@ pragma language_version >= 0.28.0;
  *   clawback: two spends race for one `nf`, first to land wins.
  * - Freshness: the `secretSeed` behind default nonces MUST be fresh and
  *   secret per circuit call. A zero seed is rejected.
- *   Outputs bind their context, and `_mintNote` rejects an already-issued
+ *   Outputs bind their context, and `_commit` rejects an already-issued
  *   nonce, so a repeated seed fails loudly instead of producing a dead
  *   note. A note handed to another party also binds its recipient, so a
  *   spend retried under the same seed to a different recipient gets a
@@ -108,11 +108,11 @@ pragma language_version >= 0.28.0;
  * - Ownership: a spend proves `cm` binds the `pk` it is given. Proving that
  *   the caller is that owner is the composer's job.
  * - Conservation: `_transfer` and `_burn` cannot create value, since every
- *   output is computed from the consumed note. `_consumeNote` and
- *   `_mintNote` do no value accounting: a composer that pairs them MUST
+ *   output is computed from the consumed note. `_spend` and
+ *   `_commit` do no value accounting: a composer that pairs them MUST
  *   assert that what it mints does not exceed what it consumed.
- * - No authorization: `_mint`, `_mintNote`, `_transfer`, `_burn` and
- *   `_consumeNote` are ungated. Re-exporting one from a deployed contract is
+ * - No authorization: `_mint`, `_commit`, `_transfer`, `_burn` and
+ *   `_spend` are ungated. Re-exporting one from a deployed contract is
  *   a permissionless mint or spend. The composer gates them.
  *
  * @notice Concurrency:
@@ -127,13 +127,23 @@ pragma language_version >= 0.28.0;
  *   suite for the exhaustive pairwise matrix.
  *
  * @notice Scope:
- * Note machinery only: no roles, no identity, no setup step, and no witness,
- * direct or inherited. Every spend circuit takes the spender's `pk`, the
- * note it consumes and that note's Merkle path as arguments: the composer
- * authenticates the caller, maps it to a `pk` and passes it in. `_mint`,
- * `_transfer` and `_burn` also take the `secretSeed` their nonces expand
- * from. Created notes return to the caller as a private result and reach
- * recipients out of band.
+ * Note machinery and the token's display metadata: no roles, no identity,
+ * and no witness, direct or inherited. `initialize` sets the metadata and
+ * nothing else: no note circuit depends on it. Every spend circuit takes the
+ * spender's `pk`, the note it consumes and that note's Merkle path as
+ * arguments: the composer authenticates the caller, maps it to a `pk` and
+ * passes it in. `_mint`, `_transfer` and `_burn` also take the `secretSeed`
+ * their nonces expand from. Created notes return to the caller as a private
+ * result and reach recipients out of band.
+ *
+ * @notice Metadata:
+ * - `initialize` sets a name, a symbol and a decimals count from the
+ *   constructor. The fields are `sealed`: no circuit changes them afterwards,
+ *   and a wrong value needs a new deployment.
+ * - The three values are public constants.
+ * - Presentational only: no circuit scales a value by `decimals`.
+ * - A deployment that skips `initialize` has no metadata: `name`, `symbol`
+ *   and `decimals` fail, and the note circuits work as usual.
  *
  * @notice Client-side duties:
  * - Identity: derive `pk` the way the composing contract documents, and share
@@ -174,13 +184,13 @@ pragma language_version >= 0.28.0;
  *   `T` adds rows to every commitment.
  *
  * @dev Composition:
- * Value creation has no default gate. `_mint` / `_mintNote` are ungated, and
+ * Value creation has no default gate. `_mint` / `_commit` are ungated, and
  * the composer decides who may create value. `_mint`, `_transfer` and
  * `_burn` are the default operations, with core-derived nonces. A composer
  * with its own nonce policy or output shape, such as several recipients or
- * a fee, pairs `_consumeNote` with `_mintNote` and asserts conservation
+ * a fee, pairs `_spend` with `_commit` and asserts conservation
  * itself. A constructor cannot return, so a constructor-time mint is
- * `_mintNote` with a deployer-built note unless the same constructor records
+ * `_commit` with a deployer-built note unless the same constructor records
  * the note on chain encrypted to its owner.
  *
  * A spend is gated the same way. With the caller's account as the owner
@@ -239,10 +249,138 @@ module ConfidentialNoteFungibleToken<#depth, T> {
 
   /**
    * @description One tag per note ever committed. Separate from `_nullifiers`
-   * so that set keeps meaning "spent". See `_mintNote`.
+   * so that set keeps meaning "spent". See `_commit`.
    * @type {Set<Bytes<32>>} _issuedNonces - The issued-tag set.
    */
   export ledger _issuedNonces: Set<Bytes<32>>;
+
+  /**
+   * @description Initialization flag of the metadata.
+   * @type {Boolean} _isInitialized
+   */
+  export ledger _isInitialized: Boolean;
+
+  /**
+   * @description The token's display name, set once at construction.
+   * @type {Opaque<"string">} _name
+   */
+  export sealed ledger _name: Opaque<"string">;
+
+  /**
+   * @description The token's ticker symbol, set once at construction.
+   * @type {Opaque<"string">} _symbol
+   */
+  export sealed ledger _symbol: Opaque<"string">;
+
+  /**
+   * @description The number of decimals a wallet displays a value with, set
+   * once at construction.
+   * @type {Uint<8>} _decimals
+   */
+  export sealed ledger _decimals: Uint<8>;
+
+  /**
+   * @description Sets the name, the symbol and the decimals. Call it from the
+   * constructor: the fields are `sealed`, so no other circuit can. No note
+   * circuit requires it.
+   *
+   * @constraints k=7, rows=108
+   *
+   * Requirements:
+   *
+   * - Contract is not initialized.
+   *
+   * @param {Opaque<"string">} name_ - The token name.
+   * @param {Opaque<"string">} symbol_ - The token symbol.
+   * @param {Uint<8>} decimals_ - The display decimals.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit initialize(
+                   name_: Opaque<"string">,
+                   symbol_: Opaque<"string">,
+                   decimals_: Uint<8>
+                   ): [] {
+    assertNotInitialized();
+    _isInitialized = true;
+    _name = disclose(name_);
+    _symbol = disclose(symbol_);
+    _decimals = disclose(decimals_);
+  }
+
+  /**
+   * @description Asserts that the contract is initialized.
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {[]} - Empty tuple.
+   */
+  circuit assertInitialized(): [] {
+    assert(_isInitialized, "ConfidentialNoteFungibleToken: contract not initialized");
+  }
+
+  /**
+   * @description Asserts that the contract is not initialized.
+   *
+   * Requirements:
+   *
+   * - Contract is not initialized.
+   *
+   * @return {[]} - Empty tuple.
+   */
+  circuit assertNotInitialized(): [] {
+    assert(!_isInitialized, "ConfidentialNoteFungibleToken: contract already initialized");
+  }
+
+  /**
+   * @description Returns the token name.
+   *
+   * @constraints k=6, rows=45
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Opaque<"string">} - The token name.
+   */
+  export circuit name(): Opaque<"string"> {
+    assertInitialized();
+    return _name;
+  }
+
+  /**
+   * @description Returns the token symbol.
+   *
+   * @constraints k=6, rows=45
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Opaque<"string">} - The token symbol.
+   */
+  export circuit symbol(): Opaque<"string"> {
+    assertInitialized();
+    return _symbol;
+  }
+
+  /**
+   * @description Returns the number of decimals a wallet displays a value
+   * with.
+   *
+   * @constraints k=6, rows=45
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Uint<8>} - The display decimals.
+   */
+  export circuit decimals(): Uint<8> {
+    assertInitialized();
+    return _decimals;
+  }
 
   /**
    * @description Mints a note of `value` to `recipientPk` with a core-derived
@@ -260,13 +398,13 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @warning Constructor use:
    * A constructor cannot return, so a note minted from one is unreachable
    * unless the same constructor records it on chain. Otherwise build the
-   * note off-chain and call `_mintNote`.
+   * note off-chain and call `_commit`.
    *
    * @dev Recipient-bound nonce:
    * With no note consumed, the nonce's context is `recipientPk`. Two calls
    * for one recipient under one seed derive the same nonce, and the second
    * fails. A composer minting twice to one recipient in one circuit, or
-   * wanting its own nonce policy, calls `_mintNote`.
+   * wanting its own nonce policy, calls `_commit`.
    *
    * Requirements:
    *
@@ -290,7 +428,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(note, recipientPk);
+    _commit(note, recipientPk);
     return disclose(note);
   }
 
@@ -343,7 +481,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @param {T} ownerPk - The owner key that will own it.
    * @return {[]} - Empty tuple.
    */
-  export circuit _mintNote(note: Note, ownerPk: T): [] {
+  export circuit _commit(note: Note, ownerPk: T): [] {
     // Reserve before committing, so a duplicate fails with nothing written.
     const tag = issuedTagOf(note);
     assert(!_issuedNonces.member(disclose(tag)),
@@ -391,7 +529,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretSeed: Bytes<32>
                    ): Note {
-    _consumeNote(note, spenderPk, path);
+    _spend(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
@@ -406,7 +544,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(changeNote, spenderPk);
+    _commit(changeNote, spenderPk);
     return disclose(changeNote);
   }
 
@@ -426,7 +564,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * does not recognize.
    *
    * @warning No value accounting:
-   * Value leaves here and enters at `_mintNote`. A composer pairing the two
+   * Value leaves here and enters at `_commit`. A composer pairing the two
    * asserts conservation itself.
    *
    * @warning No authorization:
@@ -444,7 +582,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * entries from the note's commitment to the root.
    * @return {[]} - Empty tuple.
    */
-  export circuit _consumeNote(
+  export circuit _spend(
                    note: Note,
                    ownerPk: T,
                    path: Vector<depth, MerkleTreePathEntry>
@@ -515,7 +653,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
                    path: Vector<depth, MerkleTreePathEntry>,
                    secretSeed: Bytes<32>
                    ): [Note, Note] {
-    _consumeNote(note, spenderPk, path);
+    _spend(note, spenderPk, path);
     assert(note.value >= value,
            "ConfidentialNoteFungibleToken: insufficient note value");
 
@@ -539,8 +677,8 @@ module ConfidentialNoteFungibleToken<#depth, T> {
         secretSeed
       ))
     };
-    _mintNote(outNote, recipientPk);
-    _mintNote(changeNote, spenderPk);
+    _commit(outNote, recipientPk);
+    _commit(changeNote, spenderPk);
     return [disclose(outNote), disclose(changeNote)];
   }
 }

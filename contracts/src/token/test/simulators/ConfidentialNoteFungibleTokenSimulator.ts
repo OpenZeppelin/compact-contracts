@@ -57,8 +57,8 @@ export class ConfidentialNoteFungibleTokenSimulator extends ConfidentialNoteFung
     return this.circuits.impure._mint(recipientPk, value, secretSeed);
   }
 
-  public _mintNote(note: Note, ownerPk: bigint): Promise<[]> {
-    return this.circuits.impure._mintNote(note, ownerPk);
+  public _commit(note: Note, ownerPk: bigint): Promise<[]> {
+    return this.circuits.impure._commit(note, ownerPk);
   }
 
   public _burn(
@@ -71,12 +71,12 @@ export class ConfidentialNoteFungibleTokenSimulator extends ConfidentialNoteFung
     return this.circuits.impure._burn(spenderPk, value, note, path, secretSeed);
   }
 
-  public _consumeNote(
+  public _spend(
     note: Note,
     ownerPk: bigint,
     path: MerkleTreePathEntry[],
   ): Promise<[]> {
-    return this.circuits.impure._consumeNote(note, ownerPk, path);
+    return this.circuits.impure._spend(note, ownerPk, path);
   }
 
   public _transfer(

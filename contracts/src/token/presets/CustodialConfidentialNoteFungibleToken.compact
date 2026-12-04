@@ -7,7 +7,12 @@ pragma language_version >= 0.28.0;
  * @module CustodialConfidentialNoteFungibleToken<#depth>
  * @description A note-based confidential token managed by an issuer: only the
  * issuer mints, and any holder transfers or burns its own notes. Wires
- * `ConfidentialNoteFungibleToken`, `Ownable` and `AuthPrfPseudonym`.
+ * `ConfidentialNoteFungibleToken`, `Ownable`, `AuthPrfPseudonym`,
+ * `AllowlistPrivate`, `Freezelist`, `ConfidentialNoteFungibleTokenAudit` and
+ * `ConfidentialNoteFungibleTokenDelivery`: `mint` and `transfer` accept only a
+ * listed recipient, the issuer can freeze and seize a note, and every new note
+ * is recorded for a registered auditor and delivered to its owner's
+ * encryption key.
  *
  * ```compact
  * import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
@@ -25,16 +30,36 @@ pragma language_version >= 0.28.0;
  *
  * export circuit mint(
  *   recipientPk: Either<Bytes<32>, ContractAddress>,
- *   value: Uint<128>
+ *   recipientEncPk: JubjubPoint,
+ *   value: Uint<128>,
+ *   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+ *   auditKey: JubjubPoint
  * ): Token_Note {
- *   return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
+ *   return Token_mint(recipientPk, recipientEncPk, value, recipientAllowPath,
+ *                     auditKey, wit_SecretKey(), wit_Seed());
  * }
  * ```
  *
+ * The snippet re-exports `mint` only. A first mint needs `allow` and
+ * `addAuditor`, and a contract's note moves only by `seize`:
+ * `CustodialConfidentialNoteFungibleTokenExample` re-exports every circuit.
+ *
+ * @warning Contract recipients:
+ * A listed contract can hold a note, but no circuit here lets a contract spend
+ * one: only `seize` moves it. The caller passes the encryption key of whoever
+ * operates the contract.
+ *
  * @dev Roles:
- * - Issuer: the `Ownable` owner. It mints, and hands the role over with
- *   `transferOwnership`. There is no renounce.
- * - Holder: whoever owns a note. It transfers and burns its own notes.
+ * - Issuer: the `Ownable` owner. It mints, lists accounts with `allow` and
+ *   `disallow`, freezes notes with `freeze` and `unfreeze`, takes a note with
+ *   `seize`, registers auditors with `addAuditor` and `removeAuditor`, and
+ *   hands the role over with `transferOwnership`. There is no renounce.
+ * - Holder: whoever owns a note. It transfers and burns its own notes. It must
+ *   be listed to be the recipient of a `mint` or a `transfer`. It finds every
+ *   note it owns in `_deliveries`.
+ * - Auditor: whoever holds the scalar of a registered key. It reads the
+ *   owner, value and nonce of every note recorded to its key. It calls no
+ *   circuit.
  *
  * @dev Identity:
  * - Every circuit authenticates the caller once, with `AuthPrfPseudonym`. No
@@ -43,15 +68,35 @@ pragma language_version >= 0.28.0;
  * - The issuer authenticates under `_issuerSalt`. The salts differ, so the
  *   public owner id is unrelated to the issuer's note-owner key.
  * - `deriveIdentifier(salt, secretKey)` computes either off-chain. A holder
- *   shares its account under `_noteSalt` to receive notes.
+ *   shares its account under `_noteSalt` and its encryption key together to
+ *   receive notes.
  *
  * @notice Privacy:
- * - Public, as state: both salts, the owner id, and the core's commitment
- *   tree, nullifier set and issued-nonce set.
- * - Public, per tx: the entry point, so mint, transfer, burn or handover.
- *   The core adds one nullifier per note spent, one tag and one leaf per note
- *   created, and the root a spend proves against.
- * - Private: amounts, senders, recipients, and which holder the issuer is.
+ * - Public, as state: both salts, the owner id, the core's commitment tree,
+ *   nullifier set and issued-nonce set, the allowlist tree, the live-leaf set,
+ *   the frozen set, the auditor keys with the records written to each, and
+ *   the delivery feed.
+ * - Public, per tx: the entry point. The core adds one nullifier per note
+ *   spent, one tag and one leaf per note created, and the root a spend proves
+ *   against.
+ * - Every note created adds one `_deliveries` entry: one per `mint`, `burn`
+ *   and `seize`, two per `transfer`. An entry carries no owner, key, value or
+ *   nonce in the clear.
+ * - `mint` and `transfer` publish one allowlist root. `transfer` and `burn`
+ *   read the frozen set under the nullifier the spend publishes anyway.
+ * - `allow` publishes the account's leaf. Leaves are unsalted, so whoever
+ *   holds a candidate account can test whether it is listed.
+ * - `freeze` publishes the nullifier, so a later spend attempt of that note
+ *   links to the freeze.
+ * - Every note created adds one encrypted record under the `auditKey` the
+ *   caller passed, which is public.
+ * - `seize` shows that the note behind the nullifier it publishes was seized.
+ * - Private from everyone but an auditor: amounts, senders and recipients. An
+ *   auditor learns the owner, value and nonce of every note recorded to its
+ *   key: a sender through its change note. A `seize` records only the
+ *   recovery note, not the target. An owner learns the value and nonce of
+ *   every note delivered to its key.
+ * - Private from everyone: which holder the issuer is.
  * - Counterparty: whoever knows a note's nonce sees when it is spent. The
  *   issuer sees the first spend of each note it minted, a sender the spend
  *   of the note it sent. See the core's Counterparty line.
@@ -59,10 +104,32 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
  *   handover to a wrong id, ends minting for good.
- * - `mint` and `transfer` reject a contract or zero recipient: no circuit
- *   here could spend its note.
- * - A recipient key is committed in canonical form, its unused arm zeroed.
+ * - `mint` and `transfer` reject a zero recipient. `seize` also rejects a
+ *   contract recovery account: no circuit here could spend its note.
+ * - A recipient is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts are `sealed`.
+ * - The allowlist gates the recipient of `mint` and `transfer` only. Change
+ *   returns to the spender, listed or not. A removed account keeps its notes,
+ *   and can still transfer them to listed accounts and burn them.
+ * - The issuer can freeze or seize only a note it can open: one it minted,
+ *   or one an auditor hands over. On its own it never learns a change note or
+ *   a transferred note.
+ * - `seize` takes a note with no signature from its owner, frozen or not. A
+ *   frozen note leaves only by `unfreeze` or `seize`.
+ * - The caller passes the `auditKey`. While one key is registered every note
+ *   is recorded to it. With several, the caller chooses one.
+ * - With no key registered, `mint`, `transfer`, `burn` and `seize` all fail:
+ *   before the first `addAuditor`, and after the last key is removed.
+ * - The caller passes every encryption key, and nothing checks that one
+ *   pairs with its account. A wrong key hides the note from its owner's scan
+ *   and shows its value and nonce to that key's holder, who still cannot
+ *   spend it.
+ * - The issuer registers the auditors, so nothing here stops it from
+ *   registering its own key. Keeping the auditor apart from the issuer is the
+ *   deployer's arrangement.
+ * - `freeze` stops a spend only once it has landed. A spend ordered before it
+ *   still goes through, so check `_nullifiers` once the freeze lands: `seize`
+ *   rejects a note already spent.
  *
  * @notice Concurrency:
  * - `mint`, `transferOwnership` and `owner` pin the owner id they read;
@@ -73,22 +140,47 @@ pragma language_version >= 0.28.0;
  * - A handover to the current id moves nothing, so those calls still land.
  * - `transfer` and `burn` follow the core's rules: only two spends of the
  *   SAME note conflict.
+ * - One `disallow` resets the allowlist root history, so it aborts every
+ *   in-flight `mint` and `transfer`. `allow` does not.
+ * - `removeAuditor` aborts every in-flight `mint`, `transfer`, `burn` and
+ *   `seize` that passes the removed key, unless `addAuditor` registers it
+ *   again before the call lands: its record then joins the new, empty list.
+ * - A delivery reads and pins nothing, so it adds no conflict.
+ * - `seize` and the owner's spend of one note race, and the first to land
+ *   wins. `freeze` the note first to settle it.
  *
  * @dev Performance:
  * `CustodialConfidentialNoteFungibleTokenExample` fixes `depth` at 32. The
  * `@constraints` tags are measured there.
  *
  * @notice Client-side duties:
- * - Pass `mint`, `transfer`, `burn` and `transferOwnership` the caller's
- *   `secretKey`.
- * - Pass `mint`, `transfer` and `burn` a `secretSeed` of 32 bytes from a
- *   CSPRNG, secret and fresh for each call.
+ * - Pass `mint`, `transfer`, `burn`, `seize`, `allow`, `disallow`, `freeze`,
+ *   `unfreeze`, `addAuditor`, `removeAuditor` and `transferOwnership` the
+ *   caller's `secretKey`.
+ * - Pass `mint`, `transfer`, `burn` and `seize` a `secretSeed` of 32 bytes
+ *   from a CSPRNG, secret and fresh for each call: the audit and delivery
+ *   pads are one-time.
  * - A parameter named `secret...` is sensitive: an implementing contract
  *   reads it from a witness it declares, as
  *   `CustodialConfidentialNoteFungibleTokenExample` does, or takes it as a
  *   circuit argument.
- * - Note handling, Merkle paths, backup and delivery are the core's: see
+ * - Get the auditor key from the issuer, check it with
+ *   `_auditTrails.member(auditKey)` and pass it as `auditKey`.
+ * - An auditor reads its list in `_auditTrails` and opens each record with
+ *   `readAuditRecord`: see `ConfidentialNoteFungibleTokenAudit`. A record
+ *   carries the owner's 32 bytes, not its arm: the auditor keeps the arm
+ *   whose `commitOf(note, owner)` is a leaf, and drops the record if neither
+ *   is.
+ * - Get the recipient's encryption key with its account and pass it as
+ *   `recipientEncPk`, the recovery account's as `recoveryEncPk`. Pass the
+ *   caller's own as `callerEncPk`.
+ * - A holder scans `_deliveries` and opens each entry with `readDelivery`
+ *   under its `ekScalar`, keeping a note only once its commitment is a leaf:
+ *   see `ConfidentialNoteFungibleTokenDelivery`.
+ * - Note handling, Merkle paths and backup are the core's: see
  *   `ConfidentialNoteFungibleToken`.
+ * - Fetch the allowlist path of `leafOf(recipient)` from `_allowed` right
+ *   before proving, and again after any removal.
  */
 module CustodialConfidentialNoteFungibleToken<#depth> {
   import CompactStandardLibrary;
@@ -100,16 +192,31 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import "../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
   import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
   import "../../utils/Utils" prefix Utils_;
+  import "../../security/AllowlistPrivate"<depth> prefix AllowlistPrivate_;
+  import "../../security/Freezelist" prefix Freezelist_;
+  import "../extensions/ConfidentialNoteFungibleTokenAudit" prefix Audit_;
+  import "../extensions/ConfidentialNoteFungibleTokenDelivery" prefix Delivery_;
 
-  import { Note, _commitments, _nullifiers, _issuedNonces }
+  import { Note, _commitments, _nullifiers, _issuedNonces, _name, _symbol, _decimals }
     from "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>>;
   import { _owner, _isInitialized } from "../../access/Ownable";
+  import { _allowed, _members } from "../../security/AllowlistPrivate"<depth>;
+  import { _frozen } from "../../security/Freezelist";
+  import { AuditRecord, RecoveredRecord, _auditTrails }
+    from "../extensions/ConfidentialNoteFungibleTokenAudit";
+  import { Delivery, RecoveredNote, _deliveries }
+    from "../extensions/ConfidentialNoteFungibleTokenDelivery";
 
-  // The composed modules' fields and the note type, re-exported by name: a
-  // contract importing the preset under a prefix sees `<prefix>_commitments`,
+  // The composed modules' fields and types, re-exported by name: a contract
+  // importing the preset under a prefix sees `<prefix>_commitments`,
   // `<prefix>_owner` and so on. The circuits stay behind the prefixes above.
-  export { Note, _commitments, _nullifiers, _issuedNonces };
+  // The core's own `_isInitialized` stays behind `Core_`: the name is
+  // `Ownable`'s here.
+  export { Note, _commitments, _nullifiers, _issuedNonces, _name, _symbol, _decimals };
   export { _owner, _isInitialized };
+  export { _allowed, _members, _frozen };
+  export { AuditRecord, RecoveredRecord, _auditTrails };
+  export { Delivery, RecoveredNote, _deliveries };
 
   /**
    * @description The domain the issuer authenticates under. Set once by
@@ -161,48 +268,62 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Mints a note of `value` to `recipientPk` and returns it.
    *
-   * @constraints k=15, rows=21591
+   * @constraints k=17, rows=83666
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - The secret key is not zero.
    * - The caller is the issuer.
-   * - `recipientPk` is not a ContractAddress and not zero.
+   * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
+   * - `recipientEncPk` is not the identity point.
+   * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
+   *   allowlist root.
+   * - `auditKey` is registered.
    * - The seed is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
-   * account under `_noteSalt`.
+   * account under `_noteSalt`, or a contract address.
+   * @param {JubjubPoint} recipientEncPk - The recipient's encryption key the
+   * note is delivered to.
    * @param {Uint<128>} value - The amount to create.
+   * @param {Vector<depth, MerkleTreePathEntry>} recipientAllowPath - The
+   * allowlist path entries of the recipient's leaf.
+   * @param {JubjubPoint} auditKey - The auditor key the note is recorded to.
    * @param {Bytes<32>} secretKey - The issuer's secret key.
-   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
-   * secret and fresh for each call.
+   * @param {Bytes<32>} secretSeed - The seed the nonce, the audit record and
+   * the delivery expand from: 32 bytes from a CSPRNG, secret and fresh for
+   * each call.
    * @return {Note} - The new note, returned as a local private result.
    */
   export circuit mint(
                    recipientPk: Identifier,
+                   recipientEncPk: JubjubPoint,
                    value: Uint<128>,
+                   recipientAllowPath: Vector<depth, MerkleTreePathEntry>,
+                   auditKey: JubjubPoint,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
                    ): Note {
     const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
     Ownable_assertOnlyOwner(caller);
-    assert(recipientPk.is_left,
-           "CustodialConfidentialNoteFungibleToken: contract recipient");
     assert(!Utils_isTargetZero(recipientPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
-    return Core__mint(
-      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
-      value,
-      secretSeed
-    );
+    const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+    AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
+    const minted = Core__mint(recipient, value, secretSeed);
+    Audit__record(auditKey, recipient, minted.value, minted.nonce, pad(32, "Custodial:mint"),
+                  secretSeed);
+    Delivery__deliver(recipientEncPk, minted.value, minted.nonce,
+                      pad(32, "Custodial:delivery:mint"), secretSeed);
+    return minted;
   }
 
   /**
    * @description Spends the caller's `note` and creates a recipient
    * note of `value` plus a change note back to the caller.
    *
-   * @constraints k=16, rows=54143
+   * @constraints k=18, rows=174606
    *
    * Requirements:
    *
@@ -210,52 +331,74 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `recipientPk` is not a ContractAddress and not zero.
+   * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
+   * - `recipientEncPk` and `callerEncPk` are not the identity point.
+   * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
+   *   allowlist root. The spender is not checked.
+   * - `note` is not frozen.
    * - `value <= note.value`.
+   * - `auditKey` is registered.
    * - The seed is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
-   * account under `_noteSalt`.
+   * account under `_noteSalt`, or a contract address.
+   * @param {JubjubPoint} recipientEncPk - The recipient's encryption key its
+   * note is delivered to.
+   * @param {JubjubPoint} callerEncPk - The caller's encryption key the change
+   * is delivered to.
    * @param {Uint<128>} value - The amount to send.
    * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
+   * @param {Vector<depth, MerkleTreePathEntry>} recipientAllowPath - The
+   * allowlist path entries of the recipient's leaf.
+   * @param {JubjubPoint} auditKey - The auditor key both notes are recorded
+   * to.
    * @param {Bytes<32>} secretKey - The caller's secret key.
-   * @param {Bytes<32>} secretSeed - The seed both nonces expand from: 32 bytes
-   * from a CSPRNG, secret and fresh for each call.
+   * @param {Bytes<32>} secretSeed - The seed both nonces, both audit records
+   * and both deliveries expand from: 32 bytes from a CSPRNG, secret and fresh
+   * for each call.
    * @return {[Note, Note]} - The recipient's note and the caller's
    * change note.
    */
   export circuit transfer(
                    recipientPk: Identifier,
+                   recipientEncPk: JubjubPoint,
+                   callerEncPk: JubjubPoint,
                    value: Uint<128>,
                    note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
+                   recipientAllowPath: Vector<depth, MerkleTreePathEntry>,
+                   auditKey: JubjubPoint,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
                    ): [Note, Note] {
-    assert(recipientPk.is_left,
-           "CustodialConfidentialNoteFungibleToken: contract recipient");
     assert(!Utils_isTargetZero(recipientPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-    return Core__transfer(
-      caller.identifier,
-      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
-      value,
-      note,
-      path,
-      secretSeed
-    );
+    const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
+    AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
+    Freezelist_assertNotFrozen(
+      left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note)));
+    const notes = Core__transfer(caller.identifier, recipient, value, note, path, secretSeed);
+    Audit__record(auditKey, recipient, notes[0].value, notes[0].nonce,
+                  pad(32, "Custodial:transfer:out"), secretSeed);
+    Audit__record(auditKey, caller.identifier, notes[1].value, notes[1].nonce,
+                  pad(32, "Custodial:transfer:change"), secretSeed);
+    Delivery__deliver(recipientEncPk, notes[0].value, notes[0].nonce,
+                      pad(32, "Custodial:delivery:out"), secretSeed);
+    Delivery__deliver(callerEncPk, notes[1].value, notes[1].nonce,
+                      pad(32, "Custodial:delivery:change"), secretSeed);
+    return notes;
   }
 
   /**
    * @description Burns `value` from the caller's `note` and returns the
    * change.
    *
-   * @constraints k=16, rows=34617
+   * @constraints k=17, rows=93418
    *
    * Requirements:
    *
@@ -263,35 +406,263 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
+   * - `note` is not frozen.
    * - `value <= note.value`.
+   * - `callerEncPk` is not the identity point.
+   * - `auditKey` is registered.
    * - The seed is not zero.
    *
    * @param {Uint<128>} value - The amount to burn.
    * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
+   * @param {JubjubPoint} callerEncPk - The caller's encryption key the change
+   * is delivered to.
+   * @param {JubjubPoint} auditKey - The auditor key the change is recorded
+   * to.
    * @param {Bytes<32>} secretKey - The caller's secret key.
-   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
-   * secret and fresh for each call.
+   * @param {Bytes<32>} secretSeed - The seed the nonce, the audit record and
+   * the delivery expand from: 32 bytes from a CSPRNG, secret and fresh for
+   * each call.
    * @return {Note} - The caller's change note.
    */
   export circuit burn(
                    value: Uint<128>,
                    note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
+                   callerEncPk: JubjubPoint,
+                   auditKey: JubjubPoint,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
                    ): Note {
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-    return Core__burn(caller.identifier, value, note, path, secretSeed);
+    Freezelist_assertNotFrozen(
+      left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note)));
+    const change = Core__burn(caller.identifier, value, note, path, secretSeed);
+    Audit__record(auditKey, caller.identifier, change.value, change.nonce,
+                  pad(32, "Custodial:burn:change"), secretSeed);
+    Delivery__deliver(callerEncPk, change.value, change.nonce,
+                      pad(32, "Custodial:delivery:burn:change"), secretSeed);
+    return change;
+  }
+
+  /**
+   * @description Spends `note`, owned by `targetPk`, with no signature from
+   * its owner, and mints its whole value to `recoveryPk`. Frozen or not.
+   *
+   * @constraints k=17, rows=89813
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `note` is committed under the canonical form of `targetPk` and unspent.
+   * - `path` leads from its commitment to a root the tree recognizes.
+   * - `recoveryPk` is not a ContractAddress and not zero. It is not checked
+   *   against the allowlist.
+   * - `recoveryEncPk` is not the identity point.
+   * - `auditKey` is registered.
+   * - The seed is not zero.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} targetPk - The owner key the
+   * note is committed to, canonicalized before hashing.
+   * @param {Either<Bytes<32>, ContractAddress>} recoveryPk - The account
+   * under `_noteSalt` that receives the value, committed in canonical form.
+   * @param {JubjubPoint} recoveryEncPk - The recovery account's encryption
+   * key the new note is delivered to.
+   * @param {Note} note - The note to take.
+   * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
+   * entries of the note's commitment.
+   * @param {JubjubPoint} auditKey - The auditor key the new note is recorded
+   * to.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @param {Bytes<32>} secretSeed - The seed the nonce, the audit record and
+   * the delivery expand from: 32 bytes from a CSPRNG, secret and fresh for
+   * each call.
+   * @return {Note} - The note minted to `recoveryPk`.
+   */
+  export circuit seize(
+                   targetPk: Identifier,
+                   recoveryPk: Identifier,
+                   recoveryEncPk: JubjubPoint,
+                   note: Note,
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   auditKey: JubjubPoint,
+                   secretKey: Bytes<32>,
+                   secretSeed: Bytes<32>
+                   ): Note {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    assert(recoveryPk.is_left,
+           "CustodialConfidentialNoteFungibleToken: contract recipient");
+    assert(!Utils_isTargetZero(recoveryPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    const recovery = Utils_canonicalize<Bytes<32>, ContractAddress>(recoveryPk);
+    Core__spend(note, Utils_canonicalize<Bytes<32>, ContractAddress>(targetPk), path);
+    const seized = Core__mint(recovery, note.value, secretSeed);
+    Audit__record(auditKey, recovery, seized.value, seized.nonce, pad(32, "Custodial:seize"),
+                  secretSeed);
+    Delivery__deliver(recoveryEncPk, seized.value, seized.nonce,
+                      pad(32, "Custodial:delivery:seize"), secretSeed);
+    return seized;
+  }
+
+  /**
+   * @description Adds `account` to the allowlist, so it can receive notes.
+   *
+   * @constraints k=14, rows=9907
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `account` is not the zero account and is not already listed.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} account - The account under
+   * `_noteSalt`, or a contract address.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit allow(account: Identifier, secretKey: Bytes<32>): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    AllowlistPrivate__allow(account);
+  }
+
+  /**
+   * @description Removes `account` from the allowlist. Its notes stay
+   * spendable.
+   *
+   * @constraints k=14, rows=13399
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `path` leads from `leafOf(account)` to a recognized allowlist root.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} account - The account to
+   * remove.
+   * @param {Vector<depth, MerkleTreePathEntry>} path - The allowlist path
+   * entries of the account's leaf.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit disallow(
+                   account: Identifier,
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   secretKey: Bytes<32>
+                   ): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    AllowlistPrivate__disallow(account, path);
+  }
+
+  /**
+   * @description Freezes the note whose nullifier is `nullifier`, so its
+   * owner can neither transfer nor burn it. Idempotent.
+   *
+   * @constraints k=13, rows=4079
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   *
+   * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit freeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    Freezelist__freeze(left<Bytes<32>, ContractAddress>(nullifier));
+  }
+
+  /**
+   * @description Unfreezes the note whose nullifier is `nullifier`.
+   * Idempotent.
+   *
+   * @constraints k=13, rows=4077
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   *
+   * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit unfreeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    Freezelist__unfreeze(left<Bytes<32>, ContractAddress>(nullifier));
+  }
+
+  /**
+   * @description Registers `auditKey` as an auditor, with no records yet.
+   *
+   * @constraints k=13, rows=4708
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `auditKey` is not the identity point and is not registered.
+   *
+   * @param {JubjubPoint} auditKey - The auditor's key.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit addAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    Audit__addAuditor(auditKey);
+  }
+
+  /**
+   * @description Removes `auditKey` and drops its records from the state.
+   *
+   * @constraints k=13, rows=4012
+   *
+   * @warning Last key:
+   * With no key left, no note can be created until one is added.
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   *
+   * @param {JubjubPoint} auditKey - The key to remove.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit removeAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+    Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    Audit__removeAuditor(auditKey);
+  }
+
+  /**
+   * @description Returns whether the note whose nullifier is `nullifier` is
+   * frozen. The query publishes `nullifier`.
+   *
+   * @constraints k=8, rows=137
+   *
+   * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+   * @return {Boolean} - True if the note is frozen.
+   */
+  export circuit isFrozen(nullifier: Bytes<32>): Boolean {
+    return Freezelist_isFrozen(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**
    * @description Hands the issuer role to `newOwner`.
    *
-   * @constraints k=13, rows=4205
+   * @constraints k=13, rows=4231
    *
    * @warning One step:
    * A wrong `newOwner` ends minting for good.
@@ -319,7 +690,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description The current issuer.
    *
-   * @constraints k=7, rows=99
+   * @constraints k=7, rows=105
    *
    * Requirements:
    *
@@ -373,5 +744,51 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export pure circuit nullifierOf(note: Note): Bytes<32> {
     return ConfidentialNoteFungibleTokenUtils_nullifierOf(note);
+  }
+
+  /**
+   * @description The allowlist leaf of `account`, for finding its path in
+   * `_allowed`.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} account - The account.
+   * @return {Bytes<32>} - The leaf digest.
+   */
+  export pure circuit leafOf(account: Identifier): Bytes<32> {
+    return AllowlistPrivate_leafOf(account);
+  }
+
+  /**
+   * @description Opens an audit record with the auditor's scalar, off-chain.
+   * Rejects an identity ephemeral. The plaintext is not authenticated: check
+   * its range and its commitment. See `read` in
+   * `ConfidentialNoteFungibleTokenAudit`.
+   *
+   * @param {AuditRecord} record - A record from the auditor's list.
+   * @param {JubjubScalar} auditScalar - The secret behind the auditor's key.
+   * @return {RecoveredRecord} - The value, nonce and owner limbs.
+   */
+  export pure circuit readAuditRecord(
+                        record: AuditRecord,
+                        auditScalar: JubjubScalar
+                        ): RecoveredRecord {
+    return Audit_read(record, auditScalar);
+  }
+
+  /**
+   * @description Opens a delivery with its owner's scalar, off-chain.
+   * Rejects an identity ephemeral. The pair is not authenticated: keep it only
+   * when `value < 2^128` and its commitment is a leaf. See `read` in
+   * `ConfidentialNoteFungibleTokenDelivery`.
+   *
+   * @param {Delivery} delivery - An entry from `_deliveries`.
+   * @param {JubjubScalar} ekScalar - The secret behind the encryption key the
+   * entry was delivered to.
+   * @return {RecoveredNote} - The value and nonce.
+   */
+  export pure circuit readDelivery(
+                        delivery: Delivery,
+                        ekScalar: JubjubScalar
+                        ): RecoveredNote {
+    return Delivery_read(delivery, ekScalar);
   }
 }
