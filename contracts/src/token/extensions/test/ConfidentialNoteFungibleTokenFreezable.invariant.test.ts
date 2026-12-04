@@ -14,6 +14,7 @@
  * DRY ONLY. Each operation is a transaction on live.
  */
 
+import { randomBytes } from 'node:crypto';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -57,6 +58,9 @@ const PARTIES: Record<Name, Party> = {
 };
 
 const NAMES: readonly Name[] = ['ALICE', 'BOB'];
+
+/** A fresh secret seed, the default for every seed argument. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const other = (name: Name): Name => (name === 'ALICE' ? 'BOB' : 'ALICE');
 
@@ -187,7 +191,7 @@ describe.skipIf(isLiveBackend())(
 
     const deploy = async (opening: bigint): Promise<Model> => {
       token = await ConfidentialNoteFungibleTokenFreezableSimulator.create();
-      const note = await token.mint(PARTIES.ALICE.pk, opening);
+      const note = await token.mint(PARTIES.ALICE.pk, opening, freshSeed());
       return {
         notes: [{ owner: 'ALICE', note, spent: false }],
         frozen: new Set(),
@@ -238,7 +242,11 @@ describe.skipIf(isLiveBackend())(
     const step = async (op: Op, model: Model): Promise<void> => {
       switch (op.kind) {
         case 'mint': {
-          const note = await token.mint(PARTIES[op.to].pk, op.value);
+          const note = await token.mint(
+            PARTIES[op.to].pk,
+            op.value,
+            freshSeed(),
+          );
           expect(note.value).toBe(op.value);
           credit(model, op.to, note);
           model.supply += op.value;
@@ -269,6 +277,7 @@ describe.skipIf(isLiveBackend())(
             PARTIES[recovery].pk,
             held.note,
             await pathOf(held),
+            freshSeed(),
           );
 
           expect(seized.value).toBe(held.note.value);
@@ -288,12 +297,19 @@ describe.skipIf(isLiveBackend())(
           const input = held.note;
           const value = (input.value * op.pct) / 100n;
           const recipient = other(held.owner);
-          token.wallet.secretKey = PARTIES[held.owner].sk;
+          const { sk } = PARTIES[held.owner];
           const path = await pathOf(held);
           const spend = () =>
             op.kind === 'transfer'
-              ? token.transfer(PARTIES[recipient].pk, value, input, path)
-              : token.burn(value, input, path);
+              ? token.transfer(
+                  PARTIES[recipient].pk,
+                  value,
+                  input,
+                  path,
+                  sk,
+                  freshSeed(),
+                )
+              : token.burn(value, input, path, sk, freshSeed());
 
           // The freeze check runs first, so a frozen note fails on it whatever
           // the value asked for.
@@ -360,12 +376,18 @@ describe.skipIf(isLiveBackend())(
                 PARTIES[held.owner].pk,
                 held.note,
                 path,
+                freshSeed(),
               ),
               ERR.spent,
             );
-            token.wallet.secretKey = PARTIES[held.owner].sk;
             await expectRejection(
-              token.burn(0n, held.note, path),
+              token.burn(
+                0n,
+                held.note,
+                path,
+                PARTIES[held.owner].sk,
+                freshSeed(),
+              ),
               model.frozen.has(nfOf(held.note)) ? ERR.frozen : ERR.spent,
             );
           }

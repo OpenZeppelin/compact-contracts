@@ -11,79 +11,52 @@ import {
   Contract as MockAudit,
   type Audit_RecoveredRecord as RecoveredRecord,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudit/contract/index.js';
-import {
-  type AuditWallet,
-  type ConfidentialNoteFungibleTokenAuditPrivateState,
-  ConfidentialNoteFungibleTokenAuditWitnesses,
-  createAuditWallet,
-  type IConfidentialNoteFungibleTokenAuditWitnesses,
-  ConfidentialNoteFungibleTokenAuditPrivateState as PrivateState,
-} from '../witnesses/ConfidentialNoteFungibleTokenAuditWitnesses.js';
 
 export type { AuditRecord, RecoveredRecord };
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
-type Ledger = ReturnType<typeof ledger>;
-type Witnesses = IConfidentialNoteFungibleTokenAuditWitnesses<
-  Ledger,
-  ConfidentialNoteFungibleTokenAuditPrivateState
->;
-type Options = SimulatorOptions<
-  ConfidentialNoteFungibleTokenAuditPrivateState,
-  Witnesses
->;
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
 
-type AuditArgs = readonly [];
+type Ledger = ReturnType<typeof ledger>;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 const ConfidentialNoteFungibleTokenAuditSimulatorBase = createSimulator<
-  ConfidentialNoteFungibleTokenAuditPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockAudit<ConfidentialNoteFungibleTokenAuditPrivateState>,
-  AuditArgs
+  ReturnType<typeof Witnesses>,
+  MockAudit<PrivateState>,
+  readonly []
 >({
-  contractFactory: (witnesses) =>
-    new MockAudit<ConfidentialNoteFungibleTokenAuditPrivateState>(witnesses),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockAudit<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    ConfidentialNoteFungibleTokenAuditWitnesses<Ledger>(createAuditWallet()),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockConfidentialNoteFungibleTokenAudit',
 });
 
 /**
  * ConfidentialNoteFungibleTokenAudit (standalone) simulator.
  *
- * Drives the extension with nothing committed. `read` and `ownerOf`
- * are pure: call them through the artifact's `pureCircuits`.
+ * Drives the extension with nothing committed. Each method is a thin
+ * pass-through to the mock's matching circuit. `read` and `ownerOf` are
+ * pure: call them through the artifact's `pureCircuits`.
  */
 export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNoteFungibleTokenAuditSimulatorBase {
-  /** The private input the seed witness answers with. Mutate between calls. */
-  public wallet!: AuditWallet;
-
-  /**
-   * @param options Standard simulator options, plus a `wallet` to reuse
-   * across deployments. Passing `options.witnesses` takes over witness wiring
-   * entirely and leaves {@link wallet} disconnected.
-   */
   static async create(
-    options: Options & { wallet?: AuditWallet } = {},
+    options: Options = {},
   ): Promise<ConfidentialNoteFungibleTokenAuditSimulator> {
-    const { wallet: givenWallet, ...rest } = options;
-    const wallet = givenWallet ?? createAuditWallet();
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([], {
-      ...rest,
-      witnesses:
-        rest.witnesses ??
-        ConfidentialNoteFungibleTokenAuditWitnesses<Ledger>(wallet),
-    })) as ConfidentialNoteFungibleTokenAuditSimulator;
-    simulator.wallet = wallet;
-    return simulator;
+    return super.create(
+      [],
+      options,
+    ) as Promise<ConfidentialNoteFungibleTokenAuditSimulator>;
   }
 
   /** Registers `auditKey` with an empty list. Ungated. */
@@ -103,8 +76,16 @@ export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNot
     value: bigint,
     nonce: bigint,
     slot: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure._record(auditKey, owner, value, nonce, slot);
+    return this.circuits.impure._record(
+      auditKey,
+      owner,
+      value,
+      nonce,
+      slot,
+      secretSeed,
+    );
   }
 
   /** The records written to `auditKey`, newest first. Empty for an unregistered key. */

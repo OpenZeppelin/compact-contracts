@@ -16,15 +16,7 @@ import {
   pureCircuits,
   type Audit_RecoveredRecord as RecoveredRecord,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
-import {
-  type CustodialConfidentialNoteFungibleTokenPrivateState,
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  createCustodialWallet,
-  type ICustodialConfidentialNoteFungibleTokenWitnesses,
-  NOTE_SALT,
-  CustodialConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 export type { AuditRecord, RecoveredRecord };
 
@@ -33,76 +25,57 @@ export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Core_Note;
 
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
+
 type Ledger = ReturnType<typeof ledger>;
-type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
-  Ledger,
-  CustodialConfidentialNoteFungibleTokenPrivateState
->;
-type Options = SimulatorOptions<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
-  Witnesses
->;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 type AuditedArgs = readonly [noteSalt: Uint8Array, auditKey: JubjubPoint];
 
 const ConfidentialNoteFungibleTokenAuditedSimulatorBase = createSimulator<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockAudited<CustodialConfidentialNoteFungibleTokenPrivateState>,
+  ReturnType<typeof Witnesses>,
+  MockAudited<PrivateState>,
   AuditedArgs
 >({
-  contractFactory: (witnesses) =>
-    new MockAudited<CustodialConfidentialNoteFungibleTokenPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockAudited<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: (noteSalt, auditKey) => [noteSalt, auditKey],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
-      createCustodialWallet(),
-    ),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockConfidentialNoteFungibleTokenAudited',
 });
 
 /**
  * Simulator for the core + audit composition.
  *
- * The caller's secret and the seed are witness inputs: set them on
- * {@link wallet}. A spend takes the note and its path entries as arguments,
- * see {@link pathOf}. Every created note gets one record in the list of the
- * `auditKey` the call names.
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller's secret and every seed are arguments. A spend takes the note and its
+ * path entries, see {@link pathOf}. Every created note gets one record in the
+ * list of the `auditKey` the call names.
  */
 export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialNoteFungibleTokenAuditedSimulatorBase {
-  /** The private inputs the witnesses answer with. Mutate between calls. */
-  public wallet!: CustodialWallet;
-
   /**
-   * @param options Standard simulator options, plus the `auditKey`, the
-   * `noteSalt` (default {@link NOTE_SALT}) and a `wallet` to reuse across
-   * deployments. Passing `options.witnesses` takes over witness wiring
-   * entirely and leaves {@link wallet} disconnected.
+   * @param options Standard simulator options, plus the `auditKey` and the
+   * `noteSalt` (default {@link NOTE_SALT}).
    */
   static async create(
     options: Options & {
       auditKey: JubjubPoint;
       noteSalt?: Uint8Array;
-      wallet?: CustodialWallet;
     },
   ): Promise<ConfidentialNoteFungibleTokenAuditedSimulator> {
-    const { auditKey, noteSalt, wallet: givenWallet, ...rest } = options;
-    const wallet = givenWallet ?? createCustodialWallet();
+    const { auditKey, noteSalt, ...rest } = options;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([noteSalt ?? NOTE_SALT, auditKey], {
-      ...rest,
-      witnesses:
-        rest.witnesses ??
-        CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet),
-    })) as ConfidentialNoteFungibleTokenAuditedSimulator;
-    simulator.wallet = wallet;
-    return simulator;
+    return (await super.create(
+      [noteSalt ?? NOTE_SALT, auditKey],
+      rest,
+    )) as ConfidentialNoteFungibleTokenAuditedSimulator;
   }
 
   /** Registers `auditKey` with an empty list. Ungated. */
@@ -120,8 +93,16 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     recipientPk: Identifier,
     value: bigint,
     auditKey: JubjubPoint,
+    secretSeed: Uint8Array,
+    auditSecretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.mint(recipientPk, value, auditKey);
+    return this.circuits.impure.mint(
+      recipientPk,
+      value,
+      auditKey,
+      secretSeed,
+      auditSecretSeed,
+    );
   }
 
   /** Spends the caller's `note` into a recipient note plus change, both audited. */
@@ -131,6 +112,10 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     note: Note,
     path: MerkleTreePathEntry[],
     auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
+    recipientAuditSecretSeed: Uint8Array,
+    changeAuditSecretSeed: Uint8Array,
   ): Promise<[Note, Note]> {
     return this.circuits.impure.transfer(
       recipientPk,
@@ -138,6 +123,10 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
       note,
       path,
       auditKey,
+      secretKey,
+      secretSeed,
+      recipientAuditSecretSeed,
+      changeAuditSecretSeed,
     );
   }
 
@@ -147,8 +136,19 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     note: Note,
     path: MerkleTreePathEntry[],
     auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
+    changeAuditSecretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path, auditKey);
+    return this.circuits.impure.burn(
+      value,
+      note,
+      path,
+      auditKey,
+      secretKey,
+      secretSeed,
+      changeAuditSecretSeed,
+    );
   }
 
   /** Consumes `targetPk`'s `note` and re-mints its value to `recoveryPk`, audited. Ungated. */
@@ -158,6 +158,7 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
     note: Note,
     path: MerkleTreePathEntry[],
     auditKey: JubjubPoint,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
     return this.circuits.impure.seize(
       targetPk,
@@ -165,6 +166,7 @@ export class ConfidentialNoteFungibleTokenAuditedSimulator extends ConfidentialN
       note,
       path,
       auditKey,
+      secretSeed,
     );
   }
 

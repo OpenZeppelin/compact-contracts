@@ -10,6 +10,7 @@
  * in-flight spend or mint, whoever it removed.
  */
 
+import { randomBytes } from 'node:crypto';
 import type {
   ChargedState,
   MerkleTreePathEntry,
@@ -17,10 +18,7 @@ import type {
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
-import {
-  createParties,
-  labelledSecret,
-} from '#test-utils/concurrency/parties.js';
+import { labelledSecret } from '#test-utils/concurrency/parties.js';
 import { race } from '#test-utils/concurrency/race.js';
 import type {
   Call,
@@ -32,11 +30,7 @@ import {
   ledger as composedLedger,
   Contract as MockAllowlisted,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  NOTE_SALT,
-} from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
@@ -46,6 +40,20 @@ type PrivateState = Record<string, never>;
 
 const HOLDERS = ['alice', 'bob'] as const;
 type Holder = (typeof HOLDERS)[number];
+
+const ACTORS = ['admin', ...HOLDERS] as const;
+
+/** One instance per actor; the mock reads no witness, so they are identical. */
+const contracts = (): Record<
+  (typeof ACTORS)[number],
+  MockAllowlisted<PrivateState>
+> =>
+  Object.fromEntries(
+    ACTORS.map((name) => [name, new MockAllowlisted<PrivateState>({})]),
+  ) as Record<(typeof ACTORS)[number], MockAllowlisted<PrivateState>>;
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const ACCOUNT: Readonly<Record<Holder | 'carol' | 'dave', Identifier>> = {
   alice: composed.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
@@ -126,7 +134,12 @@ describe.skipIf(isLiveBackend())(
           return {
             actor: 'admin',
             circuitId: 'mint',
-            args: [ACCOUNT.bob, 10n, await allowPathOf(ACCOUNT.bob)],
+            args: [
+              ACCOUNT.bob,
+              10n,
+              await allowPathOf(ACCOUNT.bob),
+              freshSeed(),
+            ],
           };
         case 'transfer':
           return {
@@ -139,6 +152,8 @@ describe.skipIf(isLiveBackend())(
               await notePathOf(note, ACCOUNT.alice),
               await allowPathOf(ACCOUNT.alice),
               await allowPathOf(ACCOUNT.bob),
+              labelledSecret('alice'),
+              freshSeed(),
             ],
           };
         case 'burn':
@@ -150,6 +165,8 @@ describe.skipIf(isLiveBackend())(
               note,
               await notePathOf(note, ACCOUNT.alice),
               await allowPathOf(ACCOUNT.alice),
+              labelledSecret('alice'),
+              freshSeed(),
             ],
           };
       }
@@ -157,16 +174,7 @@ describe.skipIf(isLiveBackend())(
 
     beforeEach(async () => {
       harness = await createConcurrencyHarness({
-        contracts: createParties<
-          CustodialWallet,
-          MockAllowlisted<PrivateState>
-        >(['admin', ...HOLDERS], {
-          wallet: (label) => ({ secretKey: labelledSecret(label) }),
-          contract: (wallet) =>
-            new MockAllowlisted<PrivateState>(
-              CustodialConfidentialNoteFungibleTokenWitnesses(wallet),
-            ),
-        }).contracts,
+        contracts: contracts(),
         privateState: {},
         constructorArgs: [NOTE_SALT],
       });
@@ -180,7 +188,12 @@ describe.skipIf(isLiveBackend())(
       note = await harness.apply<Note>({
         actor: 'admin',
         circuitId: 'mint',
-        args: [ACCOUNT.alice, 100n, await allowPathOf(ACCOUNT.alice)],
+        args: [
+          ACCOUNT.alice,
+          100n,
+          await allowPathOf(ACCOUNT.alice),
+          freshSeed(),
+        ],
       });
     });
 

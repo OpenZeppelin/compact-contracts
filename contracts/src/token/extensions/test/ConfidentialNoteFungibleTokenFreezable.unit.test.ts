@@ -1,4 +1,5 @@
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
+import { randomBytes } from 'node:crypto';
+import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
@@ -31,6 +32,9 @@ const ERR = {
 const UNKNOWN_NF = bytes32('UNKNOWN-NULLIFIER');
 
 const ZERO = new Uint8Array(32);
+
+/** A fresh secret seed, the default for every seed argument. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 /** The canonical `_frozen` entry of a nullifier: `left(nf)`, right arm zero. */
 const frozenEntryOf = (nf: Uint8Array): Identifier => ({
@@ -77,10 +81,38 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     };
   };
 
-  /** Sets the secret the next spend authenticates with. */
+  /** The secret the next spend authenticates with. */
+  let secretKey: Uint8Array;
+
   const actAs = (sk: Uint8Array): void => {
-    token.wallet.secretKey = sk;
+    secretKey = sk;
   };
+
+  const mint = (recipientPk: Identifier, value: bigint): Promise<Note> =>
+    token.mint(recipientPk, value, freshSeed());
+
+  /** Transfers as the acting secret, under a fresh seed. */
+  const transfer = (
+    recipientPk: Identifier,
+    value: bigint,
+    n: Note,
+    path: MerkleTreePathEntry[],
+  ): Promise<[Note, Note]> =>
+    token.transfer(recipientPk, value, n, path, secretKey, freshSeed());
+
+  /** Burns as the acting secret, under a fresh seed. */
+  const burn = (
+    value: bigint,
+    n: Note,
+    path: MerkleTreePathEntry[],
+  ): Promise<Note> => token.burn(value, n, path, secretKey, freshSeed());
+
+  const seizeAt = (
+    targetPk: Identifier,
+    recoveryPk: Identifier,
+    n: Note,
+    path: MerkleTreePathEntry[],
+  ): Promise<Note> => token.seize(targetPk, recoveryPk, n, path, freshSeed());
 
   const isCommitted = async (n: Note, ownerPk: Identifier): Promise<boolean> =>
     (await token.getPublicState()).Core__commitments.findPathForLeaf(
@@ -101,11 +133,11 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     token._freeze(composed.nullifierOf(n));
 
   const seize = async (n: Note, targetPk: Identifier = ALICE): Promise<Note> =>
-    token.seize(targetPk, RECOVERY, n, await token.pathOf(n, targetPk));
+    seizeAt(targetPk, RECOVERY, n, await token.pathOf(n, targetPk));
 
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenFreezableSimulator.create();
-    note = await token.mint(ALICE, 100n);
+    note = await mint(ALICE, 100n);
     actAs(ALICE_SK);
   });
 
@@ -118,13 +150,13 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
-      await expectRejection(token.burn(30n, note, path), ERR.frozen);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
+      await expectRejection(burn(30n, note, path), ERR.frozen);
       expect(await cells()).toStrictEqual(before);
 
-      const seized = await token.seize(ALICE, RECOVERY, note, path);
+      const seized = await seizeAt(ALICE, RECOVERY, note, path);
       actAs(RECOVERY_SK);
-      await token.burn(100n, seized, await token.pathOf(seized, RECOVERY));
+      await burn(100n, seized, await token.pathOf(seized, RECOVERY));
 
       expect(await isSpent(note)).toBe(true);
       expect(await isSpent(seized)).toBe(true);
@@ -134,7 +166,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
       expect(await cells()).toStrictEqual(before);
     });
 
@@ -142,7 +174,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(token.burn(30n, note, path), ERR.frozen);
+      await expectRejection(burn(30n, note, path), ERR.frozen);
       expect(await cells()).toStrictEqual(before);
     });
 
@@ -150,7 +182,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     // core would also reject.
     it('should fail on the freeze before the value check', async () => {
       await expectRejection(
-        token.burn(101n, note, await token.pathOf(note, ALICE)),
+        burn(101n, note, await token.pathOf(note, ALICE)),
         ERR.frozen,
       );
     });
@@ -176,7 +208,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const seized = await seize(note);
       actAs(RECOVERY_SK);
 
-      const [out, change] = await token.transfer(
+      const [out, change] = await transfer(
         BOB,
         40n,
         seized,
@@ -206,7 +238,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     it('should be spent by its owner after _unfreeze', async () => {
       await token._unfreeze(composed.nullifierOf(note));
 
-      const [out, change] = await token.transfer(
+      const [out, change] = await transfer(
         BOB,
         30n,
         note,
@@ -219,13 +251,9 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     });
 
     it('should not block another note of the same owner', async () => {
-      const other = await token.mint(ALICE, 50n);
+      const other = await mint(ALICE, 50n);
 
-      const change = await token.burn(
-        20n,
-        other,
-        await token.pathOf(other, ALICE),
-      );
+      const change = await burn(20n, other, await token.pathOf(other, ALICE));
 
       expect(change.value).toBe(30n);
       expect(await isSpent(other)).toBe(true);
@@ -256,23 +284,23 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       expect([...(await token.getPublicState()).Freeze__frozen]).toStrictEqual([
         frozenEntryOf(nf),
       ]);
-      await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
-      await expectRejection(token.burn(30n, note, path), ERR.frozen);
-      const seized = await token.seize(ALICE, RECOVERY, note, path);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
+      await expectRejection(burn(30n, note, path), ERR.frozen);
+      const seized = await seizeAt(ALICE, RECOVERY, note, path);
       expect(await isCommitted(seized, RECOVERY)).toBe(true);
     });
 
     it('should not stop a spend when another value of the note is frozen', async () => {
       await token._freeze(composed.commitOf(note, ALICE));
 
-      await token.burn(30n, note, await token.pathOf(note, ALICE));
+      await burn(30n, note, await token.pathOf(note, ALICE));
 
       expect(await isSpent(note)).toBe(true);
     });
 
     it('should derive the nullifier a burn adds to the core', async () => {
       const nf = await token.nullifierOf(note);
-      await token.burn(100n, note, await token.pathOf(note, ALICE));
+      await burn(100n, note, await token.pathOf(note, ALICE));
 
       expect(nf).toStrictEqual(composed.nullifierOf(note));
       expect((await cells()).nullifiers).toStrictEqual([hex(nf)]);
@@ -307,13 +335,10 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
 
     it('should not seize a spent note', async () => {
       const path = await token.pathOf(note, ALICE);
-      await token.burn(100n, note, path);
+      await burn(100n, note, path);
       const before = await cells();
 
-      await expectRejection(
-        token.seize(ALICE, RECOVERY, note, path),
-        ERR.spent,
-      );
+      await expectRejection(seizeAt(ALICE, RECOVERY, note, path), ERR.spent);
       expect(await cells()).toStrictEqual(before);
     });
 
@@ -321,7 +346,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
 
       await expectRejection(
-        token.seize(BOB, RECOVERY, note, path),
+        seizeAt(BOB, RECOVERY, note, path),
         ERR.rootNotRecognized,
       );
     });
@@ -329,7 +354,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
 
   describe('spends of unfrozen notes', () => {
     it('should not freeze the outputs of a transfer', async () => {
-      const [out, change] = await token.transfer(
+      const [out, change] = await transfer(
         BOB,
         30n,
         note,
@@ -344,13 +369,13 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     it('should let a spend pass while another nullifier is frozen', async () => {
       await token._freeze(UNKNOWN_NF);
 
-      await token.burn(10n, note, await token.pathOf(note, ALICE));
+      await burn(10n, note, await token.pathOf(note, ALICE));
 
       expect(await isSpent(note)).toBe(true);
     });
 
     it('should accept a freeze of a spent note and change nothing else', async () => {
-      await token.burn(100n, note, await token.pathOf(note, ALICE));
+      await burn(100n, note, await token.pathOf(note, ALICE));
       const before = await cells();
 
       await freezeNote(note);
@@ -379,28 +404,3 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Fallback witnesses
-// ---------------------------------------------------------------------------
-
-// `_create` skips `create`'s wiring, so the factory's fallback wallet answers:
-// a fresh random secret that owns no leaf.
-describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable: fallback witnesses',
-  () => {
-    it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const alice = composed.deriveIdentifier(NOTE_SALT, bytes32('ALICE'));
-      const bare =
-        (await ConfidentialNoteFungibleTokenFreezableSimulator._create([
-          NOTE_SALT,
-        ])) as ConfidentialNoteFungibleTokenFreezableSimulator;
-      const note = await bare.mint(alice, 100n);
-
-      await expectRejection(
-        bare.burn(30n, note, await bare.pathOf(note, alice)),
-        ERR.rootNotRecognized,
-      );
-    });
-  },
-);

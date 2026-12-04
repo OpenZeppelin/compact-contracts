@@ -1,5 +1,5 @@
+import { randomBytes } from 'node:crypto';
 import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
@@ -26,6 +26,9 @@ const bytes32 = (label: string): Uint8Array => {
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
 const ZERO = new Uint8Array(32);
+
+/** A fresh secret seed, as a wallet draws one per call. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 /** A key-arm account. */
 const keyAccount = (label: string): Identifier => ({
@@ -91,9 +94,49 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
   let token: ConfidentialNoteFungibleTokenAllowlistedSimulator;
   let note: Note;
 
+  /** The secret the next spend authenticates with. */
+  let actingSk: Uint8Array;
+
   const actAs = (sk: Uint8Array): void => {
-    token.wallet.secretKey = sk;
+    actingSk = sk;
   };
+
+  /** Mints with a fresh seed. */
+  const mint = (
+    recipientPk: Identifier,
+    value: bigint,
+    recipientAllowPath: MerkleTreePathEntry[],
+  ): Promise<Note> =>
+    token.mint(recipientPk, value, recipientAllowPath, freshSeed());
+
+  /** Transfers as the acting secret with a fresh seed. */
+  const transfer = (
+    recipientPk: Identifier,
+    value: bigint,
+    n: Note,
+    path: MerkleTreePathEntry[],
+    spenderAllowPath: MerkleTreePathEntry[],
+    recipientAllowPath: MerkleTreePathEntry[],
+  ): Promise<[Note, Note]> =>
+    token.transfer(
+      recipientPk,
+      value,
+      n,
+      path,
+      spenderAllowPath,
+      recipientAllowPath,
+      actingSk,
+      freshSeed(),
+    );
+
+  /** Burns as the acting secret with a fresh seed. */
+  const burn = (
+    value: bigint,
+    n: Note,
+    path: MerkleTreePathEntry[],
+    spenderAllowPath: MerkleTreePathEntry[],
+  ): Promise<Note> =>
+    token.burn(value, n, path, spenderAllowPath, actingSk, freshSeed());
 
   /** Every cell the mock publishes, in a form `toStrictEqual` compares. */
   const state = async () => {
@@ -125,7 +168,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
     for (const account of [ALICE, BOB, CAROL]) {
       await token._allow(account);
     }
-    note = await token.mint(ALICE, 100n, await token.allowPathOf(ALICE));
+    note = await mint(ALICE, 100n, await token.allowPathOf(ALICE));
     actAs(ALICE_SK);
   });
 
@@ -140,11 +183,11 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       { label: "a member's path", path: () => token.allowPathOf(BOB) },
     ])('should not mint to a non-member with $label', async ({ path }) => {
       const allowPath = await path();
-      await expectNotAllowed(() => token.mint(MALLORY, 10n, allowPath));
+      await expectNotAllowed(() => mint(MALLORY, 10n, allowPath));
     });
 
     it('should let the recipient spend a note minted to a non-canonical form of its key', async () => {
-      const minted = await token.mint(
+      const minted = await mint(
         nonCanonical(BOB),
         40n,
         await token.allowPathOf(BOB),
@@ -152,7 +195,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
 
       expect(await isCommitted(minted, BOB)).toBe(true);
       actAs(BOB_SK);
-      const change = await token.burn(
+      const change = await burn(
         40n,
         minted,
         await token.pathOf(minted, BOB),
@@ -170,7 +213,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
 
   describe('transfer', () => {
     it('should move value between two members', async () => {
-      const [out, change] = await token.transfer(
+      const [out, change] = await transfer(
         BOB,
         30n,
         note,
@@ -186,7 +229,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
     });
 
     it('should let the recipient spend a note transferred to a non-canonical form of its key', async () => {
-      const [out] = await token.transfer(
+      const [out] = await transfer(
         nonCanonical(BOB),
         30n,
         note,
@@ -197,7 +240,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
 
       expect(await isCommitted(out, BOB)).toBe(true);
       actAs(BOB_SK);
-      const change = await token.burn(
+      const change = await burn(
         30n,
         out,
         await token.pathOf(out, BOB),
@@ -215,16 +258,9 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const recipientPath = await path();
 
       await expectNotAllowed(() =>
-        token.transfer(
-          MALLORY,
-          30n,
-          note,
-          notePath,
-          spenderPath,
-          recipientPath,
-        ),
+        transfer(MALLORY, 30n, note, notePath, spenderPath, recipientPath),
       );
-      await token.transfer(
+      await transfer(
         BOB,
         30n,
         note,
@@ -243,10 +279,10 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       actAs(MALLORY_SK);
 
       await expectNotAllowed(() =>
-        token.transfer(BOB, 30n, note, notePath, alicePath, bobPath),
+        transfer(BOB, 30n, note, notePath, alicePath, bobPath),
       );
       actAs(ALICE_SK);
-      await token.transfer(BOB, 30n, note, notePath, alicePath, bobPath);
+      await transfer(BOB, 30n, note, notePath, alicePath, bobPath);
     });
 
     it("should not let a member spend with another member's path", async () => {
@@ -254,9 +290,9 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const bobPath = await token.allowPathOf(BOB);
 
       await expectNotAllowed(() =>
-        token.transfer(BOB, 30n, note, notePath, bobPath, bobPath),
+        transfer(BOB, 30n, note, notePath, bobPath, bobPath),
       );
-      await token.transfer(
+      await transfer(
         BOB,
         30n,
         note,
@@ -270,24 +306,21 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const notePath = await token.pathOf(note, ALICE);
       const alicePath = await token.allowPathOf(ALICE);
       const bobPath = await token.allowPathOf(BOB);
-      await token.transfer(BOB, 30n, note, notePath, alicePath, bobPath);
+      await transfer(BOB, 30n, note, notePath, alicePath, bobPath);
       const before = await state();
 
       await expectRejection(
-        token.transfer(BOB, 30n, note, notePath, alicePath, bobPath),
+        transfer(BOB, 30n, note, notePath, alicePath, bobPath),
         ERR.spent,
       );
-      await expectRejection(
-        token.burn(30n, note, notePath, alicePath),
-        ERR.spent,
-      );
+      await expectRejection(burn(30n, note, notePath, alicePath), ERR.spent);
       expect(await state()).toStrictEqual(before);
     });
   });
 
   describe('burn', () => {
     it('should burn for a listed spender', async () => {
-      const change = await token.burn(
+      const change = await burn(
         30n,
         note,
         await token.pathOf(note, ALICE),
@@ -302,8 +335,8 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const notePath = await token.pathOf(note, ALICE);
       const bobPath = await token.allowPathOf(BOB);
 
-      await expectNotAllowed(() => token.burn(30n, note, notePath, bobPath));
-      await token.burn(30n, note, notePath, await token.allowPathOf(ALICE));
+      await expectNotAllowed(() => burn(30n, note, notePath, bobPath));
+      await burn(30n, note, notePath, await token.allowPathOf(ALICE));
     });
   });
 
@@ -312,7 +345,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
     let stale: Record<'alice' | 'bob' | 'carol', MerkleTreePathEntry[]>;
 
     beforeEach(async () => {
-      carolNote = await token.mint(CAROL, 50n, await token.allowPathOf(CAROL));
+      carolNote = await mint(CAROL, 50n, await token.allowPathOf(CAROL));
       stale = {
         alice: await token.allowPathOf(ALICE),
         bob: await token.allowPathOf(BOB),
@@ -346,11 +379,9 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
 
       for (const carolPath of await carolPaths()) {
         await expectNotAllowed(() =>
-          token.transfer(ALICE, 10n, carolNote, notePath, carolPath, alicePath),
+          transfer(ALICE, 10n, carolNote, notePath, carolPath, alicePath),
         );
-        await expectNotAllowed(() =>
-          token.burn(10n, carolNote, notePath, carolPath),
-        );
+        await expectNotAllowed(() => burn(10n, carolNote, notePath, carolPath));
       }
     });
 
@@ -359,9 +390,9 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const alicePath = await token.allowPathOf(ALICE);
 
       for (const carolPath of await carolPaths()) {
-        await expectNotAllowed(() => token.mint(CAROL, 10n, carolPath));
+        await expectNotAllowed(() => mint(CAROL, 10n, carolPath));
         await expectNotAllowed(() =>
-          token.transfer(CAROL, 10n, note, notePath, alicePath, carolPath),
+          transfer(CAROL, 10n, note, notePath, alicePath, carolPath),
         );
       }
     });
@@ -370,13 +401,13 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       const notePath = await token.pathOf(note, ALICE);
 
       await expectNotAllowed(() =>
-        token.transfer(BOB, 10n, note, notePath, stale.alice, stale.bob),
+        transfer(BOB, 10n, note, notePath, stale.alice, stale.bob),
       );
-      await expectNotAllowed(() => token.mint(BOB, 10n, stale.bob));
+      await expectNotAllowed(() => mint(BOB, 10n, stale.bob));
     });
 
     it('should let the other members go on with fresh paths', async () => {
-      const [out] = await token.transfer(
+      const [out] = await transfer(
         BOB,
         10n,
         note,
@@ -385,7 +416,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
         await token.allowPathOf(BOB),
       );
       actAs(BOB_SK);
-      const change = await token.burn(
+      const change = await burn(
         10n,
         out,
         await token.pathOf(out, BOB),
@@ -393,34 +424,7 @@ describe('ConfidentialNoteFungibleTokenAllowlisted: composed with the core', () 
       );
 
       expect(change.value).toBe(0n);
-      await token.mint(ALICE, 5n, await token.allowPathOf(ALICE));
+      await mint(ALICE, 5n, await token.allowPathOf(ALICE));
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Fallback witnesses
-// ---------------------------------------------------------------------------
-
-// `_create` skips `create`'s wiring, so the factory's fallback wallet answers:
-// a fresh random secret that matches no listed account.
-describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenAllowlisted: fallback witnesses',
-  () => {
-    it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const alice = composed.deriveIdentifier(NOTE_SALT, bytes32('ALICE'));
-      const bare =
-        (await ConfidentialNoteFungibleTokenAllowlistedSimulator._create([
-          NOTE_SALT,
-        ])) as ConfidentialNoteFungibleTokenAllowlistedSimulator;
-      await bare._allow(alice);
-      const alicePath = await bare.allowPathOf(alice);
-      const note = await bare.mint(alice, 100n, alicePath);
-
-      await expectRejection(
-        bare.burn(30n, note, await bare.pathOf(note, alice), alicePath),
-        ERR.notAllowed,
-      );
-    });
-  },
-);

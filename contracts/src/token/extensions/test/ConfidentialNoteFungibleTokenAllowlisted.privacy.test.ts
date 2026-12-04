@@ -40,11 +40,7 @@ import {
   ledger as composedLedger,
   Contract as MockAllowlisted,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  NOTE_SALT,
-} from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
@@ -61,7 +57,7 @@ const digest32 = (label: string): Uint8Array =>
 // Planted so two probes derive byte-identical notes.
 const SEED = digest32('DIFFERENTIAL-SEED');
 
-/** The mock declares no private state. */
+/** The mock declares no private state; every secret is a circuit argument. */
 type PrivateState = Record<string, never>;
 
 type Trace = Op<AlignedValue>[];
@@ -97,16 +93,8 @@ const accountOf = (holder: Holder): Identifier =>
   composed.deriveIdentifier(NOTE_SALT, secretOf(holder));
 
 class TokenProbe {
-  readonly wallet: CustodialWallet = {
-    secretKey: secretOf('alice'),
-    nonceSeed: SEED,
-  };
-  private readonly contract = new MockAllowlisted<PrivateState>(
-    CustodialConfidentialNoteFungibleTokenWitnesses<
-      ComposedLedger,
-      PrivateState
-    >(this.wallet),
-  );
+  private secretKey: Uint8Array = secretOf('alice');
+  private readonly contract = new MockAllowlisted<PrivateState>({});
   private readonly manager = new CircuitContextManager<PrivateState>(
     this.contract,
     {},
@@ -135,14 +123,14 @@ class TokenProbe {
   ): Promise<[TokenProbe, Note]> {
     const probe = await TokenProbe.create();
     const [note] = await probe.mint(accountOf(holder), value);
-    probe.wallet.secretKey = secretOf(holder);
+    probe.secretKey = secretOf(holder);
     return [probe, note];
   }
 
   mint(recipient: Identifier, value: bigint): Promise<[Note, Trace]> {
     const allowPath = this.allowPathOf(recipient);
     return runOn(this.manager, (ctx) =>
-      this.contract.impureCircuits.mint(ctx, recipient, value, allowPath),
+      this.contract.impureCircuits.mint(ctx, recipient, value, allowPath, SEED),
     );
   }
 
@@ -159,6 +147,8 @@ class TokenProbe {
       this.notePathOf(note, accountOf(owner)),
       this.allowPathOf(accountOf(owner)),
       this.allowPathOf(accountOf(recipient)),
+      this.secretKey,
+      SEED,
     ] as const;
     return runOn(this.manager, (ctx) =>
       this.contract.impureCircuits.transfer(ctx, ...args),
@@ -169,7 +159,15 @@ class TokenProbe {
     const notePath = this.notePathOf(note, accountOf(owner));
     const allowPath = this.allowPathOf(accountOf(owner));
     return runOn(this.manager, (ctx) =>
-      this.contract.impureCircuits.burn(ctx, value, note, notePath, allowPath),
+      this.contract.impureCircuits.burn(
+        ctx,
+        value,
+        note,
+        notePath,
+        allowPath,
+        this.secretKey,
+        SEED,
+      ),
     );
   }
 

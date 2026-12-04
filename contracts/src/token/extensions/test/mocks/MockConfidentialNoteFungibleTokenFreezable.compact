@@ -4,9 +4,9 @@
 // are ungated, so anyone can create value, freeze any note and seize any note.
 // DO NOT deploy this mock.
 //
-// A spender authenticates under `_noteSalt` with `wit_SecretKey` and passes
-// the input note and its path entries as arguments. Every nonce derivation
-// reads its seed from `wit_Seed`. Every circuit returns the notes it created.
+// Every private input is an argument. A spender authenticates under
+// `_noteSalt` with `secretKey` and passes the input note and its path
+// entries. Every circuit returns the notes it created.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -24,16 +24,16 @@ export { Core__commitments, Core__nullifiers, Core__issuedNonces, Freeze__frozen
 // The salt every note-owner key on this deployment is derived under.
 sealed ledger _noteSalt: Bytes<32>;
 
-witness wit_SecretKey(): Bytes<32>;
-
-witness wit_Seed(): Bytes<32>;
-
 constructor(noteSalt: Bytes<32>) {
   _noteSalt = disclose(noteSalt);
 }
 
-export circuit mint(recipientPk: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Core_Note {
-  return Core__mint(recipientPk, value, wit_Seed());
+export circuit mint(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  secretSeed: Bytes<32>,
+): Core_Note {
+  return Core__mint(recipientPk, value, secretSeed);
 }
 
 export circuit transfer(
@@ -41,20 +41,24 @@ export circuit transfer(
   value: Uint<128>,
   note: Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): [Core_Note, Core_Note] {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
   Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));
-  return Core__transfer(caller.identifier, recipientPk, value, note, path, wit_Seed());
+  return Core__transfer(caller.identifier, recipientPk, value, note, path, secretSeed);
 }
 
 export circuit burn(
   value: Uint<128>,
   note: Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Core_Note {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
   Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));
-  return Core__burn(caller.identifier, value, note, path, wit_Seed());
+  return Core__burn(caller.identifier, value, note, path, secretSeed);
 }
 
 export circuit _freeze(nf: Bytes<32>): [] {
@@ -77,14 +81,14 @@ export circuit seize(
   recoveryPk: Either<Bytes<32>, ContractAddress>,
   note: Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  secretSeed: Bytes<32>,
 ): Core_Note {
   Core__spend(note, targetPk, path);
-  const seed = wit_Seed();
-  assert(seed != default<Bytes<32>>, "MockFreezable: zero seed");
+  assert(secretSeed != default<Bytes<32>>, "MockFreezable: zero seed");
   const seized = Core_Note {
     value: note.value,
     nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(
-      pad(32, "MockFreezable:nonce"), pad(32, "MockFreezable:seize"), [note.nonce, recoveryPk], seed
+      pad(32, "MockFreezable:nonce"), pad(32, "MockFreezable:seize"), [note.nonce, recoveryPk], secretSeed
     ))
   };
   Core__commit(seized, recoveryPk);

@@ -16,6 +16,7 @@
  * some 120 txs. Live covers the same circuits by example in the unit suite.
  */
 
+import { randomBytes } from 'node:crypto';
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
@@ -56,6 +57,9 @@ const PARTIES: Record<Name, Party> = {
 };
 
 const NAMES: readonly Name[] = ['ALICE', 'BOB'];
+
+/** A fresh seed per seed argument, as a wallet would draw. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const other = (name: Name): Name => (name === 'ALICE' ? 'BOB' : 'ALICE');
 
@@ -202,7 +206,13 @@ describe.skipIf(isLiveBackend())(
       audited = await ConfidentialNoteFungibleTokenAuditedSimulator.create({
         auditKey: AUDIT_KEY,
       });
-      const note = await audited.mint(PARTIES.ALICE.pk, opening, AUDIT_KEY);
+      const note = await audited.mint(
+        PARTIES.ALICE.pk,
+        opening,
+        AUDIT_KEY,
+        freshSeed(),
+        freshSeed(),
+      );
       const model: Model = { outputs: [], supply: opening, spent: [] };
       credit(model, 'ALICE', note);
       return model;
@@ -250,7 +260,13 @@ describe.skipIf(isLiveBackend())(
     /** Applies one operation to both the contract and the model. */
     const step = async (op: Op, model: Model): Promise<void> => {
       if (op.kind === 'mint') {
-        const note = await audited.mint(PARTIES[op.to].pk, op.value, AUDIT_KEY);
+        const note = await audited.mint(
+          PARTIES[op.to].pk,
+          op.value,
+          AUDIT_KEY,
+          freshSeed(),
+          freshSeed(),
+        );
         expect(note.value).toBe(op.value);
         model.supply += op.value;
         credit(model, op.to, note);
@@ -268,6 +284,7 @@ describe.skipIf(isLiveBackend())(
           held.note,
           await pathOf(held.note, held.owner),
           AUDIT_KEY,
+          freshSeed(),
         );
         expect(seized.value).toBe(held.note.value);
         markSpent(model, held);
@@ -282,7 +299,7 @@ describe.skipIf(isLiveBackend())(
       const input = held.note;
       const value = (input.value * op.pct) / 100n;
       const path = await pathOf(input, actor);
-      audited.wallet.secretKey = PARTIES[actor].sk;
+      const sk = PARTIES[actor].sk;
 
       if (value > input.value) {
         await expectRejection(
@@ -293,8 +310,20 @@ describe.skipIf(isLiveBackend())(
                 input,
                 path,
                 AUDIT_KEY,
+                sk,
+                freshSeed(),
+                freshSeed(),
+                freshSeed(),
               )
-            : audited.burn(value, input, path, AUDIT_KEY),
+            : audited.burn(
+                value,
+                input,
+                path,
+                AUDIT_KEY,
+                sk,
+                freshSeed(),
+                freshSeed(),
+              ),
           'ConfidentialNoteFungibleToken: insufficient note value',
         );
         return;
@@ -307,6 +336,10 @@ describe.skipIf(isLiveBackend())(
           input,
           path,
           AUDIT_KEY,
+          sk,
+          freshSeed(),
+          freshSeed(),
+          freshSeed(),
         );
         expect(out.value).toBe(value);
         expect(out.value + change.value).toBe(input.value);
@@ -314,7 +347,15 @@ describe.skipIf(isLiveBackend())(
         credit(model, other(actor), out);
         credit(model, actor, change);
       } else {
-        const change = await audited.burn(value, input, path, AUDIT_KEY);
+        const change = await audited.burn(
+          value,
+          input,
+          path,
+          AUDIT_KEY,
+          sk,
+          freshSeed(),
+          freshSeed(),
+        );
         expect(change.value).toBe(input.value - value);
         model.supply -= value;
         markSpent(model, held);
@@ -350,9 +391,16 @@ describe.skipIf(isLiveBackend())(
           // Each spent note, verbatim and as its owner: its commitment is still
           // in the tree, so the call reaches the nullifier check.
           for (const { owner, note } of model.spent) {
-            audited.wallet.secretKey = PARTIES[owner].sk;
             await expectRejection(
-              audited.burn(0n, note, await pathOf(note, owner), AUDIT_KEY),
+              audited.burn(
+                0n,
+                note,
+                await pathOf(note, owner),
+                AUDIT_KEY,
+                PARTIES[owner].sk,
+                freshSeed(),
+                freshSeed(),
+              ),
               'ConfidentialNoteFungibleToken: note already spent',
             );
           }

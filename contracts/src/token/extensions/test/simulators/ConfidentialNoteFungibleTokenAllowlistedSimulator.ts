@@ -11,52 +11,36 @@ import {
   Contract as MockAllowlisted,
   pureCircuits,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import {
-  type CustodialConfidentialNoteFungibleTokenPrivateState,
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  createCustodialWallet,
-  type ICustodialConfidentialNoteFungibleTokenWitnesses,
-  NOTE_SALT,
-  CustodialConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Core_Note;
 
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
+
 type Ledger = ReturnType<typeof ledger>;
-type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
-  Ledger,
-  CustodialConfidentialNoteFungibleTokenPrivateState
->;
-type Options = SimulatorOptions<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
-  Witnesses
->;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 type AllowlistedArgs = readonly [noteSalt: Uint8Array];
 
 const ConfidentialNoteFungibleTokenAllowlistedSimulatorBase = createSimulator<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockAllowlisted<CustodialConfidentialNoteFungibleTokenPrivateState>,
+  ReturnType<typeof Witnesses>,
+  MockAllowlisted<PrivateState>,
   AllowlistedArgs
 >({
-  contractFactory: (witnesses) =>
-    new MockAllowlisted<CustodialConfidentialNoteFungibleTokenPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockAllowlisted<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: (noteSalt) => [noteSalt],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
-      createCustodialWallet(),
-    ),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockConfidentialNoteFungibleTokenAllowlisted',
 });
 
@@ -64,35 +48,25 @@ const ConfidentialNoteFungibleTokenAllowlistedSimulatorBase = createSimulator<
  * ConfidentialNoteFungibleTokenAllowlisted simulator: the core and
  * `AllowlistPrivate`, both at depth 32.
  *
- * The caller's secret and the nonce seed are witness inputs: set them on
- * {@link wallet}. A spend takes the note and its path entries as arguments
- * (see {@link pathOf}) and one allowlist path per checked account (see
- * {@link allowPathOf}).
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller's secret and the nonce seed are arguments. A spend takes the note and
+ * its path entries (see {@link pathOf}) and one allowlist path per checked
+ * account (see {@link allowPathOf}).
  */
 export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends ConfidentialNoteFungibleTokenAllowlistedSimulatorBase {
-  /** The private inputs the witnesses answer with. Mutate between calls. */
-  public wallet!: CustodialWallet;
-
   /**
-   * @param options Standard simulator options, plus a `wallet` to reuse across
-   * deployments and the `noteSalt` (default {@link NOTE_SALT}). Passing
-   * `options.witnesses` takes over witness wiring entirely and leaves
-   * {@link wallet} disconnected.
+   * @param options Standard simulator options, plus the `noteSalt` (default
+   * {@link NOTE_SALT}).
    */
   static async create(
-    options: Options & { wallet?: CustodialWallet; noteSalt?: Uint8Array } = {},
+    options: Options & { noteSalt?: Uint8Array } = {},
   ): Promise<ConfidentialNoteFungibleTokenAllowlistedSimulator> {
-    const { wallet: givenWallet, noteSalt, ...rest } = options;
-    const wallet = givenWallet ?? createCustodialWallet();
+    const { noteSalt, ...rest } = options;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([noteSalt ?? NOTE_SALT], {
-      ...rest,
-      witnesses:
-        rest.witnesses ??
-        CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet),
-    })) as ConfidentialNoteFungibleTokenAllowlistedSimulator;
-    simulator.wallet = wallet;
-    return simulator;
+    return (await super.create(
+      [noteSalt ?? NOTE_SALT],
+      rest,
+    )) as ConfidentialNoteFungibleTokenAllowlistedSimulator;
   }
 
   /** Adds `account` to the list. Ungated. */
@@ -113,8 +87,14 @@ export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends Confident
     recipientPk: Identifier,
     value: bigint,
     recipientAllowPath: MerkleTreePathEntry[],
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.mint(recipientPk, value, recipientAllowPath);
+    return this.circuits.impure.mint(
+      recipientPk,
+      value,
+      recipientAllowPath,
+      secretSeed,
+    );
   }
 
   /** Spends the member caller's `note` into a member recipient's note plus change. */
@@ -125,6 +105,8 @@ export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends Confident
     path: MerkleTreePathEntry[],
     spenderAllowPath: MerkleTreePathEntry[],
     recipientAllowPath: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[Note, Note]> {
     return this.circuits.impure.transfer(
       recipientPk,
@@ -133,6 +115,8 @@ export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends Confident
       path,
       spenderAllowPath,
       recipientAllowPath,
+      secretKey,
+      secretSeed,
     );
   }
 
@@ -142,8 +126,17 @@ export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends Confident
     note: Note,
     path: MerkleTreePathEntry[],
     spenderAllowPath: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path, spenderAllowPath);
+    return this.circuits.impure.burn(
+      value,
+      note,
+      path,
+      spenderAllowPath,
+      secretKey,
+      secretSeed,
+    );
   }
 
   /**

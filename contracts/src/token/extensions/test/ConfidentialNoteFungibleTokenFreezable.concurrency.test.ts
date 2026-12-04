@@ -21,14 +21,12 @@
  * the second from a frozen note, where a spend of it cannot be built.
  */
 
+import { randomBytes } from 'node:crypto';
 import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
-import {
-  createParties,
-  labelledSecret,
-} from '#test-utils/concurrency/parties.js';
+import { labelledSecret } from '#test-utils/concurrency/parties.js';
 import { race } from '#test-utils/concurrency/race.js';
 import type {
   Call,
@@ -40,11 +38,7 @@ import {
   ledger,
   Contract as MockFreezable,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
-import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  NOTE_SALT,
-} from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
@@ -61,9 +55,14 @@ const NAMES = ['admin', 'alice', 'bob'] as const;
 
 type Holder = 'alice' | 'bob';
 
+const SECRETS: Readonly<Record<Holder, Uint8Array>> = {
+  alice: labelledSecret('alice'),
+  bob: labelledSecret('bob'),
+};
+
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: composed.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
-  bob: composed.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
+  alice: composed.deriveIdentifier(NOTE_SALT, SECRETS.alice),
+  bob: composed.deriveIdentifier(NOTE_SALT, SECRETS.bob),
 };
 
 const RECOVERY = composed.deriveIdentifier(
@@ -74,14 +73,17 @@ const RECOVERY = composed.deriveIdentifier(
 const NOTE_VALUE = 100n;
 const SPEND_VALUE = 30n;
 
-const parties = () =>
-  createParties<CustodialWallet, MockFreezable<PrivateState>>(NAMES, {
-    wallet: (label) => ({ secretKey: labelledSecret(label) }),
-    contract: (wallet) =>
-      new MockFreezable<PrivateState>(
-        CustodialConfidentialNoteFungibleTokenWitnesses(wallet),
-      ),
-  });
+/** One instance per actor; the mock reads no witness, so they are identical. */
+const contracts = (): Record<
+  (typeof NAMES)[number],
+  MockFreezable<PrivateState>
+> =>
+  Object.fromEntries(
+    NAMES.map((name) => [name, new MockFreezable<PrivateState>({})]),
+  ) as Record<(typeof NAMES)[number], MockFreezable<PrivateState>>;
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 // ---------------------------------------------------------------------------
 // The operation space, and the conflict model it is measured against
@@ -261,7 +263,7 @@ describe.skipIf(isLiveBackend())(
       harness.apply<Note>({
         actor: 'admin',
         circuitId: 'mint',
-        args: [NOTE_KEYS[holder], NOTE_VALUE],
+        args: [NOTE_KEYS[holder], NOTE_VALUE, freshSeed()],
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
@@ -285,19 +287,32 @@ describe.skipIf(isLiveBackend())(
           return {
             actor: 'admin',
             circuitId: 'mint',
-            args: [NOTE_KEYS.alice, NOTE_VALUE],
+            args: [NOTE_KEYS.alice, NOTE_VALUE, freshSeed()],
           };
         case 'transfer':
           return {
             actor: holder,
             circuitId: 'transfer',
-            args: [recipient, SPEND_VALUE, note, await pathOf(holder, note)],
+            args: [
+              recipient,
+              SPEND_VALUE,
+              note,
+              await pathOf(holder, note),
+              SECRETS[holder],
+              freshSeed(),
+            ],
           };
         case 'burn':
           return {
             actor: holder,
             circuitId: 'burn',
-            args: [SPEND_VALUE, note, await pathOf(holder, note)],
+            args: [
+              SPEND_VALUE,
+              note,
+              await pathOf(holder, note),
+              SECRETS[holder],
+              freshSeed(),
+            ],
           };
         case 'seize':
           return {
@@ -308,6 +323,7 @@ describe.skipIf(isLiveBackend())(
               RECOVERY,
               note,
               await pathOf(holder, note),
+              freshSeed(),
             ],
           };
         case '_freeze':
@@ -378,7 +394,7 @@ describe.skipIf(isLiveBackend())(
 
     beforeEach(async () => {
       harness = await createConcurrencyHarness({
-        contracts: parties().contracts,
+        contracts: contracts(),
         privateState: {},
         constructorArgs: [NOTE_SALT],
       });

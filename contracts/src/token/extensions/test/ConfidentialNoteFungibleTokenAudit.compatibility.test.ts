@@ -137,16 +137,21 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: wire format', () => 
   let token: ConfidentialNoteFungibleTokenAuditSimulator;
 
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenAuditSimulator.create({
-      wallet: { auditSeed: FIXED_SEED },
-    });
+    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
     await token._addAuditor(AUDIT_KEY);
   });
 
   // Deploys, since the pad runs inside a circuit. On live it proves the
   // deployed bytecode pads as the local artifact does.
   it('should pad a known note to the pinned record', async () => {
-    await token._record(AUDIT_KEY, OWNER, OPENING.value, OPENING.nonce, SLOT);
+    await token._record(
+      AUDIT_KEY,
+      OWNER,
+      OPENING.value,
+      OPENING.nonce,
+      SLOT,
+      FIXED_SEED,
+    );
     const [record] = await token.trailOf(AUDIT_KEY);
 
     expect(record).toStrictEqual(PINNED_RECORD);

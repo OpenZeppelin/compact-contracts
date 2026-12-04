@@ -6,7 +6,7 @@
  * `proofData`, the per-call record a real transaction carries:
  *
  *   publicTranscript          the ledger operations the transaction publishes
- *   privateTranscriptOutputs  the witness answers, which stay on the prover
+ *   input                     the circuit arguments, which stay on the prover
  *
  * Three layers, weakest to strongest, as in the core's suite:
  *
@@ -47,11 +47,7 @@ import {
   ledger,
   Contract as MockAudited,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
-import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  NOTE_SALT,
-} from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   AuditRecord,
   Identifier,
@@ -85,34 +81,27 @@ const AUDIT_KEY = ecMulGenerator(AUDIT_SCALAR);
 
 // Planted so two probes derive byte-identical notes and ephemerals; the
 // differential tests need every input equal except the one under study. The
-// mock's one seed witness answers the core nonces and the audit ephemerals.
+// probe passes it as every seed argument, core nonces and audit ephemerals.
 const SEED = secretKey('DIFFERENTIAL-SEED');
 
 // Wide enough that no short published atom matches by chance.
 const MINTED = 987654321987654321n;
 const SENT = 123456789123456789n;
 
-/** The mock declares no private state; the wallet carries the secrets. */
+/** The mock declares no private state; every secret is a circuit argument. */
 type PrivateState = Record<string, never>;
 
 type Trace = {
   transcript: Op<AlignedValue>[];
-  privateOutputs: AlignedValue[];
+  input: AlignedValue;
 };
 
 /** Block time the probe deploys at, pinned so two runs agree on every input. */
 const PROBE_TIME = 0;
 
 class Probe {
-  readonly wallet: CustodialWallet = {
-    secretKey: ALICE_SK,
-    nonceSeed: SEED,
-  };
-  private readonly contract = new MockAudited<PrivateState>(
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger, PrivateState>(
-      this.wallet,
-    ),
-  );
+  private secretKey: Uint8Array = ALICE_SK;
+  private readonly contract = new MockAudited<PrivateState>({});
   private readonly manager: CircuitContextManager<PrivateState>;
 
   private constructor(readonly auditKey: JubjubPoint) {
@@ -149,18 +138,25 @@ class Probe {
       result,
       {
         transcript: proofData.publicTranscript,
-        privateOutputs: proofData.privateTranscriptOutputs,
+        input: proofData.input,
       },
     ];
   }
 
   actAs(sk: Uint8Array): void {
-    this.wallet.secretKey = sk;
+    this.secretKey = sk;
   }
 
   mint(recipientPk: Identifier, value: bigint): Promise<[Note, Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.mint(ctx, recipientPk, value, this.auditKey),
+      this.contract.impureCircuits.mint(
+        ctx,
+        recipientPk,
+        value,
+        this.auditKey,
+        SEED,
+        SEED,
+      ),
     );
   }
 
@@ -178,6 +174,10 @@ class Probe {
         note,
         this.pathOf(note, this.actingKey()),
         this.auditKey,
+        this.secretKey,
+        SEED,
+        SEED,
+        SEED,
       ),
     );
   }
@@ -190,6 +190,9 @@ class Probe {
         note,
         this.pathOf(note, this.actingKey()),
         this.auditKey,
+        this.secretKey,
+        SEED,
+        SEED,
       ),
     );
   }
@@ -207,6 +210,7 @@ class Probe {
         note,
         this.pathOf(note, targetPk),
         this.auditKey,
+        SEED,
       ),
     );
   }
@@ -229,7 +233,7 @@ class Probe {
   }
 
   private actingKey(): Identifier {
-    return composed.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
+    return composed.deriveIdentifier(NOTE_SALT, this.secretKey);
   }
 
   private pathOf(note: Note, owner: Identifier): MerkleTreePathEntry[] {
@@ -450,13 +454,13 @@ describe.skipIf(isLiveBackend())(
       expect(published).not.toContain(encoded(SEED));
     });
 
-    // The mirror image: the seed does exist, on the side that never leaves
+    // The mirror image: the seed does exist, in the arguments that never leave
     // the prover. Without this, a probe that read nothing would pass above.
     it('should carry the seed on the private side only', async () => {
       const probe = await Probe.create();
       const [, trace] = await probe.mint(BOB, MINTED);
 
-      expect(bytesIn(trace.privateOutputs)).toContain(encoded(SEED));
+      expect(bytesIn(trace.input)).toContain(encoded(SEED));
       expect(bytesIn(trace.transcript)).not.toContain(encoded(SEED));
     });
 
@@ -493,7 +497,7 @@ describe.skipIf(isLiveBackend())(
         [ALICE, BOB],
       );
       expect(published).not.toContain(encoded(ALICE_SK));
-      expect(bytesIn(t.privateOutputs)).toContain(encoded(ALICE_SK));
+      expect(bytesIn(t.input)).toContain(encoded(ALICE_SK));
     });
 
     it('should not carry the owner, the amount or the change nonce of a burn', async () => {

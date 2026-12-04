@@ -11,91 +11,70 @@ import {
   Contract as MockFreezable,
   pureCircuits,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
-import {
-  type CustodialConfidentialNoteFungibleTokenPrivateState,
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  createCustodialWallet,
-  type ICustodialConfidentialNoteFungibleTokenWitnesses,
-  NOTE_SALT,
-  CustodialConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Core_Note;
 
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
+
 type Ledger = ReturnType<typeof ledger>;
-type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
-  Ledger,
-  CustodialConfidentialNoteFungibleTokenPrivateState
->;
-type Options = SimulatorOptions<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
-  Witnesses
->;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 type FreezableArgs = readonly [noteSalt: Uint8Array];
 
 const ConfidentialNoteFungibleTokenFreezableSimulatorBase = createSimulator<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockFreezable<CustodialConfidentialNoteFungibleTokenPrivateState>,
+  ReturnType<typeof Witnesses>,
+  MockFreezable<PrivateState>,
   FreezableArgs
 >({
-  contractFactory: (witnesses) =>
-    new MockFreezable<CustodialConfidentialNoteFungibleTokenPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockFreezable<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: (noteSalt) => [noteSalt],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
-      createCustodialWallet(),
-    ),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockConfidentialNoteFungibleTokenFreezable',
 });
 
 /**
  * Simulator for the core + freeze composition.
  *
- * The spender's secret and the nonce seed are witness inputs: set them on
- * {@link wallet}. A spend takes the note and its path entries as arguments,
- * see {@link pathOf}. `mint`, `seize`, `_freeze` and `_unfreeze` are ungated.
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * spender's secret and the nonce seed are arguments. A spend takes the note
+ * and its path entries, see {@link pathOf}. `mint`, `seize`, `_freeze` and
+ * `_unfreeze` are ungated.
  */
 export class ConfidentialNoteFungibleTokenFreezableSimulator extends ConfidentialNoteFungibleTokenFreezableSimulatorBase {
-  /** The private inputs the witnesses answer with. Mutate between calls. */
-  public wallet!: CustodialWallet;
-
   /**
-   * @param options Standard simulator options, plus a `wallet` to reuse across
-   * deployments and the `noteSalt` (default {@link NOTE_SALT}). Passing
-   * `options.witnesses` takes over witness wiring entirely and leaves
-   * {@link wallet} disconnected.
+   * @param options Standard simulator options, plus the `noteSalt` (default
+   * {@link NOTE_SALT}).
    */
   static async create(
-    options: Options & { wallet?: CustodialWallet; noteSalt?: Uint8Array } = {},
+    options: Options & { noteSalt?: Uint8Array } = {},
   ): Promise<ConfidentialNoteFungibleTokenFreezableSimulator> {
-    const { wallet: givenWallet, noteSalt, ...rest } = options;
-    const wallet = givenWallet ?? createCustodialWallet();
+    const { noteSalt, ...rest } = options;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([noteSalt ?? NOTE_SALT], {
-      ...rest,
-      witnesses:
-        rest.witnesses ??
-        CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet),
-    })) as ConfidentialNoteFungibleTokenFreezableSimulator;
-    simulator.wallet = wallet;
-    return simulator;
+    return (await super.create(
+      [noteSalt ?? NOTE_SALT],
+      rest,
+    )) as ConfidentialNoteFungibleTokenFreezableSimulator;
   }
 
   /** Mints `value` to `recipientPk`. Ungated. */
-  public mint(recipientPk: Identifier, value: bigint): Promise<Note> {
-    return this.circuits.impure.mint(recipientPk, value);
+  public mint(
+    recipientPk: Identifier,
+    value: bigint,
+    secretSeed: Uint8Array,
+  ): Promise<Note> {
+    return this.circuits.impure.mint(recipientPk, value, secretSeed);
   }
 
   /** Spends the caller's unfrozen `note` into a recipient note plus change. */
@@ -104,8 +83,17 @@ export class ConfidentialNoteFungibleTokenFreezableSimulator extends Confidentia
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[Note, Note]> {
-    return this.circuits.impure.transfer(recipientPk, value, note, path);
+    return this.circuits.impure.transfer(
+      recipientPk,
+      value,
+      note,
+      path,
+      secretKey,
+      secretSeed,
+    );
   }
 
   /** Burns `value` from the caller's unfrozen `note` and returns the change. */
@@ -113,8 +101,10 @@ export class ConfidentialNoteFungibleTokenFreezableSimulator extends Confidentia
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path);
+    return this.circuits.impure.burn(value, note, path, secretKey, secretSeed);
   }
 
   /** Freezes `nf`. Ungated. */
@@ -140,8 +130,15 @@ export class ConfidentialNoteFungibleTokenFreezableSimulator extends Confidentia
     recoveryPk: Identifier,
     note: Note,
     path: MerkleTreePathEntry[],
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.seize(targetPk, recoveryPk, note, path);
+    return this.circuits.impure.seize(
+      targetPk,
+      recoveryPk,
+      note,
+      path,
+      secretSeed,
+    );
   }
 
   public nullifierOf(note: Note): Promise<Uint8Array> {

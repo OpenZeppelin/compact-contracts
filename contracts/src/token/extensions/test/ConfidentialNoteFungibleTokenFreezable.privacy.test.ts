@@ -5,8 +5,8 @@
  * The probe drives the composed mock directly so every call
  * keeps its `proofData`:
  *
- *   publicTranscript          the ledger operations the transaction publishes
- *   privateTranscriptOutputs  the witness answers, which stay on the prover
+ *   publicTranscript  the ledger operations the transaction publishes
+ *   input             the circuit arguments, which stay on the prover
  *
  * The freeze set is public by design. The claims are that a freeze publishes
  * the nullifier and nothing else, that the check on a spend publishes nothing
@@ -37,11 +37,7 @@ import {
   ledger,
   Contract as MockFreezable,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
-import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  NOTE_SALT,
-} from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
@@ -67,29 +63,25 @@ const SEED = secretKey('DIFFERENTIAL-SEED');
 
 const U128 = 1n << 128n;
 
-/** The mock declares no private state; the wallet carries the secrets. */
+/** The mock declares no private state; every secret is a circuit argument. */
 type PrivateState = Record<string, never>;
 
 type Trace = {
   transcript: Op<AlignedValue>[];
-  privateOutputs: AlignedValue[];
+  input: AlignedValue;
 };
 
 /** Block time the probes deploy at, pinned so two runs agree on every input. */
 const PROBE_TIME = 0;
 
+/** The composed mock, acting as `secretKey` and seeding every call with `SEED`. */
 class Probe {
-  readonly wallet: CustodialWallet;
+  private secretKey: Uint8Array = ALICE_SK;
   private readonly contract: MockFreezable<PrivateState>;
   private readonly manager: CircuitContextManager<PrivateState>;
 
   private constructor() {
-    this.wallet = { secretKey: ALICE_SK, nonceSeed: SEED };
-    this.contract = new MockFreezable<PrivateState>(
-      CustodialConfidentialNoteFungibleTokenWitnesses<Ledger, PrivateState>(
-        this.wallet,
-      ),
-    );
+    this.contract = new MockFreezable<PrivateState>({});
     this.manager = new CircuitContextManager<PrivateState>(
       this.contract,
       {},
@@ -122,18 +114,18 @@ class Probe {
       result,
       {
         transcript: proofData.publicTranscript,
-        privateOutputs: proofData.privateTranscriptOutputs,
+        input: proofData.input,
       },
     ];
   }
 
   actAs(sk: Uint8Array): void {
-    this.wallet.secretKey = sk;
+    this.secretKey = sk;
   }
 
   mint(recipientPk: Identifier, value: bigint): Promise<[Note, Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.mint(ctx, recipientPk, value),
+      this.contract.impureCircuits.mint(ctx, recipientPk, value, SEED),
     );
   }
 
@@ -150,6 +142,8 @@ class Probe {
         value,
         note,
         this.pathOf(note, ownerPk),
+        this.secretKey,
+        SEED,
       ),
     );
   }
@@ -161,6 +155,8 @@ class Probe {
         value,
         note,
         this.pathOf(note, ownerPk),
+        this.secretKey,
+        SEED,
       ),
     );
   }
@@ -177,6 +173,7 @@ class Probe {
         recoveryPk,
         note,
         this.pathOf(note, targetPk),
+        SEED,
       ),
     );
   }
@@ -362,7 +359,7 @@ describe.skipIf(isLiveBackend())(
           CELL.frozen,
           ...frozenKey(nf),
         ]);
-        expect(trace.privateOutputs).toStrictEqual([]);
+        expect(bytesIn(trace.input)).toStrictEqual([hex(nf)]);
       },
     );
 

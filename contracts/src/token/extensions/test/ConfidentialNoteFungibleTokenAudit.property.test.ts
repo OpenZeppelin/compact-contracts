@@ -14,6 +14,7 @@
  * transaction on live, so they run twice there.
  */
 
+import { randomBytes } from 'node:crypto';
 import {
   ecMulGenerator,
   type JubjubPoint,
@@ -62,6 +63,9 @@ const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
 
 /** A seed `_record` accepts: any 32 bytes but zero. */
 const seed = () => bytes32().filter((bytes) => bytes.some((b) => b !== 0));
+
+/** A fresh seed per call, as a wallet would draw. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 /** Any record `_record` could write, and more: any non-identity `E`, any pads. */
 const anyRecord = (): fc.Arbitrary<AuditRecord> =>
@@ -191,8 +195,7 @@ describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
           async (s, owner, v, n, slot, auditSeed) => {
             const key = ecMulGenerator(s);
             await ensureAuditor(key);
-            token.wallet.auditSeed = auditSeed;
-            await token._record(key, keyArm(owner), v, n, slot);
+            await token._record(key, keyArm(owner), v, n, slot, auditSeed);
             const [newest] = await records(key);
             const r = audit.read(newest, s);
 
@@ -223,7 +226,7 @@ describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
             fc.pre(s !== other);
             const key = ecMulGenerator(s);
             await ensureAuditor(key);
-            await token._record(key, keyArm(owner), v, n, slot);
+            await token._record(key, keyArm(owner), v, n, slot, freshSeed());
             const [newest] = await records(key);
 
             expect(passesFilter(audit.read(newest, other))).toBe(false);
@@ -263,10 +266,13 @@ describe('ConfidentialNoteFungibleTokenAudit property: pads under a reused seed'
       slot: bytes32(),
     });
 
-  const write = async ({ key, owner, value: v, nonce: n, slot }: Inputs) => {
+  const write = async (
+    { key, owner, value: v, nonce: n, slot }: Inputs,
+    auditSeed: Uint8Array,
+  ) => {
     const auditKey = ecMulGenerator(key);
     await ensureAuditor(auditKey);
-    await token._record(auditKey, keyArm(owner), v, n, slot);
+    await token._record(auditKey, keyArm(owner), v, n, slot, auditSeed);
   };
 
   /**
@@ -278,10 +284,9 @@ describe('ConfidentialNoteFungibleTokenAudit property: pads under a reused seed'
     base: Inputs,
     varied: Inputs,
   ): Promise<void> => {
-    token.wallet.auditSeed = auditSeed;
-    await write(base);
-    await write(varied);
-    await write(base);
+    await write(base, auditSeed);
+    await write(varied, auditSeed);
+    await write(base, auditSeed);
     const baseList = await records(ecMulGenerator(base.key));
     const [repeat, second, first] =
       varied.key === base.key

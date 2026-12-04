@@ -4,9 +4,9 @@
 // `_disallow` are ungated, so anyone can create value or edit the list. DO NOT
 // deploy this mock.
 //
-// Spends authenticate the caller under `_noteSalt` with `wit_SecretKey` and
-// take the note, its path and the allowlist paths as arguments. Every core
-// call reads its seed from `wit_Seed`.
+// Every private input is an argument. Spends authenticate the caller under
+// `_noteSalt` with `secretKey` and take the note, its path and the allowlist
+// paths.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -32,10 +32,6 @@ export {
 // The salt holders authenticate under.
 sealed ledger _noteSalt: Bytes<32>;
 
-witness wit_SecretKey(): Bytes<32>;
-
-witness wit_Seed(): Bytes<32>;
-
 constructor(noteSalt: Bytes<32>) {
   _noteSalt = disclose(noteSalt);
 }
@@ -55,10 +51,11 @@ export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  secretSeed: Bytes<32>,
 ): Core_Note {
   const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
   Allowlist_assertAllowed(recipient, recipientAllowPath);
-  return Core__mint(recipient, value, wit_Seed());
+  return Core__mint(recipient, value, secretSeed);
 }
 
 export circuit transfer(
@@ -68,12 +65,14 @@ export circuit transfer(
   path: Vector<32, MerkleTreePathEntry>,
   spenderAllowPath: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): [Core_Note, Core_Note] {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
   const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
   Allowlist_assertAllowed(recipient, recipientAllowPath);
-  return Core__transfer(caller.identifier, recipient, value, note, path, wit_Seed());
+  return Core__transfer(caller.identifier, recipient, value, note, path, secretSeed);
 }
 
 export circuit burn(
@@ -81,10 +80,12 @@ export circuit burn(
   note: Core_Note,
   path: Vector<32, MerkleTreePathEntry>,
   spenderAllowPath: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Core_Note {
-  const caller = AuthPrfPseudonym_authenticate(_noteSalt, wit_SecretKey());
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
   Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
-  return Core__burn(caller.identifier, value, note, path, wit_Seed());
+  return Core__burn(caller.identifier, value, note, path, secretSeed);
 }
 
 export pure circuit deriveIdentifier(
