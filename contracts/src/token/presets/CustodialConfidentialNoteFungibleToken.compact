@@ -141,7 +141,8 @@ pragma language_version >= 0.28.0;
  * - One `disallow` resets the allowlist root history, so it aborts every
  *   in-flight `mint` and `transfer`. `allow` does not.
  * - `removeAuditor` aborts every in-flight `mint`, `transfer`, `burn` and
- *   `seize` that passes the removed key.
+ *   `seize` that passes the removed key, unless `addAuditor` registers it
+ *   again before the call lands: its record then joins the new, empty list.
  * - A delivery reads and pins nothing, so it adds no conflict.
  * - `seize` and the owner's spend of one note race, and the first to land
  *   wins. `freeze` the note first to settle it.
