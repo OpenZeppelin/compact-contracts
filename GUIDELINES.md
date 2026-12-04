@@ -10,6 +10,8 @@ We defer to the [Moloch Testing Guide](https://github.com/MolochVentures/moloch/
 
 Every addition or change to the code must come with relevant and comprehensive tests.
 
+A unit mock wraps its module one to one: one mock circuit per module circuit, with the same parameters. A circuit that takes a `Caller` receives it as an argument, so the mock declares no authenticator. A contract that composes a module with an authenticator belongs under `contracts/test/integration`.
+
 Refactors should avoid simultaneous changes to tests.
 
 Flaky tests are not acceptable.

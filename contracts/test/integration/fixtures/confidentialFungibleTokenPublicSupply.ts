@@ -20,17 +20,22 @@ import {
   ConfidentialFungibleTokenWitnesses,
   DEFAULT_RANDOMNESS_SEED,
 } from '../../../src/token/test/witnesses/ConfidentialFungibleTokenWitnesses.js';
+import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './AuthPrfPseudonymWitnesses.js';
 
 /**
  * Integration fixture for the assembled ConfidentialFungibleToken + PublicSupply
  * contract
  * (`test/integration/_mocks/ComposedConfidentialFungibleTokenPublicSupply`).
  *
- * It reuses the base token's confidential-token witnesses and private state (SK,
- * EK, plaintext cache, randomness seed) verbatim — the assembled contract's
- * witness surface matches the unit mock's — and adds the composed `mint`/`burn`/
- * `burnFrom` and the public `totalSupply` getter. The spec drives it to assert
- * that each supply-changing op moves `totalSupply` in lockstep with the value op.
+ * The contract authenticates through `AuthPrfPseudonym`, so its private state
+ * is the authenticator's secret key plus the token's EK, plaintext cache and
+ * randomness seed, each driven by its module's own test witnesses. It adds the
+ * composed `mint`/`burn`/`burnFrom` and the public `totalSupply` getter. The
+ * spec drives it to assert that each supply-changing op moves `totalSupply` in
+ * lockstep with the value op.
  *
  * The shared spec helpers (test users, `deployCft`, `actAs`, `registerAs`,
  * `fundAs`) live at the bottom of this file, so every spec under
@@ -42,21 +47,39 @@ type ConfidentialFungibleTokenPublicSupplyArgs = readonly [
   decimals: bigint,
 ];
 
+/** The private state of a token holder that authenticates with a secret key. */
+export type ComposedCftPrivateState = AuthPrfPseudonymPrivateState &
+  ConfidentialFungibleTokenPrivateState;
+
+const generateComposedCftPrivateState = (): ComposedCftPrivateState => ({
+  ...AuthPrfPseudonymPrivateState.generate(),
+  ...ConfidentialFungibleTokenPrivateState.generate(),
+});
+
+const composedCftWitnesses = <L>() => ({
+  ...AuthPrfPseudonymWitnesses<L, ComposedCftPrivateState>(),
+  ...ConfidentialFungibleTokenWitnesses<L, ComposedCftPrivateState>(),
+});
+
+type ComposedCftWitnesses = ReturnType<
+  typeof composedCftWitnesses<ReturnType<typeof ledger>>
+>;
+
 const Base = createSimulator<
-  ConfidentialFungibleTokenPrivateState,
+  ComposedCftPrivateState,
   ReturnType<typeof ledger>,
-  ReturnType<typeof ConfidentialFungibleTokenWitnesses>,
-  MockConfidentialFungibleTokenPublicSupply<ConfidentialFungibleTokenPrivateState>,
+  ComposedCftWitnesses,
+  MockConfidentialFungibleTokenPublicSupply<ComposedCftPrivateState>,
   ConfidentialFungibleTokenPublicSupplyArgs
 >({
   contractFactory: (witnesses) =>
-    new MockConfidentialFungibleTokenPublicSupply<ConfidentialFungibleTokenPrivateState>(
+    new MockConfidentialFungibleTokenPublicSupply<ComposedCftPrivateState>(
       witnesses,
     ),
-  defaultPrivateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+  defaultPrivateState: () => generateComposedCftPrivateState(),
   contractArgs: (name, symbol, decimals) => [name, symbol, decimals],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ConfidentialFungibleTokenWitnesses(),
+  witnessesFactory: () => composedCftWitnesses(),
   artifactName: 'ComposedConfidentialFungibleTokenPublicSupply',
 });
 
@@ -66,8 +89,8 @@ export class ConfidentialFungibleTokenPublicSupplySimulator extends Base {
     symbol: string,
     decimals: bigint,
     options: SimulatorOptions<
-      ConfidentialFungibleTokenPrivateState,
-      ReturnType<typeof ConfidentialFungibleTokenWitnesses>
+      ComposedCftPrivateState,
+      ComposedCftWitnesses
     > = {},
   ): Promise<ConfidentialFungibleTokenPublicSupplySimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
@@ -159,7 +182,7 @@ export class ConfidentialFungibleTokenPublicSupplySimulator extends Base {
     switchIdentity: (
       newSK: Uint8Array,
       newEK: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    ): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState((current) => ({
         secretKey: newSK,
         encryptionKey: newEK,
@@ -173,16 +196,14 @@ export class ConfidentialFungibleTokenPublicSupplySimulator extends Base {
      */
     injectEncryptionKey: (
       newEK: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    ): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState({ encryptionKey: newEK }),
 
     /**
      * @description Pins the seed `wit_RandomnessSeed` returns, so a repeated
      * operation produces a comparable ciphertext.
      */
-    setRandomnessSeed: (
-      seed: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    setRandomnessSeed: (seed: Uint8Array): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState({ randomnessSeed: seed }),
 
     /**
@@ -192,7 +213,7 @@ export class ConfidentialFungibleTokenPublicSupplySimulator extends Base {
     cachePlaintext: (
       ct: ElGamal_Ciphertext,
       plaintext: bigint,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    ): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState((current) =>
         ConfidentialFungibleTokenPrivateState.cachePlaintext(
           current,

@@ -8,16 +8,16 @@ import {
   ledger,
   Contract as MockAuthPrfPseudonym,
 } from '../../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
-import {
-  AuthPrfPseudonymPrivateState,
-  AuthPrfPseudonymWitnesses,
-} from '../witnesses/AuthPrfPseudonymWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 /** `Caller`: a caller an authenticator produced. */
 export type Caller = { identifier: Identifier };
+
+/** The mock declares no witnesses, so it keeps no private state. */
+export type AuthPrfPseudonymPrivateState = Record<string, never>;
+export const AuthPrfPseudonymWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -33,7 +33,7 @@ const AuthPrfPseudonymSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockAuthPrfPseudonym<AuthPrfPseudonymPrivateState>(witnesses),
-  defaultPrivateState: () => AuthPrfPseudonymPrivateState.generate(),
+  defaultPrivateState: () => ({}),
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => AuthPrfPseudonymWitnesses(),
@@ -44,7 +44,7 @@ const AuthPrfPseudonymSimulatorBase = createSimulator<
  * AuthPrfPseudonym Simulator
  *
  * Each method is a thin pass-through to the mock's matching circuit. The
- * secret key comes from the private state.
+ * secret key is an argument.
  */
 export class AuthPrfPseudonymSimulator extends AuthPrfPseudonymSimulatorBase {
   static async create(
@@ -58,20 +58,23 @@ export class AuthPrfPseudonymSimulator extends AuthPrfPseudonymSimulatorBase {
   }
 
   /** @description `AuthPrfPseudonym.authenticate`. */
-  public authenticate(salt: Uint8Array): Promise<Caller> {
-    return this.circuits.impure.authenticate(salt);
+  public authenticate(
+    salt: Uint8Array,
+    secretKey: Uint8Array,
+  ): Promise<Caller> {
+    return this.circuits.impure.authenticate(salt, secretKey);
   }
 
   /** @description `AuthPrfPseudonym.authenticateForThisContract`. */
-  public authenticateForThisContract(): Promise<Caller> {
-    return this.circuits.impure.authenticateForThisContract();
+  public authenticateForThisContract(secretKey: Uint8Array): Promise<Caller> {
+    return this.circuits.impure.authenticateForThisContract(secretKey);
   }
 
   /** @description `AuthPrfPseudonym.deriveIdentifier`. */
   public deriveIdentifier(
-    secretKey: Uint8Array,
     salt: Uint8Array,
+    secretKey: Uint8Array,
   ): Promise<Identifier> {
-    return this.circuits.pure.deriveIdentifier(secretKey, salt);
+    return this.circuits.pure.deriveIdentifier(salt, secretKey);
   }
 }

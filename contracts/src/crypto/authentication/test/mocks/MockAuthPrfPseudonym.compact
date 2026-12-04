@@ -17,18 +17,18 @@ import "../../AuthPrfPseudonym" prefix AuthPrfPseudonym_;
 // ZKIR or proving keys for it, leaving the code evaluated but never proven.
 ledger _invocations: Counter;
 
-export circuit authenticate(salt: Bytes<32>): Caller {
+export circuit authenticate(salt: Bytes<32>, secretKey: Bytes<32>): Caller {
   _invocations.increment(1);
-  return disclose(AuthPrfPseudonym_authenticate(salt));
+  return disclose(AuthPrfPseudonym_authenticate(salt, secretKey));
 }
 
-export circuit authenticateForThisContract(): Caller {
-  return disclose(AuthPrfPseudonym_authenticateForThisContract());
+export circuit authenticateForThisContract(secretKey: Bytes<32>): Caller {
+  return disclose(AuthPrfPseudonym_authenticateForThisContract(secretKey));
 }
 
 export pure circuit deriveIdentifier(
-                      secretKey: Bytes<32>,
-                      salt: Bytes<32>
+                      salt: Bytes<32>,
+                      secretKey: Bytes<32>
                       ): Either<Bytes<32>, ContractAddress> {
-  return AuthPrfPseudonym_deriveIdentifier(secretKey, salt);
+  return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
 }

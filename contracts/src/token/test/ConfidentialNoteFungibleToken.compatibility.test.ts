@@ -20,26 +20,19 @@
  *
  * Never regenerate a value without deciding which of the three it is.
  *
- * PROVENANCE. Every value below is byte-identical under compiler 0.36.0 (CI,
- * language 0.28.0, runtime 0.21.0), 0.34.0 (language 0.26.0) and 0.31.1
- * (language 0.23.0, runtime 0.19.0). Digests, layout, and circuit surface alike.
+ * PROVENANCE. Every value below was recorded under compiler 0.36.0 (CI,
+ * language 0.28.0, runtime 0.21.0). Digests, layout, and circuit surface alike.
  *
- * Recorded, not asserted. Those compilers differ in name and agree on every byte,
- * so a pinned `compiler-version` would fail with nothing broken. The enforceable
- * pin is `.github/actions/setup/action.yml`. On a toolchain bump, rebuild under
- * both compilers and diff instead of assuming.
+ * Recorded, not asserted: a pinned `compiler-version` would fail on a toolchain
+ * bump with nothing broken. The enforceable pin is
+ * `.github/actions/setup/action.yml`. On a toolchain bump, rebuild under both
+ * compilers and diff instead of assuming.
  *
  * Circuit complexity (k, rows) is not pinned here; it needs a non-`SKIP_ZK`
  * build. See OpenZeppelin/compact-contracts#750.
  */
 
-import {
-  CompactTypeBytes,
-  CompactTypeVector,
-  degradeToTransient,
-  persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
   circuitSurface,
@@ -53,34 +46,24 @@ import type {
   Ledger,
   ProvableCircuits,
 } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { pureCircuits as core } from '../../../artifacts/token/test/mocks/MockConfidentialNoteFungibleToken/contract/index.js';
-import { ConfidentialNoteFungibleTokenSimulator } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
+import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import {
-  INSTANCE_SALT,
+  ALICE,
+  BOB,
+  labelledSeed,
+  pathFor,
+} from './ConfidentialNoteFungibleTokenTestUtils.js';
+import {
+  ConfidentialNoteFungibleTokenSimulator,
   type Note,
-} from './witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
+} from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/** A deterministic 32-byte secret key from a label. */
-const secretKey = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
-  sk.set(new TextEncoder().encode(label));
-  return sk;
-};
-
-const ALICE_SK = secretKey('ALICE');
-
-/** Every deployment here is constructed with this salt. */
-const SALT = INSTANCE_SALT;
-
-const ALICE = core.derivePk(ALICE_SK, SALT);
-const BOB = core.derivePk(secretKey('BOB'), SALT);
-
 /** Stands in for wallet randomness, the only non-deterministic mint input. */
-const FIXED_SEED = secretKey('FIXED-NONCE-SEED');
+const FIXED_SEED = labelledSeed('FIXED-NONCE-SEED');
 
 /** Lowercase `0x…` rendering, so a failed vector prints readably. */
 const hex = (bytes: Uint8Array): string =>
@@ -89,67 +72,59 @@ const hex = (bytes: Uint8Array): string =>
 /** The one note every digest below is taken over. */
 const NOTE: Note = { value: 100n, nonce: 7n };
 
+let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
+
+beforeAll(async () => {
+  utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
+});
+
 // ---------------------------------------------------------------------------
 // Digests
 // ---------------------------------------------------------------------------
 
 /**
- * Domain-separated hashes. The tags are permanent parts of the format:
- * `CNFT:pk`, `CNFT:commitment`, `CNFT:nullifier`, `CNFT:issued`,
- * `CNFT:nonce:core`, `CNFT:mint`, `CNFT:out`, `CNFT:change`. So is
- * each preimage's field order, and the binder every derived nonce is taken
- * over: the recipient for a mint, the consumed note's nullifier for a spend.
- *
- * `derivePk` hashes `(CNFT:pk, salt, sk)`, the circuits' salt being the
- * deployment's `_instanceSalt`. Pinned because every commitment is taken over
- * its output.
+ * Domain-separated hashes. The `CNFT:commitment`, `CNFT:nullifier` and
+ * `CNFT:issued` tags and each preimage's field order are wire format:
+ * changing one orphans every existing note.
  */
 describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
-  // Pure circuits: no deployment, so these run on either backend.
-
-  it('should derive the pinned pk from a known secret and salt', () => {
-    expect(core.derivePk(ALICE_SK, SALT)).toBe(
-      262435359501940701077170570879675701887870845687505442111448399011781289948n,
+  it('should commit a known note to the pinned digest', async () => {
+    expect(hex(await utils.commitOfField(NOTE, ALICE))).toBe(
+      '0x068859b75b0836a669483ca2bf97928e347d0226f7b21ae2d484bf2f86982003',
     );
   });
 
-  // The public modules publish `computeAccountId(sk) = H([sk])` as a ledger
-  // key, so an untagged `pk` would be one field reduction away from it.
-  it('should not collide with computeAccountId for the same secret', () => {
-    const accountId = persistentHash(
-      new CompactTypeVector(1, new CompactTypeBytes(32)),
-      [ALICE_SK],
-    );
-    expect(core.derivePk(ALICE_SK, SALT)).not.toBe(
-      degradeToTransient(accountId),
-    );
-  });
-
-  it('should derive distinct pks for one secret under distinct salts', () => {
-    expect(core.derivePk(ALICE_SK, SALT)).not.toBe(
-      core.derivePk(ALICE_SK, secretKey('OTHER-SALT')),
-    );
-  });
-
-  it('should commit a known note to the pinned digest', () => {
-    expect(hex(core.commitOf(NOTE, ALICE))).toBe(
-      '0xcbdb241e72e5c22f54c848203b2f525ae67dc6822fc0f350af92d9921742bd00',
-    );
-  });
-
-  it('should nullify a known note to the pinned digest', () => {
-    expect(hex(core.nullifierOf(NOTE))).toBe(
+  it('should nullify a known note to the pinned digest', async () => {
+    expect(hex(await utils.nullifierOf(NOTE))).toBe(
       '0xfb3222fcc782cf98276a6d821788f1b81a78aa14aca248290de1fda823c30f17',
     );
   });
+});
 
+// ---------------------------------------------------------------------------
+// Issued tag
+// ---------------------------------------------------------------------------
+
+/**
+ * The tag `_mintNote` reserves is computed inside the circuit, so this deploys
+ * and reads it back from the issued set.
+ */
+describe('ConfidentialNoteFungibleToken compatibility: issued tag', () => {
   // Same preimage shape as the nullifier under a different domain, so the pair
   // pins that the two tags cannot be read as one another.
-  it('should tag a known note to the pinned digest', () => {
-    expect(hex(core.issuedTagOf(NOTE))).toBe(
-      '0x27eaf0b7591acabab03a7b8f370edb87ced140a090678267592a272a812ae9e1',
+  it('should issue a known note under the pinned tag', async () => {
+    const token = await ConfidentialNoteFungibleTokenSimulator.create();
+    await token._mintNote(NOTE, ALICE);
+
+    const issued = (await token.getPublicState()).Core__issuedNonces;
+    const tag = Buffer.from(
+      '27eaf0b7591acabab03a7b8f370edb87ced140a090678267592a272a812ae9e1',
+      'hex',
     );
-    expect(core.issuedTagOf(NOTE)).not.toEqual(core.nullifierOf(NOTE));
+
+    expect(issued.size()).toBe(1n);
+    expect(issued.member(tag)).toBe(true);
+    expect(issued.member(await utils.nullifierOf(NOTE))).toBe(false);
   });
 });
 
@@ -158,6 +133,12 @@ describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
 // ---------------------------------------------------------------------------
 
 /**
+ * The nonce tag `CNFT:nonce:core` and its slots `CNFT:mint`, `CNFT:out` and
+ * `CNFT:change` are sender-side: changing them orphans nothing, so these
+ * vectors only catch accidental drift. Each also covers its binder: the
+ * recipient for a mint, the consumed note's nonce for a change note, and both
+ * for a transfer's recipient note.
+ *
  * These deploy, since nonce derivation happens inside a circuit. Worth the cost on
  * live too: it proves the deployed bytecode derives the same nonces as the local
  * artifact, which nothing else here checks.
@@ -165,33 +146,46 @@ describe('ConfidentialNoteFungibleToken compatibility: digests', () => {
 describe('ConfidentialNoteFungibleToken compatibility: nonce derivation', () => {
   let token: ConfidentialNoteFungibleTokenSimulator;
 
+  /** Alice spends `NOTE`, sending 30 to Bob. */
+  const transferKnownNote = async (): Promise<[Note, Note]> => {
+    await token._mintNote(NOTE, ALICE);
+    const path = await pathFor(
+      await token.getPublicState(),
+      (note, ownerPk) => utils.commitOfField(note, ownerPk),
+      NOTE,
+      ALICE,
+    );
+
+    return token._transfer(ALICE, BOB, 30n, NOTE, path, FIXED_SEED);
+  };
+
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenSimulator.create();
-    token.wallet.nonceSeed = FIXED_SEED;
   });
 
   it('should derive the pinned nonce for a minted note', async () => {
-    const minted = await token._mint(ALICE, 100n);
+    const minted = await token._mint(ALICE, 100n, FIXED_SEED);
 
     expect(minted.nonce).toBe(
-      83773517281668237013701764967495064806186604495330812658612081094756733863n,
+      310990882335818275255528696354992614663730741808204188223488561208148161540n,
     );
   });
 
+  it('should derive the pinned nonce for a transfer recipient note', async () => {
+    const [out] = await transferKnownNote();
+
+    expect(out.nonce).toBe(
+      137708808518800751314190759962263984006443576698292527316675022186389779913n,
+    );
+  });
+
+  // A different slot tag from the recipient note, which is why one reused seed
+  // still yields two distinct nonces.
   it('should derive the pinned nonce for a change note', async () => {
-    await token._mintNote(NOTE, ALICE);
-    token.wallet.secretKey = ALICE_SK;
-    token.wallet.inputNote = NOTE;
-    token.wallet.pathOverride = undefined;
-    token.wallet.nonceSeed = FIXED_SEED;
+    const [, change] = await transferKnownNote();
 
-    const [, change] = await token.transfer(BOB, 30n);
-
-    // A different slot tag from the output note, which is why one reused seed
-    // still yields two distinct nonces. The vector also covers the spend
-    // binder: it is taken over `NOTE`'s nullifier.
     expect(change.nonce).toBe(
-      77824219952240050540805526813721639986822092098692714850076464499317872093n,
+      132575093691875010006157095844422476004937787564662524211190565135442673584n,
     );
   });
 });
@@ -217,22 +211,8 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(contractInfo())).toStrictEqual([
       {
-        name: '_isInitialized',
-        index: 0,
-        exported: true,
-        storage: 'Cell',
-        type: { 'type-name': 'Boolean' },
-      },
-      {
-        name: '_instanceSalt',
-        index: 1,
-        exported: true,
-        storage: 'Cell',
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
-      {
         name: '_commitments',
-        index: 2,
+        index: 0,
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -240,14 +220,14 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
       },
       {
         name: '_nullifiers',
-        index: 3,
+        index: 1,
         exported: true,
         storage: 'Set',
         type: { 'type-name': 'Bytes', length: 32 },
       },
       {
         name: '_issuedNonces',
-        index: 4,
+        index: 2,
         exported: true,
         storage: 'Set',
         type: { 'type-name': 'Bytes', length: 32 },
@@ -258,9 +238,8 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
   /**
    * `proof` is the load-bearing flag: a circuit touching no ledger state has an
    * empty public transcript, gets no verifier key, and cannot be called on a
-   * deployed instance. `_inputNote` is in that class, which is why the
-   * functional suite skips it on live. Flipping one changes what a
-   * client may do without changing any behaviour a test would notice.
+   * deployed instance. Flipping one changes what a client may do without
+   * changing any behaviour a test would notice.
    *
    * Keyed on `Circuits`, the generated type, so TS rejects this table if a circuit
    * is added, removed, or renamed. Sorted by name because dispatch is by name.
@@ -271,17 +250,9 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
   > = {
     _burn: { pure: false, proof: true },
     _consumeNote: { pure: false, proof: true },
-    _inputNote: { pure: false, proof: false },
     _mint: { pure: false, proof: true },
     _mintNote: { pure: false, proof: true },
-    _spenderPk: { pure: false, proof: true },
     _transfer: { pure: false, proof: true },
-    burn: { pure: false, proof: true },
-    commitOf: { pure: true, proof: false },
-    derivePk: { pure: true, proof: false },
-    issuedTagOf: { pure: true, proof: false },
-    nullifierOf: { pure: true, proof: false },
-    transfer: { pure: false, proof: true },
   };
 
   it('should keep the pinned circuit surface', () => {
@@ -307,10 +278,7 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
       _consumeNote: true,
       _mint: true,
       _mintNote: true,
-      _spenderPk: true,
       _transfer: true,
-      burn: true,
-      transfer: true,
     };
 
     expect(provable).toStrictEqual(Object.keys(declared).sort());
@@ -330,8 +298,6 @@ describe('ConfidentialNoteFungibleToken compatibility: published surface', () =>
 
     const declared: Exhaustive<NameOf<Ledger>> = {
       Core__commitments: true,
-      Core__instanceSalt: true,
-      Core__isInitialized: true,
       Core__issuedNonces: true,
       Core__nullifiers: true,
     };
