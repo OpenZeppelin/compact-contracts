@@ -918,8 +918,12 @@ describe.skipIf(isLiveBackend())(
       const published = bytesIn(trace.transcript);
 
       expect(published).toContain(encoded(preset.nullifierOf(note)));
-      expect(published).not.toContain(encoded(ALICE.left));
-      expect(published).not.toContain(encoded(RECOVERY.left));
+      for (const account of [ALICE, RECOVERY]) {
+        expect(published).not.toContain(encoded(account.left));
+        for (const limb of limbsOf(account.left)) {
+          expect(fieldAppearsIn(published, limb)).toBe(false);
+        }
+      }
       expectSecretAbsent(trace, ISSUER_SK);
     });
 
