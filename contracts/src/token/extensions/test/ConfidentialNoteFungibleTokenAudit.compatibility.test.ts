@@ -95,16 +95,17 @@ const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 /**
- * The distinct `pad(32, "...")` literals in a source's code, in order of
- * appearance. Comments are skipped: a module header may carry an example tag.
+ * The distinct `pad(32, "...")` literals in a source's code, either quote, in
+ * order of appearance. Comments are skipped: a module header may carry an
+ * example tag.
  */
 const tagsOf = (source: string): string[] => [
   ...new Set(
     [
       ...codeLines(source)
         .join('\n')
-        .matchAll(/pad\(\s*32\s*,\s*"([^"]+)"\s*\)/g),
-    ].map(([, tag]) => tag),
+        .matchAll(/pad\(\s*32\s*,\s*(["'])(.+?)\1\s*\)/g),
+    ].map(([, , tag]) => tag),
   ),
 ];
 
