@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint64.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Uint64
+ * @description Division, remainder, square root, `min` and `max` on
+ * `Uint<64>`. The language has `+`, `-`, `*`, the comparisons and `as`
+ * casts, but no `/`, `%` or square root; this module supplies those.
+ *
+ * ```compact
+ * import "../math/Uint64" prefix Uint64_;
+ *
+ * export circuit share(amount: Uint<64>, total: Uint<64>): Uint<64> {
+ *   return Uint64_div(amount, Uint64_max(total, 1));
+ * }
+ * ```
+ *
+ * @dev Structure: hint and verify. A witness computes the result off-chain,
+ * its declared return type bounds it (the compiler range-checks every
+ * witness value), and an assert verifies it against the arguments. For
+ * `divRem` the checks `r < b` and `q * b + r == a` have exactly one solution
+ * when `b != 0`; for `sqrt` the checks `r * r <= n < (r + 1) * (r + 1)` have
+ * exactly one solution. A witness can therefore fail a call, never bend its
+ * result. The products are a `Uint<128>` in `divRem` and a `Uint<66>` in
+ * `sqrt`, far below the field modulus, so no check can wrap.
+ *
+ * @notice Security:
+ * - No trusted witnesses: a wrong quotient, remainder or root fails the
+ *   circuit with the module's own message, and a value outside the
+ *   witness's return type fails the compiler's range check.
+ * - A zero divisor fails `divRem`, `div`, `rem` and `isMultiple`.
+ * - `min` and `max` are pure: no witness, no failure path.
+ *
+ * @notice Caller duties:
+ * - Check `b != 0` before dividing if a zero divisor should produce a value
+ *   rather than fail the transaction.
+ * - Narrower operands are accepted by subtyping (`Uint<32>` is a `Uint<64>`);
+ *   a result narrows with `as`.
+ * - Checked `+`, `-` and the comparisons are native: `(a + b) as Uint<64>`,
+ *   `a - b`, `a < b`. Wrapping addition and subtraction are in `UintN<64>`.
+ *
+ * @notice Client-side duties:
+ * - Implement `wit_Uint64DivRem` as the integer quotient and remainder of
+ *   its arguments, and `wit_Uint64Sqrt` as the floor of the square root. Any
+ *   other value fails the transaction.
+ * - Both witnesses read only their arguments. A witness that reads the
+ *   caller's state reveals nothing more, since only one answer passes.
+ *
+ * @dev No ledger state.
+ *
+ * Supported Operations:
+ * - divRem(a, b): the quotient and remainder of `a / b`.
+ * - div(a, b): `a / b`, rounded down.
+ * - rem(a, b): `a mod b`.
+ * - isMultiple(a, b): whether `b` divides `a`.
+ * - sqrt(n): the floor of the square root of `n`.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
+ */
+module Uint64 {
+  /**
+   * @description The quotient and remainder of a division:
+   * `quotient * divisor + remainder == dividend` with `remainder < divisor`.
+   */
+  export struct DivRem {
+    quotient: Uint<64>,
+    remainder: Uint<64>
+  }
+
+  /**
+   * @witness wit_Uint64DivRem
+   * @description Returns the integer quotient and remainder of `a / b`.
+   * Called with `b != 0` only.
+   *
+   * @param {Uint<64>} a - The dividend.
+   * @param {Uint<64>} b - The divisor, never zero.
+   * @returns {DivRem} `{ quotient: a / b, remainder: a mod b }`. Any other
+   * pair fails `divRem`.
+   */
+  witness wit_Uint64DivRem(a: Uint<64>, b: Uint<64>): DivRem;
+
+  /**
+   * @witness wit_Uint64Sqrt
+   * @description Returns the floor of the square root of `n`.
+   *
+   * @param {Uint<64>} n - The radicand.
+   * @returns {Uint<32>} The largest `r` with `r * r <= n`. Any other value
+   * fails `sqrt`.
+   */
+  witness wit_Uint64Sqrt(n: Uint<64>): Uint<32>;
+
+  /**
+   * @description The quotient and remainder of `a / b`.
+   *
+   * @dev `remainder < b` and `quotient * b + remainder == a` pin both values:
+   * the first bounds the remainder, the second then fixes the quotient. The
+   * product is a `Uint<128>`, exact.
+   *
+   * @constraints k=9, rows=163
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
+   *
+   * @param {Uint<64>} a - The dividend.
+   * @param {Uint<64>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  export circuit divRem(a: Uint<64>, b: Uint<64>): DivRem {
+    assert(b != 0, "Uint64: division by zero");
+    const result = wit_Uint64DivRem(a, b);
+    assert(result.remainder < b, "Uint64: invalid remainder");
+    assert(result.quotient * b + result.remainder == a, "Uint64: invalid quotient");
+    return result;
+  }
+
+  /**
+   * @description `a / b`, rounded down.
+   *
+   * @constraints k=9, rows=142
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
+   *
+   * @param {Uint<64>} a - The dividend.
+   * @param {Uint<64>} b - The divisor.
+   * @returns {Uint<64>} The quotient.
+   */
+  export circuit div(a: Uint<64>, b: Uint<64>): Uint<64> {
+    return divRem(a, b).quotient;
+  }
+
+  /**
+   * @description `a mod b`.
+   *
+   * @constraints k=9, rows=142
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
+   *
+   * @param {Uint<64>} a - The dividend.
+   * @param {Uint<64>} b - The divisor.
+   * @returns {Uint<64>} The remainder, below `b`.
+   */
+  export circuit rem(a: Uint<64>, b: Uint<64>): Uint<64> {
+    return divRem(a, b).remainder;
+  }
+
+  /**
+   * @description Whether `b` divides `a`. Zero is a multiple of every
+   * non-zero `b`.
+   *
+   * @constraints k=9, rows=144
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
+   *
+   * @param {Uint<64>} a - The candidate multiple.
+   * @param {Uint<64>} b - The divisor.
+   * @returns {Boolean} `true` when `a mod b == 0`.
+   */
+  export circuit isMultiple(a: Uint<64>, b: Uint<64>): Boolean {
+    return rem(a, b) == 0;
+  }
+
+  /**
+   * @description The floor of the square root of `n`.
+   *
+   * @dev `root * root <= n` rejects an overestimate and
+   * `(root + 1) * (root + 1) > n` an underestimate. The root is a `Uint<32>`
+   * because the square root of any `Uint<64>` fits one, so the squares are a
+   * `Uint<64>` and a `Uint<66>`, exact.
+   *
+   * @constraints k=9, rows=106
+   *
+   * Requirements:
+   *
+   * - `wit_Uint64Sqrt` returns the floor of the square root of `n`.
+   *
+   * @param {Uint<64>} n - The radicand.
+   * @returns {Uint<32>} The largest `root` with `root * root <= n`.
+   */
+  export circuit sqrt(n: Uint<64>): Uint<32> {
+    const root = wit_Uint64Sqrt(n);
+    assert(root * root <= n, "Uint64: sqrt overestimate");
+    assert((root + 1) * (root + 1) > n, "Uint64: sqrt underestimate");
+    return root;
+  }
+
+  /**
+   * @description The smaller of `a` and `b`.
+   *
+   * @constraints k=9, rows=99
+   *
+   * @param {Uint<64>} a - The first operand.
+   * @param {Uint<64>} b - The second operand.
+   * @returns {Uint<64>} `a` when `a < b`, else `b`.
+   */
+  export pure circuit min(a: Uint<64>, b: Uint<64>): Uint<64> {
+    return a < b ? a : b;
+  }
+
+  /**
+   * @description The larger of `a` and `b`.
+   *
+   * @constraints k=9, rows=99
+   *
+   * @param {Uint<64>} a - The first operand.
+   * @param {Uint<64>} b - The second operand.
+   * @returns {Uint<64>} `b` when `a < b`, else `a`.
+   */
+  export pure circuit max(a: Uint<64>, b: Uint<64>): Uint<64> {
+    return a < b ? b : a;
+  }
+}
