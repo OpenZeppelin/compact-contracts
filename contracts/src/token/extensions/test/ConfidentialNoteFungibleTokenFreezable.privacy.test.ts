@@ -639,6 +639,28 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
+    // The wrapper takes any `Bytes<32>`. A zero-trimmed key changes width,
+    // not the operations.
+    it('should freeze any raw key with the same operations and its trimmed encoding', async () => {
+      const zeroKey = new Uint8Array(32);
+      const oneKey = Uint8Array.from({ length: 32 }, (_, i) =>
+        i === 31 ? 1 : 0,
+      );
+      const operations = shapeOf((await freezeTrace(oneKey)).transcript);
+
+      await fc.assert(
+        fc.asyncProperty(anyBytes32(), async (nf) => {
+          const trace = await freezeTrace(nf);
+
+          expect(shapeOf(trace.transcript)).toStrictEqual(operations);
+          expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
+            frozenKey(nf),
+          ]);
+        }),
+        { numRuns: 10, examples: [[zeroKey], [oneKey]] },
+      );
+    }, 60_000);
+
     // A frozen note cannot be spent, so the only spend a pending freeze can
     // shadow is one of an unfrozen note. Freezing another note moves nothing.
     it('should transfer with the same transcript while another note is frozen', async () => {
