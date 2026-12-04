@@ -39,8 +39,8 @@ pragma language_version >= 0.28.0;
  *
  * @notice Secret key:
  * - 32 bytes from a CSPRNG. A guessable key is found offline.
- * - No circuit checks it: the account it derives is the identity, so there
- *   is no earlier on-chain value to compare against.
+ * - Circuits check only that it is non-zero: the account it derives is the
+ *   identity, so there is no earlier on-chain value to compare against.
  * - Losing it loses the identity. Leaking it lets anyone impersonate the
  *   caller.
  *
@@ -80,13 +80,14 @@ module AuthPrfPseudonym {
    *
    * @param {Bytes<32>} salt - The per-deployment salt.
    * @param {Bytes<32>} secretKey - The caller's secret: 32 bytes from a
-   * CSPRNG. A guessable key is found offline.
+   * CSPRNG, not zero. A guessable key is found offline.
    * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left`.
    */
   export pure circuit deriveIdentifier(
                         salt: Bytes<32>,
                         secretKey: Bytes<32>
                         ): Identifier {
+    assert(secretKey != default<Bytes<32>>, "AuthPrfPseudonym: zero secret key");
     return left<Bytes<32>, ContractAddress>(
              PrfPseudonym_derivePseudonym<Bytes<32>>(
                pad(32, "AuthPrfPseudonym:identifier"),
@@ -100,7 +101,7 @@ module AuthPrfPseudonym {
    * @description Authenticates the caller under `salt`. The default entry
    * point: store a salt at deploy time and pass it in.
    *
-   * @constraints k=13, rows=3994
+   * @constraints k=13, rows=4024
    *
    * @warning Shared salt:
    * Two contracts with the same salt give one secret the same account on
@@ -111,7 +112,7 @@ module AuthPrfPseudonym {
    *
    * @param {Bytes<32>} salt - The per-deployment salt.
    * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
-   * CSPRNG, never disclosed.
+   * CSPRNG, not zero, never disclosed.
    * @return {Caller} - The authenticated caller.
    */
   export circuit authenticate(salt: Bytes<32>, secretKey: Bytes<32>): Caller {
@@ -124,7 +125,7 @@ module AuthPrfPseudonym {
    * @description Authenticates the caller under this contract's address,
    * `kernel.self()`. Needs no ledger state and no initialization argument.
    *
-   * @constraints k=13, rows=3911
+   * @constraints k=13, rows=3941
    *
    * @warning Not for constructor-named accounts:
    * The address does not exist while the deploy transaction is built, so no
@@ -132,7 +133,7 @@ module AuthPrfPseudonym {
    * Such a contract calls `authenticate` with a stored salt.
    *
    * @param {Bytes<32>} secretKey - The caller's secret key: 32 bytes from a
-   * CSPRNG, never disclosed.
+   * CSPRNG, not zero, never disclosed.
    * @return {Caller} - The authenticated caller.
    */
   export circuit authenticateForThisContract(secretKey: Bytes<32>): Caller {

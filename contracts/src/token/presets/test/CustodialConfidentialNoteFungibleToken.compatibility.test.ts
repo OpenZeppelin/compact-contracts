@@ -26,6 +26,7 @@
  * compilers and diff instead of assuming.
  */
 
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   CompactTypeBytes,
@@ -52,6 +53,7 @@ import { pureCircuits as preset } from '../../../../artifacts/token/presets/test
 import {
   AUDIT_KEY,
   CustodialConfidentialNoteFungibleTokenSimulator,
+  ENC_PK,
   type Identifier,
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
@@ -147,7 +149,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
   // the deployed bytecode derives what the pure circuit does.
   it('should install the pinned issuer and pass the gate for its secret', async () => {
     const token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ALICE_SK },
+      secretKey: ALICE_SK,
       issuerSalt: SALT,
     });
 
@@ -156,11 +158,19 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: accounts', () =>
       PINNED_ACCOUNT,
     );
     const recipient = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
-    await token.allow(recipient);
-    await token.addAuditor(AUDIT_KEY);
-    await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
-      value: 1n,
-    });
+    await token.allow(recipient, ALICE_SK);
+    await token.addAuditor(AUDIT_KEY, ALICE_SK);
+    await expect(
+      token.mint(
+        recipient,
+        ENC_PK,
+        1n,
+        await token.allowPathOf(recipient),
+        AUDIT_KEY,
+        ALICE_SK,
+        new Uint8Array(randomBytes(32)),
+      ),
+    ).resolves.toMatchObject({ value: 1n });
   });
 });
 
@@ -447,13 +457,19 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     addAuditor: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'auditKey', type: JUBJUB_POINT }],
+      arguments: [
+        { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
     allow: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'account', type: ACCOUNT }],
+      arguments: [
+        { name: 'account', type: ACCOUNT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
     burn: {
@@ -465,6 +481,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'path', type: PATH },
         { name: 'callerEncPk', type: JUBJUB_POINT },
         { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+        { name: 'secretSeed', type: BYTES_32 },
       ],
       'result-type': NOTE_TYPE,
     },
@@ -492,13 +510,17 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       arguments: [
         { name: 'account', type: ACCOUNT },
         { name: 'path', type: PATH },
+        { name: 'secretKey', type: BYTES_32 },
       ],
       'result-type': UNIT,
     },
     freeze: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'nullifier', type: BYTES_32 }],
+      arguments: [
+        { name: 'nullifier', type: BYTES_32 },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
     isFrozen: {
@@ -522,6 +544,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'value', type: UINT_128 },
         { name: 'recipientAllowPath', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+        { name: 'secretSeed', type: BYTES_32 },
       ],
       'result-type': NOTE_TYPE,
     },
@@ -553,7 +577,10 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     removeAuditor: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'auditKey', type: JUBJUB_POINT }],
+      arguments: [
+        { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
     seize: {
@@ -566,6 +593,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+        { name: 'secretSeed', type: BYTES_32 },
       ],
       'result-type': NOTE_TYPE,
     },
@@ -581,19 +610,27 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'path', type: PATH },
         { name: 'recipientAllowPath', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
+        { name: 'secretKey', type: BYTES_32 },
+        { name: 'secretSeed', type: BYTES_32 },
       ],
       'result-type': { 'type-name': 'Tuple', types: [NOTE_TYPE, NOTE_TYPE] },
     },
     transferOwnership: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'newOwner', type: ACCOUNT }],
+      arguments: [
+        { name: 'newOwner', type: ACCOUNT },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
     unfreeze: {
       pure: false,
       proof: true,
-      arguments: [{ name: 'nullifier', type: BYTES_32 }],
+      arguments: [
+        { name: 'nullifier', type: BYTES_32 },
+        { name: 'secretKey', type: BYTES_32 },
+      ],
       'result-type': UNIT,
     },
   };
@@ -606,12 +643,9 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     expect([...mock.circuits].sort(byName)).toStrictEqual(expected);
   });
 
-  // A wallet implements the witnesses by name, so names and types are surface.
-  it('should declare only the secret-key and seed witnesses', () => {
-    expect(mock.witnesses).toStrictEqual([
-      { name: 'wit_SecretKey', arguments: [], 'result type': BYTES_32 },
-      { name: 'wit_Seed', arguments: [], 'result type': BYTES_32 },
-    ]);
+  // The mock takes every secret as a circuit argument.
+  it('should declare no witnesses', () => {
+    expect(mock.witnesses).toStrictEqual([]);
   });
 
   /**
@@ -686,16 +720,31 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
   });
 
   /**
-   * The example re-exports every preset circuit. The mock's extra `inits`
-   * constructor argument is not in `contract-info.json`.
+   * The example re-exports every preset circuit and reads both secrets from
+   * witnesses, so its impure circuits are the mock's less the secret
+   * arguments. The mock's extra `inits` constructor argument is not in
+   * `contract-info.json`.
    */
-  it('should give the example the mock surface, witnesses and ledger', () => {
+  it('should give the example the mock surface less the secret arguments, the secret-key and seed witnesses, and the mock ledger', () => {
     const example = readContractInfo(EXAMPLE);
+    const withoutSecrets = mock.circuits.map((circuit) =>
+      circuit.pure
+        ? circuit
+        : {
+            ...circuit,
+            arguments: circuit.arguments.filter(
+              ({ name }) => name !== 'secretKey' && name !== 'secretSeed',
+            ),
+          },
+    );
 
     expect([...example.circuits].sort(byName)).toStrictEqual(
-      [...mock.circuits].sort(byName),
+      withoutSecrets.sort(byName),
     );
-    expect(example.witnesses).toStrictEqual(mock.witnesses);
+    expect(example.witnesses).toStrictEqual([
+      { name: 'wit_SecretKey', arguments: [], 'result type': BYTES_32 },
+      { name: 'wit_Seed', arguments: [], 'result type': BYTES_32 },
+    ]);
     expect(ledgerSlots(example)).toStrictEqual(ledgerSlots(mock));
   });
 });

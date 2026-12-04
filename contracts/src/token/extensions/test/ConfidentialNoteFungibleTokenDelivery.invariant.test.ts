@@ -29,11 +29,12 @@ import {
   type Delivery_Delivery as Delivery,
   type Ledger,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+import { freshSeed } from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
 import {
+  ConfidentialNoteFungibleTokenDeliveredSimulator,
   INSTANCE_SALT,
   type Note,
-} from './witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
+} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Parties
@@ -178,19 +179,48 @@ describe.skipIf(isLiveBackend())(
       model.notes[name].unshift({ ...note, spent: false });
     };
 
-    /** Points the next spend at `note`, as `name`. */
-    const spendAs = (name: Name, note: Note): void => {
-      delivered.wallet.secretKey = PARTIES[name].sk;
-      delivered.wallet.inputNote = note;
-    };
+    /** Sends `value` out of `note` as `name`, with the path the tree holds now. */
+    const transferAs = async (
+      name: Name,
+      note: Note,
+      recipient: Name,
+      value: bigint,
+    ): Promise<[]> =>
+      delivered.transfer(
+        PARTIES[recipient].pk,
+        PARTIES[recipient].encPk,
+        PARTIES[name].encPk,
+        value,
+        note,
+        await delivered.pathOf(note, PARTIES[name].pk),
+        PARTIES[name].sk,
+        freshSeed(),
+        freshSeed(),
+        freshSeed(),
+      );
+
+    /** Burns `value` from `note` as `name`, with the path the tree holds now. */
+    const burnAs = async (name: Name, note: Note, value: bigint): Promise<[]> =>
+      delivered.burn(
+        PARTIES[name].encPk,
+        value,
+        note,
+        await delivered.pathOf(note, PARTIES[name].pk),
+        PARTIES[name].sk,
+        freshSeed(),
+        freshSeed(),
+      );
 
     /** Deploys with `opening` minted to ALICE, and learns that note. */
     const deploy = async (opening: bigint): Promise<Model> => {
-      delivered = await ConfidentialNoteFungibleTokenDeliveredSimulator.create({
-        ownerPk: PARTIES.ALICE.pk,
-        ownerEncPk: PARTIES.ALICE.encPk,
-        value: opening,
-      });
+      delivered = await ConfidentialNoteFungibleTokenDeliveredSimulator.create(
+        INSTANCE_SALT,
+        PARTIES.ALICE.pk,
+        PARTIES.ALICE.encPk,
+        opening,
+        freshSeed(),
+        freshSeed(),
+      );
       const model: Model = {
         outputs: 1n,
         notes: { ALICE: [], BOB: [] },
@@ -233,7 +263,13 @@ describe.skipIf(isLiveBackend())(
     const step = async (op: Op, model: Model): Promise<void> => {
       if (op.kind === 'mint') {
         const to = PARTIES[op.to];
-        await delivered.mint(to.pk, to.encPk, op.value);
+        await delivered.mint(
+          to.pk,
+          to.encPk,
+          op.value,
+          freshSeed(),
+          freshSeed(),
+        );
 
         const [entry] = await entries();
         const minted = open(entry, op.to);
@@ -254,32 +290,20 @@ describe.skipIf(isLiveBackend())(
       }
       const input: Note = { value: held.value, nonce: held.nonce };
       const value = (input.value * op.pct) / 100n;
-      const sender = PARTIES[actor];
       const recipient = other(actor);
-      spendAs(actor, input);
 
       if (value > input.value) {
         await expectRejection(
           op.kind === 'transfer'
-            ? delivered.transfer(
-                PARTIES[recipient].pk,
-                PARTIES[recipient].encPk,
-                sender.encPk,
-                value,
-              )
-            : delivered.burn(sender.encPk, value),
+            ? transferAs(actor, input, recipient, value)
+            : burnAs(actor, input, value),
           'ConfidentialNoteFungibleToken: insufficient note value',
         );
         return;
       }
 
       if (op.kind === 'transfer') {
-        await delivered.transfer(
-          PARTIES[recipient].pk,
-          PARTIES[recipient].encPk,
-          sender.encPk,
-          value,
-        );
+        await transferAs(actor, input, recipient, value);
 
         // The change is delivered last, so it is the head.
         const [changeEntry, outEntry] = await entries();
@@ -291,7 +315,7 @@ describe.skipIf(isLiveBackend())(
         credit(model, recipient, out);
         credit(model, actor, change);
       } else {
-        await delivered.burn(sender.encPk, value);
+        await burnAs(actor, input, value);
 
         const [changeEntry] = await entries();
         const change = open(changeEntry, actor);
@@ -332,9 +356,8 @@ describe.skipIf(isLiveBackend())(
           // Each spent note, verbatim and as its owner: its commitment is still
           // in the tree, so the call reaches the nullifier check.
           for (const { owner, note } of model.spent) {
-            spendAs(owner, note);
             await expectRejection(
-              delivered.burn(PARTIES[owner].encPk, 0n),
+              burnAs(owner, note, 0n),
               'ConfidentialNoteFungibleToken: note already spent',
             );
           }

@@ -5,7 +5,7 @@
  * The probes drive the mock directly so every call keeps its `proofData`:
  *
  *   publicTranscript          the ledger operations the transaction publishes
- *   privateTranscriptOutputs  the witness answers, which stay on the prover
+ *   input                     the circuit arguments, which stay on the prover
  *
  * The issuer id is public by design, and the gate's transcript carries it as
  * the expected value of its read. The claims are that no secret reaches the
@@ -62,8 +62,6 @@ import {
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
   ISSUER_SALT,
   NOTE_SALT,
 } from './witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
@@ -93,12 +91,12 @@ const CALLER_ENC_PK = ecMulGenerator(777666555444333n);
 // need every input equal except the one secret under study.
 const SEED = secretKey('DIFFERENTIAL-SEED');
 
-/** The mock declares no private state; the wallet carries the secrets. */
+/** The mock declares no private state; every secret is a circuit argument. */
 type PrivateState = Record<string, never>;
 
 type Trace = {
   transcript: Op<AlignedValue>[];
-  privateOutputs: AlignedValue[];
+  input: AlignedValue;
 };
 
 /** Block time the probes deploy at, pinned so two runs agree on every input. */
@@ -109,17 +107,13 @@ const PROBE_TIME = 0;
  * `AUDIT_KEY` registered.
  */
 class Probe {
-  readonly wallet: CustodialWallet;
+  private secretKey: Uint8Array;
   private readonly contract: MockCustodial<PrivateState>;
   private readonly manager: CircuitContextManager<PrivateState>;
 
   private constructor(issuerSk: Uint8Array) {
-    this.wallet = { secretKey: issuerSk, nonceSeed: SEED };
-    this.contract = new MockCustodial<PrivateState>(
-      CustodialConfidentialNoteFungibleTokenWitnesses<Ledger, PrivateState>(
-        this.wallet,
-      ),
-    );
+    this.secretKey = issuerSk;
+    this.contract = new MockCustodial<PrivateState>({});
     this.manager = new CircuitContextManager<PrivateState>(
       this.contract,
       {},
@@ -161,13 +155,13 @@ class Probe {
       result,
       {
         transcript: proofData.publicTranscript,
-        privateOutputs: proofData.privateTranscriptOutputs,
+        input: proofData.input,
       },
     ];
   }
 
   actAs(sk: Uint8Array): void {
-    this.wallet.secretKey = sk;
+    this.secretKey = sk;
   }
 
   mint(recipientPk: Identifier, value: bigint): Promise<[Note, Trace]> {
@@ -179,6 +173,8 @@ class Probe {
         value,
         this.allowPathOf(recipientPk),
         AUDIT_KEY,
+        this.secretKey,
+        SEED,
       ),
     );
   }
@@ -199,6 +195,8 @@ class Probe {
         this.pathOf(note),
         this.allowPathOf(recipientPk),
         AUDIT_KEY,
+        this.secretKey,
+        SEED,
       ),
     );
   }
@@ -212,6 +210,8 @@ class Probe {
         this.pathOf(note),
         CALLER_ENC_PK,
         AUDIT_KEY,
+        this.secretKey,
+        SEED,
       ),
     );
   }
@@ -222,7 +222,7 @@ class Probe {
     recoveryPk: Identifier,
     issuerSk: Uint8Array = ISSUER_SK,
   ): Promise<[Note, Trace]> {
-    const targetPk = preset.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
+    const targetPk = preset.deriveIdentifier(NOTE_SALT, this.secretKey);
     const path = this.pathOf(note);
     this.actAs(issuerSk);
     return this.run((ctx) =>
@@ -234,33 +234,43 @@ class Probe {
         note,
         path,
         AUDIT_KEY,
+        this.secretKey,
+        SEED,
       ),
     );
   }
 
   addAuditor(key: JubjubPoint): Promise<[[], Trace]> {
-    return this.run((ctx) => this.contract.impureCircuits.addAuditor(ctx, key));
+    return this.run((ctx) =>
+      this.contract.impureCircuits.addAuditor(ctx, key, this.secretKey),
+    );
   }
 
   removeAuditor(key: JubjubPoint): Promise<[[], Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.removeAuditor(ctx, key),
+      this.contract.impureCircuits.removeAuditor(ctx, key, this.secretKey),
     );
   }
 
   transferOwnership(newOwner: Identifier): Promise<[[], Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.transferOwnership(ctx, newOwner),
+      this.contract.impureCircuits.transferOwnership(
+        ctx,
+        newOwner,
+        this.secretKey,
+      ),
     );
   }
 
   allow(account: Identifier): Promise<[[], Trace]> {
-    return this.run((ctx) => this.contract.impureCircuits.allow(ctx, account));
+    return this.run((ctx) =>
+      this.contract.impureCircuits.allow(ctx, account, this.secretKey),
+    );
   }
 
   freeze(nullifier: Uint8Array): Promise<[[], Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.freeze(ctx, nullifier),
+      this.contract.impureCircuits.freeze(ctx, nullifier, this.secretKey),
     );
   }
 
@@ -277,7 +287,7 @@ class Probe {
 
   /** The path entries of `note` under the acting secret's note key. */
   private pathOf(note: Note): MerkleTreePathEntry[] {
-    const owner = preset.deriveIdentifier(NOTE_SALT, this.wallet.secretKey);
+    const owner = preset.deriveIdentifier(NOTE_SALT, this.secretKey);
     const path = this.state.Token__commitments.findPathForLeaf(
       preset.commitOf(note, owner),
     );
@@ -544,7 +554,7 @@ describe.skipIf(isLiveBackend())(
       expect(bytesIn(trace.transcript)).toContain(
         encoded(preset.deriveIdentifier(ISSUER_SALT, ISSUER_SK).left),
       );
-      expect(bytesIn(trace.privateOutputs)).toContain(encoded(ISSUER_SK));
+      expect(bytesIn(trace.input)).toContain(encoded(ISSUER_SK));
     });
 
     it('should publish nothing from the issuer secret on a mint, for any secret', async () => {
@@ -659,7 +669,7 @@ describe.skipIf(isLiveBackend())(
 
         expectSecretAbsent(trace, ALICE_SK);
         expect(bytesIn(trace.transcript)).not.toContain(encoded(BOB.left));
-        expect(bytesIn(trace.privateOutputs)).toContain(encoded(ALICE_SK));
+        expect(bytesIn(trace.input)).toContain(encoded(ALICE_SK));
       },
     );
   },
@@ -1514,13 +1524,21 @@ describe.runIf(isLiveBackend())(
       const secret = liveSecret();
       const token =
         await CustodialConfidentialNoteFungibleTokenSimulator.create({
-          wallet: { secretKey: secret },
+          secretKey: secret,
         });
-      await token.allow(ALICE);
-      await token.addAuditor(AUDIT_KEY);
+      await token.allow(ALICE, secret);
+      await token.addAuditor(AUDIT_KEY, secret);
 
       const from = await indexerHead();
-      await token.mint(ALICE, 100n);
+      await token.mint(
+        ALICE,
+        ENC_PK,
+        100n,
+        await token.allowPathOf(ALICE),
+        AUDIT_KEY,
+        secret,
+        liveSecret(),
+      );
       const wire = await wireOf(token, from, 'mint');
 
       expectNotOnWire(wire, secret);
@@ -1534,11 +1552,14 @@ describe.runIf(isLiveBackend())(
       const next = liveSecret();
       const token =
         await CustodialConfidentialNoteFungibleTokenSimulator.create({
-          wallet: { secretKey: secret },
+          secretKey: secret,
         });
 
       const from = await indexerHead();
-      await token.transferOwnership(preset.deriveIdentifier(ISSUER_SALT, next));
+      await token.transferOwnership(
+        preset.deriveIdentifier(ISSUER_SALT, next),
+        secret,
+      );
       const wire = await wireOf(token, from, 'transferOwnership');
 
       expectNotOnWire(wire, secret);

@@ -1,3 +1,4 @@
+import { getRandomValues } from 'node:crypto';
 import {
   ecMulGenerator,
   type JubjubPoint,
@@ -20,14 +21,8 @@ import {
   type Token_RecoveredRecord,
 } from '../../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
-  type CustodialConfidentialNoteFungibleTokenPrivateState,
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  createCustodialWallet,
-  type ICustodialConfidentialNoteFungibleTokenWitnesses,
   ISSUER_SALT,
   NOTE_SALT,
-  CustodialConfidentialNoteFungibleTokenPrivateState as PrivateState,
 } from '../witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
@@ -55,21 +50,23 @@ export const EK_SCALAR = 555444333222111n;
 /** `g^EK_SCALAR`, the encryption key every note-creating call passes by default. */
 export const ENC_PK: JubjubPoint = ecMulGenerator(EK_SCALAR);
 
-type Ledger = ReturnType<typeof ledger>;
+/** An all-zero allowlist path, for an account with no live leaf. */
+export const UNLISTED_PATH: MerkleTreePathEntry[] = Array.from(
+  { length: 32 },
+  () => ({
+    sibling: { field: 0n },
+    goes_left: false,
+  }),
+);
 
-/** The path `mint` and `transfer` default to for an unlisted account. */
-const UNLISTED_PATH: MerkleTreePathEntry[] = Array.from({ length: 32 }, () => ({
-  sibling: { field: 0n },
-  goes_left: false,
-}));
-type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
-  Ledger,
-  CustodialConfidentialNoteFungibleTokenPrivateState
->;
-type Options = SimulatorOptions<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
-  Witnesses
->;
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
+
+type Ledger = ReturnType<typeof ledger>;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 type CustodialArgs = readonly [
   issuer: Identifier,
@@ -79,17 +76,14 @@ type CustodialArgs = readonly [
 ];
 
 const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockCustodial<CustodialConfidentialNoteFungibleTokenPrivateState>,
+  ReturnType<typeof Witnesses>,
+  MockCustodial<PrivateState>,
   CustodialArgs
 >({
-  contractFactory: (witnesses) =>
-    new MockCustodial<CustodialConfidentialNoteFungibleTokenPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockCustodial<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: (issuer, issuerSalt, noteSalt, inits) => [
     issuer,
     issuerSalt,
@@ -97,118 +91,88 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
     inits,
   ],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
-      createCustodialWallet(),
-    ),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockCustodialConfidentialNoteFungibleToken',
 });
 
 /**
  * CustodialConfidentialNoteFungibleToken simulator.
  *
- * The caller's secret and the seed are witness inputs: set them on
- * {@link wallet}. The secret acts as the issuer in `mint`, `seize`,
- * `addAuditor`, `removeAuditor`, `allow`, `disallow`, `freeze`, `unfreeze`
- * and `transferOwnership`, and as a holder in
- * `transfer` and `burn`. A spend takes the note and its path entries as
- * arguments, see {@link pathOf}. `mint` and `transfer` also take the
- * recipient's allowlist path, see {@link allowPathOf}. `mint`, `transfer`,
- * `burn` and `seize` pass {@link auditKey} unless given another key. Nothing
- * registers it: a spec calls {@link addAuditor} in its setup. Every
- * encryption key defaults to {@link defaultEncPk} and comes last, after
- * `auditKey`.
+ * Each method is a thin pass-through to the mock's matching circuit, with the
+ * same parameters in the same order. The caller's secret and the seed are
+ * arguments: a spec acts as any secret by passing it. A spend takes the note
+ * and its path entries, see {@link pathOf}. `mint` and `transfer` take the
+ * recipient's allowlist path, see {@link allowPathOf}. Nothing registers an
+ * auditor: a spec calls {@link addAuditor} in its setup.
  */
 export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialConfidentialNoteFungibleTokenSimulatorBase {
-  /** The private inputs the witnesses answer with. Mutate between calls. */
-  public wallet!: CustodialWallet;
-
-  /** The key note-creating calls record to by default. Mutate between calls. */
-  public auditKey: JubjubPoint = AUDIT_KEY;
-
-  /** The key every delivery goes to by default. Mutate between calls. */
-  public defaultEncPk: JubjubPoint = ENC_PK;
-
   /**
-   * @param options Standard simulator options, plus a `wallet` to reuse across
-   * deployments, both salts (default {@link ISSUER_SALT} and
-   * {@link NOTE_SALT}), the `issuer` (default: the wallet's account under the
-   * issuer salt) and `inits`, the number of `initialize` calls the
-   * constructor makes (default 1). Passing `options.witnesses` takes over
-   * witness wiring entirely and leaves {@link wallet} disconnected.
+   * @param options Standard simulator options, plus both salts (default
+   * {@link ISSUER_SALT} and {@link NOTE_SALT}), the `issuer` (default: the
+   * account of `secretKey` under the issuer salt, a fresh random secret when
+   * none is given) and `inits`, the number of `initialize` calls the
+   * constructor makes (default 1).
    */
   static async create(
     options: Options & {
-      wallet?: CustodialWallet;
+      secretKey?: Uint8Array;
       issuer?: Identifier;
       issuerSalt?: Uint8Array;
       noteSalt?: Uint8Array;
       inits?: bigint;
     } = {},
   ): Promise<CustodialConfidentialNoteFungibleTokenSimulator> {
-    const {
-      wallet: givenWallet,
-      issuer,
-      issuerSalt,
-      noteSalt,
-      inits,
-      ...rest
-    } = options;
-    const wallet = givenWallet ?? createCustodialWallet();
+    const { secretKey, issuer, issuerSalt, noteSalt, inits, ...rest } = options;
     const salt = issuerSalt ?? ISSUER_SALT;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create(
+    return (await super.create(
       [
-        issuer ?? pureCircuits.deriveIdentifier(salt, wallet.secretKey),
+        issuer ??
+          pureCircuits.deriveIdentifier(
+            salt,
+            secretKey ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),
+          ),
         salt,
         noteSalt ?? NOTE_SALT,
         inits ?? 1n,
       ],
-      {
-        ...rest,
-        witnesses:
-          rest.witnesses ??
-          CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet),
-      },
+      rest,
     )) as CustodialConfidentialNoteFungibleTokenSimulator;
-    simulator.wallet = wallet;
-    return simulator;
   }
 
-  /**
-   * Mints `value` to the listed `recipientPk`. Gated by the issuer secret.
-   * `recipientAllowPath` defaults to {@link defaultAllowPathOf}.
-   */
-  public async mint(
+  /** Mints `value` to the listed `recipientPk`. Gated by the issuer secret. */
+  public mint(
     recipientPk: Identifier,
+    recipientEncPk: JubjubPoint,
     value: bigint,
-    recipientAllowPath?: MerkleTreePathEntry[],
-    auditKey: JubjubPoint = this.auditKey,
-    recipientEncPk: JubjubPoint = this.defaultEncPk,
+    recipientAllowPath: MerkleTreePathEntry[],
+    auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
     return this.circuits.impure.mint(
       recipientPk,
       recipientEncPk,
       value,
-      recipientAllowPath ?? (await this.defaultAllowPathOf(recipientPk)),
+      recipientAllowPath,
       auditKey,
+      secretKey,
+      secretSeed,
     );
   }
 
-  /**
-   * Spends the caller's `note` into a listed recipient's note plus change.
-   * `recipientAllowPath` defaults to {@link defaultAllowPathOf}.
-   */
-  public async transfer(
+  /** Spends the caller's `note` into a listed recipient's note plus change. */
+  public transfer(
     recipientPk: Identifier,
+    recipientEncPk: JubjubPoint,
+    callerEncPk: JubjubPoint,
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
-    recipientAllowPath?: MerkleTreePathEntry[],
-    auditKey: JubjubPoint = this.auditKey,
-    recipientEncPk: JubjubPoint = this.defaultEncPk,
-    callerEncPk: JubjubPoint = this.defaultEncPk,
+    recipientAllowPath: MerkleTreePathEntry[],
+    auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[Note, Note]> {
     return this.circuits.impure.transfer(
       recipientPk,
@@ -217,8 +181,10 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       value,
       note,
       path,
-      recipientAllowPath ?? (await this.defaultAllowPathOf(recipientPk)),
+      recipientAllowPath,
       auditKey,
+      secretKey,
+      secretSeed,
     );
   }
 
@@ -227,10 +193,20 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
-    auditKey: JubjubPoint = this.auditKey,
-    callerEncPk: JubjubPoint = this.defaultEncPk,
+    callerEncPk: JubjubPoint,
+    auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path, callerEncPk, auditKey);
+    return this.circuits.impure.burn(
+      value,
+      note,
+      path,
+      callerEncPk,
+      auditKey,
+      secretKey,
+      secretSeed,
+    );
   }
 
   /**
@@ -240,10 +216,12 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   public seize(
     targetPk: Identifier,
     recoveryPk: Identifier,
+    recoveryEncPk: JubjubPoint,
     note: Note,
     path: MerkleTreePathEntry[],
-    auditKey: JubjubPoint = this.auditKey,
-    recoveryEncPk: JubjubPoint = this.defaultEncPk,
+    auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
     return this.circuits.impure.seize(
       targetPk,
@@ -252,40 +230,46 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       note,
       path,
       auditKey,
+      secretKey,
+      secretSeed,
     );
   }
 
   /** Registers `auditKey`. Gated by the issuer secret. */
-  public addAuditor(auditKey: JubjubPoint): Promise<[]> {
-    return this.circuits.impure.addAuditor(auditKey);
+  public addAuditor(auditKey: JubjubPoint, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.addAuditor(auditKey, secretKey);
   }
 
   /** Drops `auditKey` and its records. Gated by the issuer secret. */
-  public removeAuditor(auditKey: JubjubPoint): Promise<[]> {
-    return this.circuits.impure.removeAuditor(auditKey);
+  public removeAuditor(
+    auditKey: JubjubPoint,
+    secretKey: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.removeAuditor(auditKey, secretKey);
   }
 
   /** Adds `account` to the allowlist. Gated by the issuer secret. */
-  public allow(account: Identifier): Promise<[]> {
-    return this.circuits.impure.allow(account);
+  public allow(account: Identifier, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.allow(account, secretKey);
   }
 
   /** Removes `account`, whose leaf `path` proves. Gated by the issuer secret. */
   public disallow(
     account: Identifier,
     path: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure.disallow(account, path);
+    return this.circuits.impure.disallow(account, path, secretKey);
   }
 
   /** Freezes the note with this nullifier. Gated by the issuer secret. */
-  public freeze(nullifier: Uint8Array): Promise<[]> {
-    return this.circuits.impure.freeze(nullifier);
+  public freeze(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.freeze(nullifier, secretKey);
   }
 
   /** Unfreezes the note with this nullifier. Gated by the issuer secret. */
-  public unfreeze(nullifier: Uint8Array): Promise<[]> {
-    return this.circuits.impure.unfreeze(nullifier);
+  public unfreeze(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.unfreeze(nullifier, secretKey);
   }
 
   /** Whether the note with this nullifier is frozen. */
@@ -294,8 +278,11 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   }
 
   /** Hands the issuer role to `newOwner`. Gated by the issuer secret. */
-  public transferOwnership(newOwner: Identifier): Promise<[]> {
-    return this.circuits.impure.transferOwnership(newOwner);
+  public transferOwnership(
+    newOwner: Identifier,
+    secretKey: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.transferOwnership(newOwner, secretKey);
   }
 
   /** The current issuer id. */
@@ -387,7 +374,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
    * so a call for an unlisted account still reaches the circuit and fails
    * there.
    */
-  private async defaultAllowPathOf(
+  public async defaultAllowPathOf(
     account: Identifier,
   ): Promise<MerkleTreePathEntry[]> {
     return (await this.findAllowPath(account)) ?? UNLISTED_PATH;

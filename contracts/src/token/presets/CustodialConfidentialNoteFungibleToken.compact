@@ -264,6 +264,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
    * - `recipientEncPk` is not the identity point.
@@ -318,6 +319,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
    * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
@@ -392,6 +394,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
    * - `note` is not frozen.
@@ -445,6 +448,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `note` is committed under the canonical form of `targetPk` and unspent.
    * - `path` leads from its commitment to a root the tree recognizes.
@@ -504,6 +508,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `account` is not the zero account and is not already listed.
    *
@@ -526,6 +531,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `path` leads from `leafOf(account)` to a recognized allowlist root.
    *
@@ -554,6 +560,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    *
    * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
@@ -574,6 +581,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    *
    * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
@@ -593,6 +601,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `auditKey` is not the identity point and is not registered.
    *
@@ -616,6 +625,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    *
    * @param {JubjubPoint} auditKey - The key to remove.
@@ -651,6 +661,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * Requirements:
    *
    * - Contract is initialized.
+   * - The secret key is not zero.
    * - The caller is the issuer.
    * - `newOwner` is not a ContractAddress and not zero.
    *
@@ -687,7 +698,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * `_noteSalt` for a note-owner key and `_issuerSalt` for an issuer id.
    *
    * @param {Bytes<32>} salt - `_noteSalt` or `_issuerSalt`.
-   * @param {Bytes<32>} secretKey - The secret: 32 bytes from a CSPRNG.
+   * @param {Bytes<32>} secretKey - The secret: 32 bytes from a CSPRNG, not
+   * zero.
    * @return {Either<Bytes<32>, ContractAddress>} - The account.
    */
   export pure circuit deriveIdentifier(

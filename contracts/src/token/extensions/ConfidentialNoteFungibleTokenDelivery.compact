@@ -158,7 +158,7 @@ module ConfidentialNoteFungibleTokenDelivery {
    * `EcdhMask` pads, one `_deliveries` entry. Call it beside the core's note
    * creation, once per output and intended key.
    *
-   * @constraints k=15, rows=21765
+   * @constraints k=15, rows=21787
    *
    * @warning No authorization:
    * The composer gates who may call this.

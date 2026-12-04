@@ -61,7 +61,7 @@ const ENC_PK = ecMulGenerator(EK);
 const SLOT = bytes32('CNFT:delivery:golden');
 const NOTE = { value: 100n, nonce: 7n };
 
-/** `_deliver(ENC_PK, 100, 7, SLOT)` under `FIXED_SEED`. */
+/** `_deliver(ENC_PK, 100, 7, SLOT, FIXED_SEED)`. */
 const PINNED_ENTRY: Delivery = {
   ephemeralPk: {
     x: 30162557315629923765645170134939831071584295410279276140748480563255907254279n,
@@ -114,15 +114,13 @@ describe('ConfidentialNoteFungibleTokenDelivery compatibility: wire format', () 
   let token: ConfidentialNoteFungibleTokenDeliverySimulator;
 
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenDeliverySimulator.create({
-      wallet: { deliverySeed: FIXED_SEED },
-    });
+    token = await ConfidentialNoteFungibleTokenDeliverySimulator.create();
   });
 
   // Deploys, since the pad runs inside a circuit. On live it proves the
   // deployed bytecode pads as the local artifact does.
   it('should pad a known note to the pinned entry', async () => {
-    await token._deliver(ENC_PK, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_PK, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
     const [entry] = [...(await token.getPublicState()).Delivery__deliveries];
 
     expect(entry).toStrictEqual(PINNED_ENTRY);

@@ -12,7 +12,12 @@
  * run twice there.
  */
 
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { randomBytes } from 'node:crypto';
+import {
+  ecMulGenerator,
+  type JubjubPoint,
+  type MerkleTreePathEntry,
+} from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -21,14 +26,20 @@ import { pureCircuits as preset } from '../../../../artifacts/token/presets/test
 import {
   AUDIT_KEY,
   CustodialConfidentialNoteFungibleTokenSimulator,
+  ENC_PK,
+  type Identifier,
+  type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type
 // ---------------------------------------------------------------------------
 
-/** `Bytes<32>`, the declared width of a secret. */
-const secret = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
+/** A `Bytes<32>` secret key `authenticate` accepts: anything but zero. */
+const secret = () =>
+  fc
+    .uint8Array({ minLength: 32, maxLength: 32 })
+    .filter((bytes) => bytes.some((byte) => byte !== 0));
 
 /** A `Bytes<32>` salt `initialize` accepts on its own: anything but zero. */
 const salt = () =>
@@ -37,6 +48,9 @@ const salt = () =>
     .filter((bytes) => bytes.some((byte) => byte !== 0));
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 25;
 
@@ -51,6 +65,8 @@ const ERR = {
   notAllowed: 'AllowlistPrivate: account not allowed',
 } as const;
 
+type Token = CustodialConfidentialNoteFungibleTokenSimulator;
+
 /** Deploys with `sk` as the issuer under the given salts and registers `AUDIT_KEY`. */
 const deploy = async (
   sk: Uint8Array,
@@ -58,13 +74,67 @@ const deploy = async (
   noteSalt: Uint8Array,
 ) => {
   const token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-    wallet: { secretKey: sk },
+    secretKey: sk,
     issuerSalt,
     noteSalt,
   });
-  await token.addAuditor(AUDIT_KEY);
+  await token.addAuditor(AUDIT_KEY, sk);
   return token;
 };
+
+/**
+ * Mints as `sk` to `recipient`'s current allowlist path, an all-zero one when
+ * unlisted, recording to `AUDIT_KEY` and delivering to `ENC_PK`.
+ */
+const mintAs = async (
+  token: Token,
+  recipient: Identifier,
+  value: bigint,
+  sk: Uint8Array,
+): Promise<Note> =>
+  token.mint(
+    recipient,
+    ENC_PK,
+    value,
+    await token.defaultAllowPathOf(recipient),
+    AUDIT_KEY,
+    sk,
+    freshSeed(),
+  );
+
+/** Burns as `sk`, recording to `AUDIT_KEY` and delivering the change to `ENC_PK`. */
+const burnAs = (
+  token: Token,
+  value: bigint,
+  note: Note,
+  path: MerkleTreePathEntry[],
+  sk: Uint8Array,
+): Promise<Note> =>
+  token.burn(value, note, path, ENC_PK, AUDIT_KEY, sk, freshSeed());
+
+/** Transfers as `sk` to `recipient`'s current allowlist path, recording to `AUDIT_KEY`. */
+const transferAs = async (
+  token: Token,
+  recipient: Identifier,
+  value: bigint,
+  note: Note,
+  path: MerkleTreePathEntry[],
+  sk: Uint8Array,
+  recipientEncPk: JubjubPoint = ENC_PK,
+  callerEncPk: JubjubPoint = ENC_PK,
+): Promise<[Note, Note]> =>
+  token.transfer(
+    recipient,
+    recipientEncPk,
+    callerEncPk,
+    value,
+    note,
+    path,
+    await token.defaultAllowPathOf(recipient),
+    AUDIT_KEY,
+    sk,
+    freshSeed(),
+  );
 
 // ---------------------------------------------------------------------------
 // deriveIdentifier
@@ -145,13 +215,17 @@ describe(
             fc.pre(hex(sk) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(sk, a, b);
             const recipient = preset.deriveIdentifier(b, other);
-            await token.allow(recipient);
+            await token.allow(recipient, sk);
 
-            await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
+            await expect(
+              mintAs(token, recipient, 1n, sk),
+            ).resolves.toMatchObject({
               value: 1n,
             });
-            token.wallet.secretKey = other;
-            await expectRejection(token.mint(recipient, 1n), ERR.notOwner);
+            await expectRejection(
+              mintAs(token, recipient, 1n, other),
+              ERR.notOwner,
+            );
           },
         ),
         { numRuns: PROPERTY_RUNS },
@@ -164,14 +238,13 @@ describe(
           fc.pre(hex(a) !== hex(b));
           const token =
             await CustodialConfidentialNoteFungibleTokenSimulator.create({
-              wallet: { secretKey: sk },
               issuerSalt: a,
               noteSalt: b,
               issuer: preset.deriveIdentifier(b, sk),
             });
 
           await expectRejection(
-            token.mint(preset.deriveIdentifier(b, sk), 1n),
+            mintAs(token, preset.deriveIdentifier(b, sk), 1n, sk),
             ERR.notOwner,
           );
         }),
@@ -190,13 +263,17 @@ describe(
             fc.pre(hex(sk) !== hex(next) && hex(a) !== hex(b));
             const token = await deploy(sk, a, b);
             const recipient = preset.deriveIdentifier(b, next);
-            await token.allow(recipient);
+            await token.allow(recipient, sk);
 
-            await token.transferOwnership(preset.deriveIdentifier(a, next));
+            await token.transferOwnership(preset.deriveIdentifier(a, next), sk);
 
-            await expectRejection(token.mint(recipient, 1n), ERR.notOwner);
-            token.wallet.secretKey = next;
-            await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
+            await expectRejection(
+              mintAs(token, recipient, 1n, sk),
+              ERR.notOwner,
+            );
+            await expect(
+              mintAs(token, recipient, 1n, next),
+            ).resolves.toMatchObject({
               value: 1n,
             });
           },
@@ -227,17 +304,17 @@ describe(
             fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(issuer, a, b);
             const owner = preset.deriveIdentifier(b, holder);
-            await token.allow(owner);
-            const note = await token.mint(owner, 100n);
+            await token.allow(owner, issuer);
+            const note = await mintAs(token, owner, 100n, issuer);
             const path = await token.pathOf(note, owner);
 
-            token.wallet.secretKey = other;
             await expectRejection(
-              token.burn(100n, note, path),
+              burnAs(token, 100n, note, path, other),
               ERR.rootNotRecognized,
             );
-            token.wallet.secretKey = holder;
-            await expect(token.burn(100n, note, path)).resolves.toMatchObject({
+            await expect(
+              burnAs(token, 100n, note, path, holder),
+            ).resolves.toMatchObject({
               value: 0n,
             });
           },
@@ -277,19 +354,18 @@ describe(
             const token = await deploy(ISSUER_SK, ISSUER_SALT, NOTE_SALT);
             const sender = preset.deriveIdentifier(NOTE_SALT, holder);
             const recipient = preset.deriveIdentifier(NOTE_SALT, RECIPIENT_SK);
-            await token.allow(sender);
-            await token.allow(recipient);
-            const note = await token.mint(sender, 100n);
+            await token.allow(sender, ISSUER_SK);
+            await token.allow(recipient, ISSUER_SK);
+            const note = await mintAs(token, sender, 100n, ISSUER_SK);
             const path = await token.pathOf(note, sender);
-            token.wallet.secretKey = holder;
 
-            const [out, change] = await token.transfer(
+            const [out, change] = await transferAs(
+              token,
               recipient,
               value,
               note,
               path,
-              undefined,
-              AUDIT_KEY,
+              holder,
               ecMulGenerator(recipientEk),
               ecMulGenerator(senderEk),
             );
@@ -344,30 +420,34 @@ describe(
               const token = await deploy(issuer, a, b);
               const holderPk = preset.deriveIdentifier(b, holder);
               const recipient = preset.deriveIdentifier(b, other);
-              await token.allow(holderPk);
-              const note = await token.mint(holderPk, 100n);
-              if (listState !== 'never') await token.allow(recipient);
+              await token.allow(holderPk, issuer);
+              const note = await mintAs(token, holderPk, 100n, issuer);
+              if (listState !== 'never') await token.allow(recipient, issuer);
               if (listState === 'removed' || listState === 'relisted') {
                 await token.disallow(
                   recipient,
                   await token.allowPathOf(recipient),
+                  issuer,
                 );
               }
-              if (listState === 'relisted') await token.allow(recipient);
+              if (listState === 'relisted') {
+                await token.allow(recipient, issuer);
+              }
               const listed = listState === 'listed' || listState === 'relisted';
 
-              const minted = token.mint(recipient, 1n);
+              const minted = mintAs(token, recipient, 1n, issuer);
               if (listed) {
                 await expect(minted).resolves.toMatchObject({ value: 1n });
               } else {
                 await expectRejection(minted, ERR.notAllowed);
               }
-              token.wallet.secretKey = holder;
-              const sent = token.transfer(
+              const sent = transferAs(
+                token,
                 recipient,
                 1n,
                 note,
                 await token.pathOf(note, holderPk),
+                holder,
               );
               if (listed) {
                 await expect(sent).resolves.toHaveLength(2);

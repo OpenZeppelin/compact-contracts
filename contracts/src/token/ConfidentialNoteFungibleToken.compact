@@ -386,7 +386,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * @description Mints a note of `value` to `recipientPk` with a core-derived
    * nonce and returns it.
    *
-   * @constraints k=14, rows=15845
+   * @constraints k=14, rows=15867
    *
    * @notice Hidden amount and recipient:
    * The entry point makes the mint public; the amount and the recipient stay
@@ -495,7 +495,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * spends the note and re-issues only the change with a core-derived nonce,
    * so `value` leaves circulation.
    *
-   * @constraints k=15, rows=27298
+   * @constraints k=15, rows=27320
    *
    * @notice No supply record:
    * The core writes no supply, so nothing on the ledger records that value was
@@ -609,7 +609,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * recipient note of `value` plus a change note back to `spenderPk`, with
    * core-derived nonces, conserving value.
    *
-   * @constraints k=16, rows=43214
+   * @constraints k=16, rows=43162
    *
    * @notice Local private result:
    * Both notes return to the caller, who hands the recipient note over out of

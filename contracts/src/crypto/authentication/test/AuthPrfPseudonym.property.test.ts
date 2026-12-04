@@ -5,7 +5,7 @@
  * The unit and compatibility suites state each claim at fixed points. This
  * states them where nobody chose: `deriveIdentifier` equals the
  * `persistentHash` reference, `authenticate` returns the account of the
- * witness key, and the key and the salt each move the account.
+ * key it is given, and the key and the salt each move the account.
  *
  * Runs on either backend. `authenticate` is an impure circuit on its mock, so
  * each call is a transaction on live, and the properties run twice there.
@@ -25,8 +25,12 @@ import { AuthPrfPseudonymSimulator } from './simulators/AuthPrfPseudonymSimulato
 // Generators, each pinned to the circuit's own type
 // ---------------------------------------------------------------------------
 
-/** `Bytes<32>`: a secret key or a salt. */
+/** `Bytes<32>`: a salt. */
 const bytes32 = () => fc.uint8Array({ minLength: 32, maxLength: 32 });
+
+/** A `Bytes<32>` secret key the circuits accept: anything but zero. */
+const secretKey = () =>
+  bytes32().filter((bytes) => bytes.some((byte) => byte !== 0));
 
 /** Which one of the two inputs a separation property moves. */
 const component = () => fc.constantFrom('secretKey', 'salt');
@@ -58,7 +62,7 @@ beforeAll(async () => {
 describe('AuthPrfPseudonym property: layout', () => {
   it('should match the reference for any secret key and salt', async () => {
     await fc.assert(
-      fc.asyncProperty(bytes32(), bytes32(), async (sk, salt) => {
+      fc.asyncProperty(secretKey(), bytes32(), async (sk, salt) => {
         expect(await auth.deriveIdentifier(salt, sk)).toEqual({
           is_left: true,
           left: reference(sk, salt),
@@ -69,12 +73,10 @@ describe('AuthPrfPseudonym property: layout', () => {
     );
   });
 
-  it('should authenticate to the account of the witness key for any secret key and salt', async () => {
+  it('should authenticate to the account of the key for any secret key and salt', async () => {
     await fc.assert(
-      fc.asyncProperty(bytes32(), bytes32(), async (sk, salt) => {
-        await auth.updatePrivateState({ secretKey: sk });
-
-        expect((await auth.authenticate(salt)).identifier).toEqual(
+      fc.asyncProperty(secretKey(), bytes32(), async (sk, salt) => {
+        expect((await auth.authenticate(salt, sk)).identifier).toEqual(
           await auth.deriveIdentifier(salt, sk),
         );
       }),
@@ -96,9 +98,9 @@ describe('AuthPrfPseudonym property: separation', () => {
     await fc.assert(
       fc.asyncProperty(
         component(),
+        secretKey(),
         bytes32(),
-        bytes32(),
-        bytes32(),
+        secretKey(),
         async (moved, sk, salt, other) => {
           fc.pre(hex(other) !== hex({ secretKey: sk, salt }[moved]));
           const next = {

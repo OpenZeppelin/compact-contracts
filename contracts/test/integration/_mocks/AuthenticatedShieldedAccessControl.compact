@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// DO NOT deploy or use this contract in any production application.
+
+// Top-level contract composing the production ShieldedAccessControl module
+// with the AuthPrfPseudonym authenticator. Every circuit that takes a caller
+// authenticates once under `_callerSalt` with the key from `wit_SecretKey`,
+// reads the caller's blinding factor from `wit_Blinding` and passes both
+// down, the way a deployed contract does. The
+// `authenticatedShieldedAccessControl` spec asserts what only the composition
+// can show: the key and blinding behind a granted commitment pass, any other
+// key or blinding fails, and the salt separates instances.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { IdentifierCommitment } from "../../../src/identifier/extensions/IdentifierCommitment";
+
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/access/ShieldedAccessControl" prefix ShieldedAccessControl_;
+
+export { MerkleTreePath, ShieldedAccessControl__operatorRoles };
+
+export sealed ledger _callerSalt: Bytes<32>;
+
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Blinding(): Bytes<32>;
+
+constructor(callerSalt: Bytes<32>, instanceSalt: Bytes<32>, admin: IdentifierCommitment) {
+  _callerSalt = disclose(callerSalt);
+  ShieldedAccessControl_initialize(instanceSalt);
+  ShieldedAccessControl__grantRole(ShieldedAccessControl_DEFAULT_ADMIN_ROLE(), admin);
+}
+
+export circuit assertOnlyRole(role: ShieldedAccessControl_RoleIdentifier): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_assertOnlyRole(caller, role, wit_Blinding());
+}
+
+export circuit canProveRole(role: ShieldedAccessControl_RoleIdentifier): Boolean {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  return ShieldedAccessControl_canProveRole(caller, role, wit_Blinding());
+}
+
+export circuit grantRole(
+                 role: ShieldedAccessControl_RoleIdentifier,
+                 accountCommitment: IdentifierCommitment
+                 ): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_grantRole(caller, role, accountCommitment, wit_Blinding());
+}
+
+export circuit revokeRole(
+                 role: ShieldedAccessControl_RoleIdentifier,
+                 accountCommitment: IdentifierCommitment
+                 ): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_revokeRole(caller, role, accountCommitment, wit_Blinding());
+}
+
+export circuit renounceRole(
+                 role: ShieldedAccessControl_RoleIdentifier,
+                 accountCommitmentConfirmation: IdentifierCommitment
+                 ): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_renounceRole(
+    caller,
+    role,
+    accountCommitmentConfirmation,
+    wit_Blinding()
+  );
+}

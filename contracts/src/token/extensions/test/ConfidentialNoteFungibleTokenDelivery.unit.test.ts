@@ -1,17 +1,25 @@
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import {
+  ecMulGenerator,
+  type JubjubPoint,
+  type MerkleTreePathEntry,
+} from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+import {
+  freshSeed,
+  ZERO_SEED,
+} from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
+import {
+  ConfidentialNoteFungibleTokenDeliveredSimulator,
+  INSTANCE_SALT,
+  type Note,
+} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 import {
   ConfidentialNoteFungibleTokenDeliverySimulator,
   type Delivery,
 } from './simulators/ConfidentialNoteFungibleTokenDeliverySimulator.js';
-import {
-  INSTANCE_SALT,
-  type Note,
-} from './witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -75,8 +83,8 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
   });
 
   it('should add one entry per call, newest first', async () => {
-    await token._deliver(ENC_ALICE, 1n, 11n, SLOT);
-    await token._deliver(ENC_ALICE, 2n, 22n, SLOT);
+    await token._deliver(ENC_ALICE, 1n, 11n, SLOT, freshSeed());
+    await token._deliver(ENC_ALICE, 2n, 22n, SLOT, freshSeed());
 
     const feed = await entries();
     expect(await feedLength()).toBe(2n);
@@ -89,15 +97,15 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
   });
 
   it('should leave earlier entries untouched', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, freshSeed());
     const [first] = await entries();
-    await token._deliver(ENC_BOB, 5n, 55n, OTHER_SLOT);
+    await token._deliver(ENC_BOB, 5n, 55n, OTHER_SLOT, freshSeed());
 
     expect((await entries())[1]).toStrictEqual(first);
   });
 
   it('should open to the note under the owner scalar', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, freshSeed());
     const [entry] = await entries();
 
     expect(opened(entry, EK_ALICE)).toStrictEqual(NOTE);
@@ -107,7 +115,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
   // inverse: a nonce of 2^248 - 1 wraps under every non-zero mask. `head()`
   // is the accessor a wider ciphertext atom breaks.
   it('should open the widest note through head() with both ciphertexts below 2^248', async () => {
-    await token._deliver(ENC_ALICE, U128 - 1n, U248 - 1n, SLOT);
+    await token._deliver(ENC_ALICE, U128 - 1n, U248 - 1n, SLOT, freshSeed());
     const state = await token.getPublicState();
     const [entry] = [...state.Delivery__deliveries];
 
@@ -121,7 +129,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
   });
 
   it('should open a zero-value note with a zero nonce', async () => {
-    await token._deliver(ENC_ALICE, 0n, 0n, SLOT);
+    await token._deliver(ENC_ALICE, 0n, 0n, SLOT, freshSeed());
     const [entry] = await entries();
 
     expect(opened(entry, EK_ALICE)).toStrictEqual({ value: 0n, nonce: 0n });
@@ -129,7 +137,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
 
   it('should not accept a nonce of 2^248', async () => {
     await expectRejection(
-      token._deliver(ENC_ALICE, 1n, U248, SLOT),
+      token._deliver(ENC_ALICE, 1n, U248, SLOT, freshSeed()),
       'cast from Field or Uint value to smaller Uint value failed',
     );
     expect(await feedLength()).toBe(0n);
@@ -137,17 +145,15 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
 
   it('should not accept the identity point as the key', async () => {
     await expectRejection(
-      token._deliver(ecMulGenerator(0n), 1n, 1n, SLOT),
+      token._deliver(ecMulGenerator(0n), 1n, 1n, SLOT, freshSeed()),
       'Ecdh: identity pk',
     );
     expect(await feedLength()).toBe(0n);
   });
 
   it('should not accept a zero seed', async () => {
-    token.wallet.deliverySeed = new Uint8Array(32);
-
     await expectRejection(
-      token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT),
+      token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, ZERO_SEED),
       'ConfidentialNoteFungibleTokenDelivery: zero seed',
     );
     expect(await feedLength()).toBe(0n);
@@ -156,8 +162,8 @@ describe('ConfidentialNoteFungibleTokenDelivery: _deliver', () => {
   // Fresh seeds: the same note twice is two unrelated entries that open to one
   // note. A second delivery creates nothing and invalidates nothing.
   it('should give two deliveries of one note distinct ephemerals', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, freshSeed());
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, freshSeed());
     const [second, first] = await entries();
 
     expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
@@ -177,7 +183,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: read', () => {
 
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenDeliverySimulator.create();
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, freshSeed());
     [entry] = await entries();
   });
 
@@ -223,22 +229,26 @@ describe('ConfidentialNoteFungibleTokenDelivery: read', () => {
  */
 describe('ConfidentialNoteFungibleTokenDelivery: pads under a reused seed', () => {
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenDeliverySimulator.create({
-      wallet: { deliverySeed: FIXED_SEED },
-    });
+    token = await ConfidentialNoteFungibleTokenDeliverySimulator.create();
   });
 
   it('should repeat the entry when every input repeats', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
     const [second, first] = await entries();
 
     expect(second).toStrictEqual(first);
   });
 
   it('should move the ephemeral when only the nonce differs', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce + 1n, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
+    await token._deliver(
+      ENC_ALICE,
+      NOTE.value,
+      NOTE.nonce + 1n,
+      SLOT,
+      FIXED_SEED,
+    );
     const [second, first] = await entries();
 
     expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
@@ -250,8 +260,14 @@ describe('ConfidentialNoteFungibleTokenDelivery: pads under a reused seed', () =
   });
 
   it('should move the ephemeral when only the slot differs', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, OTHER_SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
+    await token._deliver(
+      ENC_ALICE,
+      NOTE.value,
+      NOTE.nonce,
+      OTHER_SLOT,
+      FIXED_SEED,
+    );
     const [second, first] = await entries();
 
     expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
@@ -260,8 +276,8 @@ describe('ConfidentialNoteFungibleTokenDelivery: pads under a reused seed', () =
 
   // One note to two keys under one slot: nothing links the two entries.
   it('should move the ephemeral when only the key differs', async () => {
-    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT);
-    await token._deliver(ENC_BOB, NOTE.value, NOTE.nonce, SLOT);
+    await token._deliver(ENC_ALICE, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
+    await token._deliver(ENC_BOB, NOTE.value, NOTE.nonce, SLOT, FIXED_SEED);
     const [toBob, toAlice] = await entries();
 
     expect(toBob.ephemeralPk).not.toStrictEqual(toAlice.ephemeralPk);
@@ -322,30 +338,79 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
     return { value: note.value, nonce: note.nonce };
   };
 
-  const spendAs = (sk: Uint8Array, note: Note): void => {
-    delivered.wallet.secretKey = sk;
-    delivered.wallet.inputNote = note;
-    delivered.wallet.pathOverride = undefined;
-  };
+  /** The seed every core and delivery draw takes: fresh unless a spec fixes it. */
+  let seed: () => Uint8Array;
+
+  const deploy = () =>
+    ConfidentialNoteFungibleTokenDeliveredSimulator.create(
+      INSTANCE_SALT,
+      ALICE,
+      ENC_ALICE,
+      CTOR_VALUE,
+      seed(),
+      seed(),
+    );
+
+  const mint = (
+    recipientPk: bigint,
+    recipientEncPk: JubjubPoint,
+    value: bigint,
+  ) => delivered.mint(recipientPk, recipientEncPk, value, seed(), seed());
+
+  /** The path of `note` under the spender's own key, as its wallet reads it. */
+  const pathAs = (sk: Uint8Array, note: Note) =>
+    delivered.pathOf(note, composed.derivePk(sk, INSTANCE_SALT));
+
+  const transferAs = async (
+    sk: Uint8Array,
+    note: Note,
+    recipientPk: bigint,
+    recipientEncPk: JubjubPoint,
+    senderEncPk: JubjubPoint,
+    value: bigint,
+  ) =>
+    delivered.transfer(
+      recipientPk,
+      recipientEncPk,
+      senderEncPk,
+      value,
+      note,
+      await pathAs(sk, note),
+      sk,
+      seed(),
+      seed(),
+      seed(),
+    );
+
+  const burnAs = async (
+    sk: Uint8Array,
+    note: Note,
+    senderEncPk: JubjubPoint,
+    value: bigint,
+    path?: MerkleTreePathEntry[],
+  ) =>
+    delivered.burn(
+      senderEncPk,
+      value,
+      note,
+      path ?? (await pathAs(sk, note)),
+      sk,
+      seed(),
+      seed(),
+    );
 
   const deliveries = async (): Promise<bigint> =>
     (await delivered.getPublicState()).Delivery__deliveries.length();
 
-  /** A deployment with the one seed both modules draw from planted. */
-  const deployReusingSeed = () =>
-    ConfidentialNoteFungibleTokenDeliveredSimulator.create({
-      ownerPk: ALICE,
-      ownerEncPk: ENC_ALICE,
-      value: CTOR_VALUE,
-      deliveryWallet: { deliverySeed: FIXED_SEED },
-    });
+  /** A deployment whose every draw, the constructor's included, takes one fixed seed. */
+  const deployReusingSeed = () => {
+    seed = () => FIXED_SEED;
+    return deploy();
+  };
 
   beforeEach(async () => {
-    delivered = await ConfidentialNoteFungibleTokenDeliveredSimulator.create({
-      ownerPk: ALICE,
-      ownerEncPk: ENC_ALICE,
-      value: CTOR_VALUE,
-    });
+    seed = freshSeed;
+    delivered = await deploy();
   });
 
   it('should deliver the constructor note to its owner alone', async () => {
@@ -357,8 +422,14 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   });
 
   it('should deliver the output to the recipient and the change to the sender', async () => {
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      300n,
+    );
 
     expect(await deliveries()).toBe(3n);
     expect(values(await scan(EK_ALICE, ALICE))).toStrictEqual([
@@ -369,8 +440,14 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   });
 
   it('should deliver a zero change note when the whole note is sent', async () => {
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, CTOR_VALUE);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      CTOR_VALUE,
+    );
 
     expect(await deliveries()).toBe(3n);
     expect(values(await scan(EK_ALICE, ALICE))).toStrictEqual([
@@ -380,8 +457,12 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   });
 
   it('should deliver a zero change note when the whole note is burned', async () => {
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.burn(ENC_ALICE, CTOR_VALUE);
+    await burnAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      ENC_ALICE,
+      CTOR_VALUE,
+    );
 
     expect(await deliveries()).toBe(2n);
     expect(values(await scan(EK_ALICE, ALICE))).toStrictEqual([
@@ -391,11 +472,16 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   });
 
   it('should let the recipient spend the note it scanned', async () => {
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      300n,
+    );
 
-    spendAs(BOB_SK, unspent(await scan(EK_BOB, BOB)));
-    await delivered.burn(ENC_BOB, 300n);
+    await burnAs(BOB_SK, unspent(await scan(EK_BOB, BOB)), ENC_BOB, 300n);
 
     expect(values(await scan(EK_BOB, BOB))).toStrictEqual([
       [0n, false],
@@ -404,21 +490,32 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   });
 
   it('should add one entry per output', async () => {
-    await delivered.mint(BOB, ENC_BOB, 10n);
+    await mint(BOB, ENC_BOB, 10n);
     expect(await deliveries()).toBe(2n);
 
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      300n,
+    );
     expect(await deliveries()).toBe(4n);
 
-    spendAs(BOB_SK, unspent(await scan(EK_BOB, BOB)));
-    await delivered.burn(ENC_BOB, 300n);
+    await burnAs(BOB_SK, unspent(await scan(EK_BOB, BOB)), ENC_BOB, 300n);
     expect(await deliveries()).toBe(5n);
   });
 
   it('should deliver both outputs of a self-transfer to the sender', async () => {
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(ALICE, ENC_ALICE, ENC_ALICE, 300n);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      ALICE,
+      ENC_ALICE,
+      ENC_ALICE,
+      300n,
+    );
 
     expect(await deliveries()).toBe(3n);
     expect(values(await scan(EK_ALICE, ALICE))).toStrictEqual([
@@ -429,8 +526,12 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
     expect(await scan(EK_BOB, BOB)).toStrictEqual([]);
 
     const [, out] = await scan(EK_ALICE, ALICE);
-    spendAs(ALICE_SK, { value: out.value, nonce: out.nonce });
-    await delivered.burn(ENC_ALICE, 300n);
+    await burnAs(
+      ALICE_SK,
+      { value: out.value, nonce: out.nonce },
+      ENC_ALICE,
+      300n,
+    );
 
     expect(values(await scan(EK_ALICE, ALICE))).toStrictEqual([
       [0n, false],
@@ -444,10 +545,22 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   // seed still gives every entry its own ephemeral.
   it('should keep every ephemeral distinct under a reused seed', async () => {
     delivered = await deployReusingSeed();
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
-    spendAs(ALICE_SK, unspent(await scan(EK_ALICE, ALICE)));
-    await delivered.transfer(BOB, ENC_BOB, ENC_ALICE, 200n);
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      300n,
+    );
+    await transferAs(
+      ALICE_SK,
+      unspent(await scan(EK_ALICE, ALICE)),
+      BOB,
+      ENC_BOB,
+      ENC_ALICE,
+      200n,
+    );
 
     const feed = [...(await delivered.getPublicState()).Delivery__deliveries];
     const ephemerals = new Set(
@@ -470,10 +583,10 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   // committed notes never share a pad.
   it('should not pad a second note when a reused seed repeats a mint', async () => {
     delivered = await deployReusingSeed();
-    await delivered.mint(BOB, ENC_BOB, 10n);
+    await mint(BOB, ENC_BOB, 10n);
 
     await expectRejection(
-      delivered.mint(BOB, ENC_BOB, 20n),
+      mint(BOB, ENC_BOB, 20n),
       'ConfidentialNoteFungibleToken: nonce already issued',
     );
     expect(await deliveries()).toBe(2n);
@@ -484,7 +597,7 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
   // identity and encrypted to another's key is lost to both, and the key
   // holder who opens it still cannot spend it.
   it('should make a note sent to the wrong key undiscoverable, not stealable', async () => {
-    await delivered.mint(ALICE, ENC_BOB, 50n);
+    await mint(ALICE, ENC_BOB, 50n);
     const state = await delivered.getPublicState();
     const [entry] = [...state.Delivery__deliveries];
     const { value, nonce } = composed.read(entry, EK_BOB);
@@ -502,28 +615,24 @@ describe('ConfidentialNoteFungibleTokenDelivery: composed with the core', () => 
       [CTOR_VALUE, false],
     ]);
 
-    spendAs(BOB_SK, note);
     await expectRejection(
-      delivered.burn(ENC_BOB, 50n),
+      burnAs(BOB_SK, note, ENC_BOB, 50n),
       'commitment not found in tree',
     );
   });
 
-  // The planted path is the leaf's real one, so the witness answers and the
-  // refusal is the circuit's own root check.
+  // The path is the leaf's real one, so the refusal is the circuit's own root
+  // check.
   it('should not let the key holder spend a wrong-key note even with its real leaf path', async () => {
-    await delivered.mint(ALICE, ENC_BOB, 50n);
+    await mint(ALICE, ENC_BOB, 50n);
     const state = await delivered.getPublicState();
     const [entry] = [...state.Delivery__deliveries];
     const { value, nonce } = composed.read(entry, EK_BOB);
     const note = { value, nonce };
 
-    spendAs(BOB_SK, note);
-    delivered.wallet.pathOverride = state.Core__commitments.findPathForLeaf(
-      composed.commitOf(note, ALICE),
-    );
+    const leafPath = await delivered.pathOf(note, ALICE);
     await expectRejection(
-      delivered.burn(ENC_BOB, 50n),
+      burnAs(BOB_SK, note, ENC_BOB, 50n, leafPath),
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });

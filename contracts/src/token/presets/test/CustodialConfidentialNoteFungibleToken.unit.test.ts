@@ -1,8 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import {
   ecMulGenerator,
+  type JubjubPoint,
   type MerkleTreePathEntry,
 } from '@midnight-ntwrk/compact-runtime';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
@@ -16,7 +17,6 @@ import {
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
   ISSUER_SALT,
   NOTE_SALT,
 } from './witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
@@ -33,6 +33,9 @@ const secretKey = (label: string): Uint8Array => {
 };
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const ISSUER_SK = secretKey('ISSUER');
 const SUCCESSOR_SK = secretKey('SUCCESSOR');
@@ -119,6 +122,7 @@ const ERR = {
   alreadyRegistered:
     'ConfidentialNoteFungibleTokenAudit: auditor already registered',
   identityEncPk: 'Ecdh: identity pk',
+  zeroSecretKey: 'AuthPrfPseudonym: zero secret key',
 } as const;
 
 const OTHER_SCALAR = 999888777666555n;
@@ -152,11 +156,11 @@ let token: CustodialConfidentialNoteFungibleTokenSimulator;
 /** Deploys with `sk` as the issuer, lists alice and bob and registers `AUDIT_KEY`. */
 const deployAs = async (sk: Uint8Array) => {
   const sim = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-    wallet: { secretKey: sk },
+    secretKey: sk,
   });
-  await sim.allow(ALICE);
-  await sim.allow(BOB);
-  await sim.addAuditor(AUDIT_KEY);
+  await sim.allow(ALICE, sk);
+  await sim.allow(BOB, sk);
+  await sim.addAuditor(AUDIT_KEY, sk);
   return sim;
 };
 
@@ -177,16 +181,92 @@ const cells = async (sim = token) => {
   };
 };
 
-/** Sets the secret the next call authenticates with. */
-const actAs = (sk: Uint8Array): void => {
-  token.wallet.secretKey = sk;
-};
+/**
+ * Mints as `sk`. The allow path defaults to the recipient's live leaf, or an
+ * all-zero path when it has none.
+ */
+const mintAs = async (
+  recipientPk: Identifier,
+  value: bigint,
+  sk: Uint8Array,
+  seed: Uint8Array,
+  recipientAllowPath?: MerkleTreePathEntry[],
+  auditKey: JubjubPoint = AUDIT_KEY,
+  recipientEncPk: JubjubPoint = ENC_PK,
+): Promise<Note> =>
+  token.mint(
+    recipientPk,
+    recipientEncPk,
+    value,
+    recipientAllowPath ?? (await token.defaultAllowPathOf(recipientPk)),
+    auditKey,
+    sk,
+    seed,
+  );
+
+/** Transfers as `sk`, with {@link mintAs}'s allow-path default. */
+const transferAs = async (
+  recipientPk: Identifier,
+  value: bigint,
+  note: Note,
+  path: MerkleTreePathEntry[],
+  sk: Uint8Array,
+  seed: Uint8Array,
+  recipientAllowPath?: MerkleTreePathEntry[],
+  auditKey: JubjubPoint = AUDIT_KEY,
+  recipientEncPk: JubjubPoint = ENC_PK,
+  callerEncPk: JubjubPoint = ENC_PK,
+): Promise<[Note, Note]> =>
+  token.transfer(
+    recipientPk,
+    recipientEncPk,
+    callerEncPk,
+    value,
+    note,
+    path,
+    recipientAllowPath ?? (await token.defaultAllowPathOf(recipientPk)),
+    auditKey,
+    sk,
+    seed,
+  );
+
+/** Burns as `sk`. */
+const burnAs = (
+  value: bigint,
+  note: Note,
+  path: MerkleTreePathEntry[],
+  sk: Uint8Array,
+  seed: Uint8Array,
+  auditKey: JubjubPoint = AUDIT_KEY,
+  callerEncPk: JubjubPoint = ENC_PK,
+): Promise<Note> =>
+  token.burn(value, note, path, callerEncPk, auditKey, sk, seed);
+
+/** Seizes as `sk`. */
+const seizeAs = (
+  targetPk: Identifier,
+  recoveryPk: Identifier,
+  note: Note,
+  path: MerkleTreePathEntry[],
+  sk: Uint8Array,
+  seed: Uint8Array,
+  auditKey: JubjubPoint = AUDIT_KEY,
+  recoveryEncPk: JubjubPoint = ENC_PK,
+): Promise<Note> =>
+  token.seize(
+    targetPk,
+    recoveryPk,
+    recoveryEncPk,
+    note,
+    path,
+    auditKey,
+    sk,
+    seed,
+  );
 
 /** Mints as the issuer. */
-const issue = (recipientPk: Identifier, value: bigint): Promise<Note> => {
-  actAs(ISSUER_SK);
-  return token.mint(recipientPk, value);
-};
+const issue = (recipientPk: Identifier, value: bigint): Promise<Note> =>
+  mintAs(recipientPk, value, ISSUER_SK, freshSeed());
 
 const isCommitted = async (note: Note, ownerPk: Identifier): Promise<boolean> =>
   (await token.getPublicState()).Token__commitments.findPathForLeaf(
@@ -318,36 +398,34 @@ describe('CustodialConfidentialNoteFungibleToken: before initialize', () => {
 
   beforeEach(async () => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ALICE_SK },
       inits: 0n,
     });
   });
 
   it('should not transfer', async () => {
     await expectRejection(
-      token.transfer(BOB, 30n, NOTE, UNUSED_PATH),
+      transferAs(BOB, 30n, NOTE, UNUSED_PATH, ALICE_SK, freshSeed()),
       ERR.notInitialized,
     );
   });
 
   it('should not burn', async () => {
     await expectRejection(
-      token.burn(30n, NOTE, UNUSED_PATH),
+      burnAs(30n, NOTE, UNUSED_PATH, ALICE_SK, freshSeed()),
       ERR.notInitialized,
     );
   });
 
   it('should not mint, failing in the owner check', async () => {
-    actAs(ISSUER_SK);
-
-    await expectRejection(token.mint(ALICE, 100n), ERR.ownableNotInitialized);
+    await expectRejection(
+      mintAs(ALICE, 100n, ISSUER_SK, freshSeed()),
+      ERR.ownableNotInitialized,
+    );
   });
 
   it('should not hand over the issuer role', async () => {
-    actAs(ISSUER_SK);
-
     await expectRejection(
-      token.transferOwnership(SUCCESSOR),
+      token.transferOwnership(SUCCESSOR, ISSUER_SK),
       ERR.ownableNotInitialized,
     );
   });
@@ -387,21 +465,33 @@ describe('CustodialConfidentialNoteFungibleToken: the two salts', () => {
 
   it('should let a holder spend a note minted to its account under the note salt', async () => {
     const note = await issue(ALICE, 100n);
-    actAs(ALICE_SK);
 
-    await token.transfer(BOB, 30n, note, await token.pathOf(note, ALICE));
+    await transferAs(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(note)).toBe(true);
   });
 
   it('should not let a holder spend a note minted to its account under the issuer salt', async () => {
     const wrongKey = preset.deriveIdentifier(ISSUER_SALT, ALICE_SK);
-    await token.allow(wrongKey);
+    await token.allow(wrongKey, ISSUER_SK);
     const note = await issue(wrongKey, 100n);
-    actAs(ALICE_SK);
 
     await expectRejection(
-      token.transfer(BOB, 30n, note, await token.pathOf(note, wrongKey)),
+      transferAs(
+        BOB,
+        30n,
+        note,
+        await token.pathOf(note, wrongKey),
+        ALICE_SK,
+        freshSeed(),
+      ),
       ERR.rootNotRecognized,
     );
     expect(await isSpent(note)).toBe(false);
@@ -409,26 +499,30 @@ describe('CustodialConfidentialNoteFungibleToken: the two salts', () => {
 
   it('should not let the issuer mint when its id was derived under the note salt', async () => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ISSUER_SK },
       issuer: preset.deriveIdentifier(NOTE_SALT, ISSUER_SK),
     });
 
-    await expectRejection(token.mint(ALICE, 100n), ERR.notOwner);
+    await expectRejection(
+      mintAs(ALICE, 100n, ISSUER_SK, freshSeed()),
+      ERR.notOwner,
+    );
   });
 
   it('should let the issuer mint under another issuer salt with its id derived under that salt', async () => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ISSUER_SK },
+      secretKey: ISSUER_SK,
       issuerSalt: OTHER_SALT,
     });
-    await token.allow(ALICE);
-    await token.addAuditor(AUDIT_KEY);
+    await token.allow(ALICE, ISSUER_SK);
+    await token.addAuditor(AUDIT_KEY, ISSUER_SK);
 
     expect(await token.owner()).toStrictEqual(
       preset.deriveIdentifier(OTHER_SALT, ISSUER_SK),
     );
     expect(await token.owner()).not.toStrictEqual(ISSUER);
-    await expect(token.mint(ALICE, 100n)).resolves.toMatchObject({
+    await expect(
+      mintAs(ALICE, 100n, ISSUER_SK, freshSeed()),
+    ).resolves.toMatchObject({
       value: 100n,
     });
   });
@@ -444,7 +538,7 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it('should mint for the issuer', async () => {
-    const note = await token.mint(ALICE, 100n);
+    const note = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
 
     expect(note.value).toBe(100n);
     expect(await isCommitted(note, ALICE)).toBe(true);
@@ -455,22 +549,21 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it('should not commit the note to any other key', async () => {
-    const note = await token.mint(ALICE, 100n);
+    const note = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
 
     expect(await isCommitted(note, BOB)).toBe(false);
   });
 
   it.each([
-    { label: 'another secret', sk: MALLORY_SK },
-    { label: "a holder's secret", sk: ALICE_SK },
-    { label: 'the zero secret', sk: ZERO },
+    { label: 'another secret', sk: MALLORY_SK, error: ERR.notOwner },
+    { label: "a holder's secret", sk: ALICE_SK, error: ERR.notOwner },
+    { label: 'the zero secret', sk: ZERO, error: ERR.zeroSecretKey },
   ])(
     'should not mint for $label and leave the ledger unchanged',
-    async ({ sk }) => {
+    async ({ sk, error }) => {
       const before = await cells();
-      actAs(sk);
 
-      await expectRejection(token.mint(ALICE, 100n), ERR.notOwner);
+      await expectRejection(mintAs(ALICE, 100n, sk, freshSeed()), error);
       expect(await cells()).toStrictEqual(before);
     },
   );
@@ -478,8 +571,8 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   // The gate consumes nothing; the core's issued-nonce set is what makes each
   // mint single-use.
   it('should mint twice in a row with one secret', async () => {
-    const first = await token.mint(ALICE, 100n);
-    const second = await token.mint(ALICE, 100n);
+    const first = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
+    const second = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
 
     expect(second.nonce).not.toBe(first.nonce);
     const state = await cells();
@@ -488,10 +581,10 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it('should mint to a listed contract under its contract arm only', async () => {
-    await token.allow(CONTRACT);
+    await token.allow(CONTRACT, ISSUER_SK);
     const before = await cells();
 
-    const note = await token.mint(CONTRACT, 100n);
+    const note = await mintAs(CONTRACT, 100n, ISSUER_SK, freshSeed());
 
     expect(await cells()).toStrictEqual({
       ...before,
@@ -505,15 +598,16 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it('should check the issuer before the recipient', async () => {
-    actAs(MALLORY_SK);
-
-    await expectRejection(token.mint(CONTRACT, 100n), ERR.notOwner);
+    await expectRejection(
+      mintAs(CONTRACT, 100n, MALLORY_SK, freshSeed()),
+      ERR.notOwner,
+    );
   });
 
   it('should add one tag, one leaf and one delivery, and no nullifier', async () => {
     const before = await cells();
 
-    await token.mint(ALICE, 100n);
+    await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
 
     expect(await cells()).toStrictEqual({
       ...before,
@@ -525,12 +619,22 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
   });
 
   it('should let the owner spend a note minted to a non-canonical form of its key', async () => {
-    const note = await token.mint(nonCanonical(ALICE), 100n);
+    const note = await mintAs(
+      nonCanonical(ALICE),
+      100n,
+      ISSUER_SK,
+      freshSeed(),
+    );
 
     expect(await isCommitted(note, ALICE)).toBe(true);
     expect((await cells()).commitments).toBe(1n);
-    actAs(ALICE_SK);
-    await token.burn(100n, note, await token.pathOf(note, ALICE));
+    await burnAs(
+      100n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
     expect(await isSpent(note)).toBe(true);
   });
 
@@ -539,7 +643,10 @@ describe('CustodialConfidentialNoteFungibleToken: mint', () => {
     async ({ recipient }) => {
       const before = await cells();
 
-      await expectRejection(token.mint(recipient, 100n), ERR.invalidRecipient);
+      await expectRejection(
+        mintAs(recipient, 100n, ISSUER_SK, freshSeed()),
+        ERR.invalidRecipient,
+      );
       expect(await cells()).toStrictEqual(before);
     },
   );
@@ -555,15 +662,16 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
   beforeEach(async () => {
     token = await deployAs(ISSUER_SK);
     note = await issue(ALICE, 100n);
-    actAs(ALICE_SK);
   });
 
   it("should spend the caller's note into a recipient note and change", async () => {
-    const [out, change] = await token.transfer(
+    const [out, change] = await transferAs(
       BOB,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
 
     expect(out.value).toBe(30n);
@@ -574,19 +682,22 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
   });
 
   it('should let the recipient spend the received note', async () => {
-    const [out] = await token.transfer(
+    const [out] = await transferAs(
       BOB,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
-    actAs(BOB_SK);
 
-    const [back] = await token.transfer(
+    const [back] = await transferAs(
       ALICE,
       10n,
       out,
       await token.pathOf(out, BOB),
+      BOB_SK,
+      freshSeed(),
     );
 
     expect(await isCommitted(back, ALICE)).toBe(true);
@@ -601,10 +712,9 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
     async ({ sk }) => {
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
-      actAs(sk);
 
       await expectRejection(
-        token.transfer(BOB, 30n, note, path),
+        transferAs(BOB, 30n, note, path, sk, freshSeed()),
         ERR.rootNotRecognized,
       );
       expect(await cells()).toStrictEqual(before);
@@ -618,15 +728,15 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
   });
 
   it('should transfer to a listed contract with the change back to the caller', async () => {
-    actAs(ISSUER_SK);
-    await token.allow(CONTRACT);
-    actAs(ALICE_SK);
+    await token.allow(CONTRACT, ISSUER_SK);
 
-    const [out, change] = await token.transfer(
+    const [out, change] = await transferAs(
       CONTRACT,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
 
     expect([out.value, change.value]).toStrictEqual([30n, 70n]);
@@ -637,16 +747,17 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
   });
 
   it('should let the recipient spend a note transferred to a non-canonical form of its key', async () => {
-    const [out] = await token.transfer(
+    const [out] = await transferAs(
       nonCanonical(BOB),
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
 
     expect(await isCommitted(out, BOB)).toBe(true);
-    actAs(BOB_SK);
-    await token.burn(30n, out, await token.pathOf(out, BOB));
+    await burnAs(30n, out, await token.pathOf(out, BOB), BOB_SK, freshSeed());
     expect(await isSpent(out)).toBe(true);
   });
 
@@ -657,7 +768,7 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
       const before = await cells();
 
       await expectRejection(
-        token.transfer(recipient, 30n, note, path),
+        transferAs(recipient, 30n, note, path, ALICE_SK, freshSeed()),
         ERR.invalidRecipient,
       );
       expect(await cells()).toStrictEqual(before);
@@ -672,7 +783,7 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
       const before = await cells();
 
       await expectRejection(
-        token.transfer(BOB, value, alter(note), path),
+        transferAs(BOB, value, alter(note), path, ALICE_SK, freshSeed()),
         ERR.rootNotRecognized,
       );
       expect(await cells()).toStrictEqual(before);
@@ -685,43 +796,60 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
     const before = await cells();
 
     await expectRejection(
-      token.transfer(BOB, 101n, note, path),
+      transferAs(BOB, 101n, note, path, ALICE_SK, freshSeed()),
       ERR.insufficientValue,
     );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should not transfer one note twice', async () => {
-    await token.transfer(BOB, 30n, note, await token.pathOf(note, ALICE));
+    await transferAs(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
     await expectRejection(
-      token.transfer(BOB, 30n, note, path),
+      transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
       ERR.alreadySpent,
     );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should let the sender spend the change', async () => {
-    const [, change] = await token.transfer(
+    const [, change] = await transferAs(
       BOB,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
 
-    await token.burn(70n, change, await token.pathOf(change, ALICE));
+    await burnAs(
+      70n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(change)).toBe(true);
   });
 
   it('should leave a zero-value change note on a full-value transfer', async () => {
-    const [out, change] = await token.transfer(
+    const [out, change] = await transferAs(
       BOB,
       100n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
 
     expect(out.value).toBe(100n);
@@ -733,7 +861,7 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
-    await token.transfer(BOB, 30n, note, path);
+    await transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed());
 
     expect(await cells()).toStrictEqual({
       ...before,
@@ -756,11 +884,16 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
   beforeEach(async () => {
     token = await deployAs(ISSUER_SK);
     note = await issue(ALICE, 100n);
-    actAs(ALICE_SK);
   });
 
   it('should burn the value and return the change to the caller', async () => {
-    const change = await token.burn(30n, note, await token.pathOf(note, ALICE));
+    const change = await burnAs(
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(change.value).toBe(70n);
     expect(await isCommitted(change, ALICE)).toBe(true);
@@ -775,9 +908,11 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
     async ({ sk }) => {
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
-      actAs(sk);
 
-      await expectRejection(token.burn(30n, note, path), ERR.rootNotRecognized);
+      await expectRejection(
+        burnAs(30n, note, path, sk, freshSeed()),
+        ERR.rootNotRecognized,
+      );
       expect(await cells()).toStrictEqual(before);
     },
   );
@@ -789,7 +924,7 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
       const before = await cells();
 
       await expectRejection(
-        token.burn(value, alter(note), path),
+        burnAs(value, alter(note), path, ALICE_SK, freshSeed()),
         ERR.rootNotRecognized,
       );
       expect(await cells()).toStrictEqual(before);
@@ -801,23 +936,48 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
-    await expectRejection(token.burn(101n, note, path), ERR.insufficientValue);
+    await expectRejection(
+      burnAs(101n, note, path, ALICE_SK, freshSeed()),
+      ERR.insufficientValue,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should not burn one note twice', async () => {
-    await token.burn(30n, note, await token.pathOf(note, ALICE));
+    await burnAs(
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
-    await expectRejection(token.burn(30n, note, path), ERR.alreadySpent);
+    await expectRejection(
+      burnAs(30n, note, path, ALICE_SK, freshSeed()),
+      ERR.alreadySpent,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should let the owner spend the change', async () => {
-    const change = await token.burn(30n, note, await token.pathOf(note, ALICE));
+    const change = await burnAs(
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
-    await token.transfer(BOB, 70n, change, await token.pathOf(change, ALICE));
+    await transferAs(
+      BOB,
+      70n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(change)).toBe(true);
   });
@@ -826,7 +986,7 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
-    await token.burn(30n, note, path);
+    await burnAs(30n, note, path, ALICE_SK, freshSeed());
 
     expect(await cells()).toStrictEqual({
       ...before,
@@ -852,36 +1012,45 @@ describe('CustodialConfidentialNoteFungibleToken: the nonce seed', () => {
   });
 
   it.each([
-    { circuit: 'mint', sk: ISSUER_SK, call: () => token.mint(BOB, 100n) },
+    {
+      circuit: 'mint',
+      call: (seed: Uint8Array) => mintAs(BOB, 100n, ISSUER_SK, seed),
+    },
     {
       circuit: 'transfer',
-      sk: ALICE_SK,
-      call: async () =>
-        token.transfer(BOB, 30n, note, await token.pathOf(note, ALICE)),
+      call: async (seed: Uint8Array) =>
+        transferAs(
+          BOB,
+          30n,
+          note,
+          await token.pathOf(note, ALICE),
+          ALICE_SK,
+          seed,
+        ),
     },
     {
       circuit: 'burn',
-      sk: ALICE_SK,
-      call: async () => token.burn(30n, note, await token.pathOf(note, ALICE)),
+      call: async (seed: Uint8Array) =>
+        burnAs(30n, note, await token.pathOf(note, ALICE), ALICE_SK, seed),
     },
   ])(
     'should not $circuit under a zero seed and leave the ledger unchanged',
-    async ({ sk, call }) => {
+    async ({ call }) => {
       const before = await cells();
-      actAs(sk);
-      token.wallet.nonceSeed = ZERO;
 
-      await expectRejection(call(), ERR.zeroSeed);
+      await expectRejection(call(ZERO), ERR.zeroSeed);
       expect(await cells()).toStrictEqual(before);
     },
   );
 
   it('should not mint twice to one recipient under one seed', async () => {
-    token.wallet.nonceSeed = SEED;
-    await token.mint(BOB, 100n);
+    await mintAs(BOB, 100n, ISSUER_SK, SEED);
     const before = await cells();
 
-    await expectRejection(token.mint(BOB, 100n), ERR.nonceAlreadyIssued);
+    await expectRejection(
+      mintAs(BOB, 100n, ISSUER_SK, SEED),
+      ERR.nonceAlreadyIssued,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 });
@@ -898,47 +1067,52 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
   it('should set the owner and nothing else', async () => {
     const before = await cells();
 
-    await token.transferOwnership(SUCCESSOR);
+    await token.transferOwnership(SUCCESSOR, ISSUER_SK);
 
     expect(await cells()).toStrictEqual({ ...before, owner: SUCCESSOR });
     expect(await token.owner()).toStrictEqual(SUCCESSOR);
   });
 
   it('should move minting to the new issuer', async () => {
-    await token.transferOwnership(SUCCESSOR);
+    await token.transferOwnership(SUCCESSOR, ISSUER_SK);
 
-    await expectRejection(token.mint(ALICE, 100n), ERR.notOwner);
-    actAs(SUCCESSOR_SK);
-    await expect(token.mint(ALICE, 100n)).resolves.toMatchObject({
+    await expectRejection(
+      mintAs(ALICE, 100n, ISSUER_SK, freshSeed()),
+      ERR.notOwner,
+    );
+    await expect(
+      mintAs(ALICE, 100n, SUCCESSOR_SK, freshSeed()),
+    ).resolves.toMatchObject({
       value: 100n,
     });
   });
 
   it('should let the new issuer hand the role back', async () => {
-    await token.transferOwnership(SUCCESSOR);
-    actAs(SUCCESSOR_SK);
-    await token.transferOwnership(ISSUER);
+    await token.transferOwnership(SUCCESSOR, ISSUER_SK);
+    await token.transferOwnership(ISSUER, SUCCESSOR_SK);
 
     expect(await token.owner()).toStrictEqual(ISSUER);
-    await expectRejection(token.mint(ALICE, 100n), ERR.notOwner);
-    actAs(ISSUER_SK);
-    await token.mint(ALICE, 100n);
+    await expectRejection(
+      mintAs(ALICE, 100n, SUCCESSOR_SK, freshSeed()),
+      ERR.notOwner,
+    );
+    await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
   });
 
   it('should keep the issuer when handed to the current id', async () => {
     const before = await cells();
 
-    await token.transferOwnership(ISSUER);
+    await token.transferOwnership(ISSUER, ISSUER_SK);
 
     expect(await cells()).toStrictEqual(before);
-    await token.mint(ALICE, 100n);
+    await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
   });
 
   it('should not accept a zero id', async () => {
     const before = await cells();
 
     await expectRejection(
-      token.transferOwnership(ZERO_ACCOUNT),
+      token.transferOwnership(ZERO_ACCOUNT, ISSUER_SK),
       ERR.invalidNewOwner,
     );
     expect(await cells()).toStrictEqual(before);
@@ -948,7 +1122,7 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
     const before = await cells();
 
     await expectRejection(
-      token.transferOwnership(CONTRACT),
+      token.transferOwnership(CONTRACT, ISSUER_SK),
       ERR.unsafeTransfer,
     );
     expect(await cells()).toStrictEqual(before);
@@ -961,10 +1135,9 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
     'should not let $label hand over and leave the ledger unchanged',
     async ({ sk }) => {
       const before = await cells();
-      actAs(sk);
 
       await expectRejection(
-        token.transferOwnership(preset.deriveIdentifier(ISSUER_SALT, sk)),
+        token.transferOwnership(preset.deriveIdentifier(ISSUER_SALT, sk), sk),
         ERR.notOwner,
       );
       expect(await cells()).toStrictEqual(before);
@@ -973,10 +1146,15 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
 
   it('should leave holder notes spendable', async () => {
     const note = await issue(ALICE, 100n);
-    await token.transferOwnership(SUCCESSOR);
-    actAs(ALICE_SK);
+    await token.transferOwnership(SUCCESSOR, ISSUER_SK);
 
-    await token.burn(100n, note, await token.pathOf(note, ALICE));
+    await burnAs(
+      100n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(note)).toBe(true);
   });
@@ -997,20 +1175,22 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
   it('should list an account for the issuer and let it receive', async () => {
     const before = await listCells();
 
-    await token.allow(CAROL);
+    await token.allow(CAROL, ISSUER_SK);
 
     const after = await listCells();
     expect(after.allowed).toBe(before.allowed + 1n);
     expect(after.members).toStrictEqual(
       [...before.members, hex(preset.leafOf(CAROL))].sort(),
     );
-    await expect(token.mint(CAROL, 10n)).resolves.toMatchObject({
+    await expect(
+      mintAs(CAROL, 10n, ISSUER_SK, freshSeed()),
+    ).resolves.toMatchObject({
       value: 10n,
     });
   });
 
   it('should remove an account for the issuer', async () => {
-    await token.disallow(BOB, await token.allowPathOf(BOB));
+    await token.disallow(BOB, await token.allowPathOf(BOB), ISSUER_SK);
 
     expect((await listCells()).members).toStrictEqual(
       [hex(preset.leafOf(ALICE))].sort(),
@@ -1023,17 +1203,19 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
   it('should not mint to an unlisted recipient', async () => {
     const before = await cells();
 
-    await expectRejection(token.mint(CAROL, 10n), ERR.notAllowed);
+    await expectRejection(
+      mintAs(CAROL, 10n, ISSUER_SK, freshSeed()),
+      ERR.notAllowed,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should not transfer to an unlisted recipient', async () => {
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
-    actAs(ALICE_SK);
 
     await expectRejection(
-      token.transfer(CAROL, 30n, note, path),
+      transferAs(CAROL, 30n, note, path, ALICE_SK, freshSeed()),
       ERR.notAllowed,
     );
     expect(await cells()).toStrictEqual(before);
@@ -1042,16 +1224,24 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
   it('should not mint or transfer to a removed recipient on its earlier path', async () => {
     const path = await token.pathOf(note, ALICE);
     const stale = await token.allowPathOf(BOB);
-    await token.disallow(BOB, stale);
+    await token.disallow(BOB, stale, ISSUER_SK);
 
-    await expectRejection(token.mint(BOB, 10n, stale), ERR.notAllowed);
-    await expectRejection(token.mint(BOB, 10n), ERR.notAllowed);
-    actAs(ALICE_SK);
     await expectRejection(
-      token.transfer(BOB, 30n, note, path, stale),
+      mintAs(BOB, 10n, ISSUER_SK, freshSeed(), stale),
       ERR.notAllowed,
     );
-    await expectRejection(token.transfer(BOB, 30n, note, path), ERR.notAllowed);
+    await expectRejection(
+      mintAs(BOB, 10n, ISSUER_SK, freshSeed()),
+      ERR.notAllowed,
+    );
+    await expectRejection(
+      transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed(), stale),
+      ERR.notAllowed,
+    );
+    await expectRejection(
+      transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
+      ERR.notAllowed,
+    );
   });
 
   it("should not mint or transfer with a path that proves another account's leaf", async () => {
@@ -1059,26 +1249,35 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
     const alicePath = await token.allowPathOf(ALICE);
     const before = await cells();
 
-    await expectRejection(token.mint(BOB, 10n, alicePath), ERR.notAllowed);
-    actAs(ALICE_SK);
     await expectRejection(
-      token.transfer(BOB, 30n, note, path, alicePath),
+      mintAs(BOB, 10n, ISSUER_SK, freshSeed(), alicePath),
+      ERR.notAllowed,
+    );
+    await expectRejection(
+      transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed(), alicePath),
       ERR.notAllowed,
     );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should let a removed account transfer to a listed account and burn', async () => {
-    await token.disallow(ALICE, await token.allowPathOf(ALICE));
-    actAs(ALICE_SK);
+    await token.disallow(ALICE, await token.allowPathOf(ALICE), ISSUER_SK);
 
-    const [out, change] = await token.transfer(
+    const [out, change] = await transferAs(
       BOB,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
-    await token.burn(70n, change, await token.pathOf(change, ALICE));
+    await burnAs(
+      70n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isCommitted(out, BOB)).toBe(true);
     expect(await isSpent(note)).toBe(true);
@@ -1086,16 +1285,17 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
   });
 
   it('should not check the spender', async () => {
-    await token.allow(CAROL);
+    await token.allow(CAROL, ISSUER_SK);
     const carolNote = await issue(CAROL, 50n);
-    await token.disallow(CAROL, await token.allowPathOf(CAROL));
-    actAs(CAROL_SK);
+    await token.disallow(CAROL, await token.allowPathOf(CAROL), ISSUER_SK);
 
-    await token.transfer(
+    await transferAs(
       ALICE,
       50n,
       carolNote,
       await token.pathOf(carolNote, CAROL),
+      CAROL_SK,
+      freshSeed(),
     );
 
     expect(await isSpent(carolNote)).toBe(true);
@@ -1117,7 +1317,7 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
   it('should freeze a note under the left arm of its nullifier', async () => {
     const nullifier = preset.nullifierOf(note);
 
-    await token.freeze(nullifier);
+    await token.freeze(nullifier, ISSUER_SK);
 
     expect((await listCells()).frozen).toStrictEqual([
       frozenEntryOf(nullifier),
@@ -1126,28 +1326,40 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
 
   it('should not let the owner transfer or burn a frozen note', async () => {
     const path = await token.pathOf(note, ALICE);
-    await token.freeze(preset.nullifierOf(note));
+    await token.freeze(preset.nullifierOf(note), ISSUER_SK);
     const before = await cells();
-    actAs(ALICE_SK);
 
-    await expectRejection(token.transfer(BOB, 30n, note, path), ERR.frozen);
-    await expectRejection(token.burn(30n, note, path), ERR.frozen);
+    await expectRejection(
+      transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
+      ERR.frozen,
+    );
+    await expectRejection(
+      burnAs(30n, note, path, ALICE_SK, freshSeed()),
+      ERR.frozen,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should restore transfer and burn on unfreeze', async () => {
     const nullifier = preset.nullifierOf(note);
-    await token.freeze(nullifier);
-    await token.unfreeze(nullifier);
-    actAs(ALICE_SK);
+    await token.freeze(nullifier, ISSUER_SK);
+    await token.unfreeze(nullifier, ISSUER_SK);
 
-    const [, change] = await token.transfer(
+    const [, change] = await transferAs(
       BOB,
       30n,
       note,
       await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
-    await token.burn(70n, change, await token.pathOf(change, ALICE));
+    await burnAs(
+      70n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(note)).toBe(true);
     expect(await isSpent(change)).toBe(true);
@@ -1156,16 +1368,23 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
 
   it('should not stop another note of the same owner', async () => {
     const other = await issue(ALICE, 50n);
-    await token.freeze(preset.nullifierOf(note));
-    actAs(ALICE_SK);
+    await token.freeze(preset.nullifierOf(note), ISSUER_SK);
 
-    const [, change] = await token.transfer(
+    const [, change] = await transferAs(
       BOB,
       20n,
       other,
       await token.pathOf(other, ALICE),
+      ALICE_SK,
+      freshSeed(),
     );
-    await token.burn(30n, change, await token.pathOf(change, ALICE));
+    await burnAs(
+      30n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(other)).toBe(true);
     expect(await isSpent(change)).toBe(true);
@@ -1181,10 +1400,10 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
 
     expect(await token.isFrozen(nullifier)).toBe(false);
     expect(await member()).toBe(false);
-    await token.freeze(nullifier);
+    await token.freeze(nullifier, ISSUER_SK);
     expect(await token.isFrozen(nullifier)).toBe(true);
     expect(await member()).toBe(true);
-    await token.unfreeze(nullifier);
+    await token.unfreeze(nullifier, ISSUER_SK);
     expect(await token.isFrozen(nullifier)).toBe(false);
   });
 });
@@ -1199,7 +1418,7 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
   /** Each issuer circuit, called on a deployment that lists alice and bob. */
   const GATED: ReadonlyArray<{
     circuit: string;
-    call: (path: MerkleTreePathEntry[]) => Promise<[]>;
+    call: (path: MerkleTreePathEntry[], sk: Uint8Array) => Promise<[]>;
     /** The live leaves after the issuer's call, from those before it. */
     after: (members: string[]) => string[];
     /** The frozen-set size after the issuer's call. */
@@ -1207,26 +1426,26 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
   }> = [
     {
       circuit: 'allow',
-      call: () => token.allow(CAROL),
+      call: (_, sk) => token.allow(CAROL, sk),
       after: (members) => [...members, hex(preset.leafOf(CAROL))].sort(),
       frozen: 0,
     },
     {
       circuit: 'disallow',
-      call: (path) => token.disallow(ALICE, path),
+      call: (path, sk) => token.disallow(ALICE, path, sk),
       after: (members) =>
         members.filter((leaf) => leaf !== hex(preset.leafOf(ALICE))),
       frozen: 0,
     },
     {
       circuit: 'freeze',
-      call: () => token.freeze(NULLIFIER),
+      call: (_, sk) => token.freeze(NULLIFIER, sk),
       after: (members) => members,
       frozen: 1,
     },
     {
       circuit: 'unfreeze',
-      call: () => token.unfreeze(NULLIFIER),
+      call: (_, sk) => token.unfreeze(NULLIFIER, sk),
       after: (members) => members,
       frozen: 0,
     },
@@ -1238,7 +1457,7 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
       token = await deployAs(ISSUER_SK);
       const before = await listCells();
 
-      await call(await token.allowPathOf(ALICE));
+      await call(await token.allowPathOf(ALICE), ISSUER_SK);
 
       const state = await listCells();
       expect(state.members).toStrictEqual(after(before.members));
@@ -1257,9 +1476,8 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
       token = await deployAs(ISSUER_SK);
       const path = await token.allowPathOf(ALICE);
       const before = [await cells(), await listCells()];
-      actAs(sk);
 
-      await expectRejection(call(path), ERR.notOwner);
+      await expectRejection(call(path, sk), ERR.notOwner);
       expect([await cells(), await listCells()]).toStrictEqual(before);
     },
   );
@@ -1268,11 +1486,14 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
     'should not run $circuit before initialize',
     async ({ call }) => {
       token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-        wallet: { secretKey: ISSUER_SK },
+        secretKey: ISSUER_SK,
         inits: 0n,
       });
 
-      await expectRejection(call(UNUSED_PATH), ERR.ownableNotInitialized);
+      await expectRejection(
+        call(UNUSED_PATH, ISSUER_SK),
+        ERR.ownableNotInitialized,
+      );
     },
   );
 });
@@ -1323,7 +1544,14 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
 
   /** Seizes alice's `note` to `recoveryPk` as the issuer. */
   const seizeTo = async (recoveryPk: Identifier): Promise<Note> =>
-    token.seize(ALICE, recoveryPk, note, await token.pathOf(note, ALICE));
+    seizeAs(
+      ALICE,
+      recoveryPk,
+      note,
+      await token.pathOf(note, ALICE),
+      ISSUER_SK,
+      freshSeed(),
+    );
 
   // Carol is not listed: the recovery account skips the allowlist.
   it('should spend the note and mint its whole value to the recovery account', async () => {
@@ -1351,12 +1579,13 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
 
   it('should let the recovery account spend the seized note', async () => {
     const seized = await seizeTo(CAROL);
-    actAs(CAROL_SK);
 
-    const change = await token.burn(
+    const change = await burnAs(
       40n,
       seized,
       await token.pathOf(seized, CAROL),
+      CAROL_SK,
+      freshSeed(),
     );
 
     expect(change.value).toBe(60n);
@@ -1366,9 +1595,11 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
   it('should not let the target spend the seized note', async () => {
     const path = await token.pathOf(note, ALICE);
     await seizeTo(CAROL);
-    actAs(ALICE_SK);
 
-    await expectRejection(token.burn(10n, note, path), ERR.alreadySpent);
+    await expectRejection(
+      burnAs(10n, note, path, ALICE_SK, freshSeed()),
+      ERR.alreadySpent,
+    );
   });
 
   it('should not seize a note twice', async () => {
@@ -1376,7 +1607,7 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     await seizeTo(CAROL);
 
     await expectRejection(
-      token.seize(ALICE, CAROL, note, path),
+      seizeAs(ALICE, CAROL, note, path, ISSUER_SK, freshSeed()),
       ERR.alreadySpent,
     );
   });
@@ -1389,10 +1620,9 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     async ({ sk }) => {
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
-      actAs(sk);
 
       await expectRejection(
-        token.seize(ALICE, CAROL, note, path),
+        seizeAs(ALICE, CAROL, note, path, sk, freshSeed()),
         ERR.notOwner,
       );
       expect(await cells()).toStrictEqual(before);
@@ -1404,19 +1634,19 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     const before = await cells();
 
     await expectRejection(
-      token.seize(ALICE, CONTRACT, note, path),
+      seizeAs(ALICE, CONTRACT, note, path, ISSUER_SK, freshSeed()),
       ERR.contractRecipient,
     );
     expect(await cells()).toStrictEqual(before);
   });
 
   it('should not seize to a listed contract recovery account', async () => {
-    await token.allow(CONTRACT);
+    await token.allow(CONTRACT, ISSUER_SK);
     const path = await token.pathOf(note, ALICE);
     const before = await cells();
 
     await expectRejection(
-      token.seize(ALICE, CONTRACT, note, path),
+      seizeAs(ALICE, CONTRACT, note, path, ISSUER_SK, freshSeed()),
       ERR.contractRecipient,
     );
     expect(await cells()).toStrictEqual(before);
@@ -1424,21 +1654,28 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
   });
 
   it('should seize a contract-owned note to the recovery account', async () => {
-    await token.allow(CONTRACT);
-    const held = await token.mint(CONTRACT, 50n);
+    await token.allow(CONTRACT, ISSUER_SK);
+    const held = await mintAs(CONTRACT, 50n, ISSUER_SK, freshSeed());
 
-    const seized = await token.seize(
+    const seized = await seizeAs(
       CONTRACT,
       CAROL,
       held,
       await token.pathOf(held, CONTRACT),
+      ISSUER_SK,
+      freshSeed(),
     );
 
     expect(seized.value).toBe(50n);
     expect(await isSpent(held)).toBe(true);
     expect(await isCommitted(seized, CAROL)).toBe(true);
-    actAs(CAROL_SK);
-    await token.burn(50n, seized, await token.pathOf(seized, CAROL));
+    await burnAs(
+      50n,
+      seized,
+      await token.pathOf(seized, CAROL),
+      CAROL_SK,
+      freshSeed(),
+    );
     expect(await isSpent(seized)).toBe(true);
   });
 
@@ -1449,7 +1686,7 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
       const before = await cells();
 
       await expectRejection(
-        token.seize(ALICE, recipient, note, path),
+        seizeAs(ALICE, recipient, note, path, ISSUER_SK, freshSeed()),
         ERR.invalidRecipient,
       );
       expect(await cells()).toStrictEqual(before);
@@ -1464,15 +1701,27 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     expect(await token.readAuditRecord(newest, AUDIT_SCALAR)).toStrictEqual(
       openingOf(seized, CAROL),
     );
-    actAs(CAROL_SK);
-    await token.burn(100n, seized, await token.pathOf(seized, CAROL));
+    await burnAs(
+      100n,
+      seized,
+      await token.pathOf(seized, CAROL),
+      CAROL_SK,
+      freshSeed(),
+    );
     expect(await isSpent(seized)).toBe(true);
   });
 
   it('should seize under a non-canonical form of the target key', async () => {
     const path = await token.pathOf(note, ALICE);
 
-    const seized = await token.seize(nonCanonical(ALICE), CAROL, note, path);
+    const seized = await seizeAs(
+      nonCanonical(ALICE),
+      CAROL,
+      note,
+      path,
+      ISSUER_SK,
+      freshSeed(),
+    );
 
     expect(await isSpent(note)).toBe(true);
     expect(await isCommitted(seized, CAROL)).toBe(true);
@@ -1491,7 +1740,7 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
       const before = await cells();
 
       await expectRejection(
-        token.seize(target, CAROL, note, path),
+        seizeAs(target, CAROL, note, path, ISSUER_SK, freshSeed()),
         ERR.rootNotRecognized,
       );
       expect(await cells()).toStrictEqual(before);
@@ -1501,7 +1750,7 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
   // Seizing does not unfreeze: the spent note's entry stays in the frozen set.
   it('should seize a frozen note and leave its freeze entry', async () => {
     const nullifier = preset.nullifierOf(note);
-    await token.freeze(nullifier);
+    await token.freeze(nullifier, ISSUER_SK);
 
     const seized = await seizeTo(CAROL);
 
@@ -1530,7 +1779,7 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
   beforeEach(async () => {
     token = await deployAs(ISSUER_SK);
     note = await issue(ALICE, 100n);
-    await token.allow(CONTRACT);
+    await token.allow(CONTRACT, ISSUER_SK);
   });
 
   /** Every cell, the list and freeze cells, each delivery and each record. */
@@ -1550,8 +1799,9 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
       return issue(recipient, 10n);
     }
     const path = await token.pathOf(note, ALICE);
-    actAs(ALICE_SK);
-    return (await token.transfer(recipient, 30n, note, path))[0];
+    return (
+      await transferAs(recipient, 30n, note, path, ALICE_SK, freshSeed())
+    )[0];
   };
 
   it.each(
@@ -1611,18 +1861,28 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
   it.each([
     {
       circuit: 'mint',
-      call: () => token.mint(CONTRACT, 10n, undefined, AUDIT_KEY, OPERATOR_ENC),
+      call: () =>
+        mintAs(
+          CONTRACT,
+          10n,
+          ISSUER_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+          OPERATOR_ENC,
+        ),
     },
     {
       circuit: 'transfer',
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        const [out] = await token.transfer(
+        const [out] = await transferAs(
           CONTRACT,
           30n,
           note,
           path,
+          ALICE_SK,
+          freshSeed(),
           undefined,
           AUDIT_KEY,
           OPERATOR_ENC,
@@ -1663,24 +1923,24 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
   it.each([
     {
       circuit: 'transfer',
-      spend: (path: MerkleTreePathEntry[]) =>
-        token.transfer(BOB, 5n, note, path),
+      spend: (path: MerkleTreePathEntry[], sk: Uint8Array) =>
+        transferAs(BOB, 5n, note, path, sk, freshSeed()),
     },
     {
       circuit: 'burn',
-      spend: (path: MerkleTreePathEntry[]) => token.burn(5n, note, path),
+      spend: (path: MerkleTreePathEntry[], sk: Uint8Array) =>
+        burnAs(5n, note, path, sk, freshSeed()),
     },
   ])(
     "should not $circuit a contract's note with any secret",
     async ({ spend }) => {
-      await token.allow(ALICE_TWIN);
+      await token.allow(ALICE_TWIN, ISSUER_SK);
       note = await issue(ALICE_TWIN, 10n);
       const path = await token.pathOf(note, ALICE_TWIN);
       const before = await everything();
 
       for (const sk of [ALICE_SK, ISSUER_SK, MALLORY_SK]) {
-        actAs(sk);
-        await expectRejection(spend(path), ERR.rootNotRecognized);
+        await expectRejection(spend(path, sk), ERR.rootNotRecognized);
       }
       expect(await everything()).toStrictEqual(before);
       expect(await isSpent(note)).toBe(false);
@@ -1691,15 +1951,24 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
   it('should allow and disallow a contract for the issuer', async () => {
     const before = await listCells();
 
-    await token.disallow(CONTRACT, await token.allowPathOf(CONTRACT));
+    await token.disallow(
+      CONTRACT,
+      await token.allowPathOf(CONTRACT),
+      ISSUER_SK,
+    );
 
     expect((await listCells()).members).toStrictEqual(
       before.members.filter((leaf) => leaf !== hex(preset.leafOf(CONTRACT))),
     );
-    await expectRejection(token.mint(CONTRACT, 10n), ERR.notAllowed);
-    await token.allow(CONTRACT);
+    await expectRejection(
+      mintAs(CONTRACT, 10n, ISSUER_SK, freshSeed()),
+      ERR.notAllowed,
+    );
+    await token.allow(CONTRACT, ISSUER_SK);
     expect((await listCells()).members).toStrictEqual(before.members);
-    expect((await token.mint(CONTRACT, 10n)).value).toBe(10n);
+    expect((await mintAs(CONTRACT, 10n, ISSUER_SK, freshSeed())).value).toBe(
+      10n,
+    );
   });
 });
 
@@ -1722,7 +1991,7 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
   };
 
   it('should register an auditor for the issuer', async () => {
-    await token.addAuditor(OTHER_KEY);
+    await token.addAuditor(OTHER_KEY, ISSUER_SK);
 
     expect(await registry()).toStrictEqual({
       size: 2n,
@@ -1734,7 +2003,7 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
 
   it('should remove an auditor and its records for the issuer', async () => {
     await issue(ALICE, 100n);
-    await token.removeAuditor(AUDIT_KEY);
+    await token.removeAuditor(AUDIT_KEY, ISSUER_SK);
 
     expect(await registry()).toStrictEqual({
       size: 0n,
@@ -1753,14 +2022,20 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
   ])('should not register $label', async ({ key, err }) => {
     const before = await registry();
 
-    await expectRejection(token.addAuditor(key), err);
+    await expectRejection(token.addAuditor(key, ISSUER_SK), err);
     expect(await registry()).toStrictEqual(before);
   });
 
   it.each(
     [
-      { circuit: 'addAuditor', call: () => token.addAuditor(OTHER_KEY) },
-      { circuit: 'removeAuditor', call: () => token.removeAuditor(AUDIT_KEY) },
+      {
+        circuit: 'addAuditor',
+        call: (sk: Uint8Array) => token.addAuditor(OTHER_KEY, sk),
+      },
+      {
+        circuit: 'removeAuditor',
+        call: (sk: Uint8Array) => token.removeAuditor(AUDIT_KEY, sk),
+      },
     ].flatMap((gated) => [
       { ...gated, label: 'another secret', sk: MALLORY_SK },
       { ...gated, label: "a holder's secret", sk: ALICE_SK },
@@ -1770,19 +2045,24 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
     async ({ call, sk }) => {
       await issue(ALICE, 100n);
       const before = [await cells(), await registry()];
-      actAs(sk);
 
-      await expectRejection(call(), ERR.notOwner);
+      await expectRejection(call(sk), ERR.notOwner);
       expect([await cells(), await registry()]).toStrictEqual(before);
     },
   );
 
   it.each([
-    { circuit: 'addAuditor', call: () => token.addAuditor(OTHER_KEY) },
-    { circuit: 'removeAuditor', call: () => token.removeAuditor(AUDIT_KEY) },
+    {
+      circuit: 'addAuditor',
+      call: () => token.addAuditor(OTHER_KEY, ISSUER_SK),
+    },
+    {
+      circuit: 'removeAuditor',
+      call: () => token.removeAuditor(AUDIT_KEY, ISSUER_SK),
+    },
   ])('should not run $circuit before initialize', async ({ call }) => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ISSUER_SK },
+      secretKey: ISSUER_SK,
       inits: 0n,
     });
 
@@ -1811,19 +2091,29 @@ describe('CustodialConfidentialNoteFungibleToken: audit records', () => {
     const path = await token.pathOf(note, ALICE);
     switch (circuit) {
       case 'transfer': {
-        actAs(ALICE_SK);
-        const [out, change] = await token.transfer(BOB, 30n, note, path);
+        const [out, change] = await transferAs(
+          BOB,
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+        );
         return [
           [change, ALICE],
           [out, BOB],
         ];
       }
       case 'burn': {
-        actAs(ALICE_SK);
-        return [[await token.burn(30n, note, path), ALICE]];
+        return [[await burnAs(30n, note, path, ALICE_SK, freshSeed()), ALICE]];
       }
       default:
-        return [[await token.seize(ALICE, CAROL, note, path), CAROL]];
+        return [
+          [
+            await seizeAs(ALICE, CAROL, note, path, ISSUER_SK, freshSeed()),
+            CAROL,
+          ],
+        ];
     }
   };
 
@@ -1854,8 +2144,15 @@ describe('CustodialConfidentialNoteFungibleToken: audit records', () => {
   );
 
   it('should record to the key the caller names when two are registered', async () => {
-    await token.addAuditor(OTHER_KEY);
-    const note = await token.mint(ALICE, 100n, undefined, OTHER_KEY);
+    await token.addAuditor(OTHER_KEY, ISSUER_SK);
+    const note = await mintAs(
+      ALICE,
+      100n,
+      ISSUER_SK,
+      freshSeed(),
+      undefined,
+      OTHER_KEY,
+    );
     const [record] = await token.trailOf(OTHER_KEY);
 
     expect(await token.trailOf(AUDIT_KEY)).toStrictEqual([]);
@@ -1898,19 +2195,27 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
 
   beforeEach(async () => {
     token = await deployAs(ISSUER_SK);
-    actAs(ISSUER_SK);
-    note = await token.mint(ALICE, 100n, undefined, AUDIT_KEY, ALICE_ENC);
+    note = await mintAs(
+      ALICE,
+      100n,
+      ISSUER_SK,
+      freshSeed(),
+      undefined,
+      AUDIT_KEY,
+      ALICE_ENC,
+    );
   });
 
   /** Alice sends `value` of `note` to bob: bob's note to `BOB_ENC`, change to `ALICE_ENC`. */
   const sendToBob = async (value = 30n): Promise<[Note, Note]> => {
     const path = await token.pathOf(note, ALICE);
-    actAs(ALICE_SK);
-    return token.transfer(
+    return transferAs(
       BOB,
       value,
       note,
       path,
+      ALICE_SK,
+      freshSeed(),
       undefined,
       AUDIT_KEY,
       BOB_ENC,
@@ -1921,8 +2226,15 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
   /** Alice burns `value` of `note`, change to `ALICE_ENC`. */
   const burnFromAlice = async (value = 30n): Promise<Note> => {
     const path = await token.pathOf(note, ALICE);
-    actAs(ALICE_SK);
-    return token.burn(value, note, path, AUDIT_KEY, ALICE_ENC);
+    return burnAs(
+      value,
+      note,
+      path,
+      ALICE_SK,
+      freshSeed(),
+      AUDIT_KEY,
+      ALICE_ENC,
+    );
   };
 
   it("should add one entry on mint that opens to the note under the recipient's scalar", async () => {
@@ -1990,11 +2302,13 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
   });
 
   it('should add one entry on seize that opens to the new note under the recovery scalar', async () => {
-    const seized = await token.seize(
+    const seized = await seizeAs(
       ALICE,
       CAROL,
       note,
       await token.pathOf(note, ALICE),
+      ISSUER_SK,
+      freshSeed(),
       AUDIT_KEY,
       CAROL_ENC,
     );
@@ -2027,36 +2341,68 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
     {
       label: 'a mint to an unlisted recipient',
       err: ERR.notAllowed,
-      call: () => token.mint(CAROL, 10n, undefined, AUDIT_KEY, CAROL_ENC),
+      call: () =>
+        mintAs(
+          CAROL,
+          10n,
+          ISSUER_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+          CAROL_ENC,
+        ),
     },
     {
       label: 'a mint by a holder',
       err: ERR.notOwner,
       call: () => {
-        actAs(ALICE_SK);
-        return token.mint(BOB, 10n, undefined, AUDIT_KEY, BOB_ENC);
+        return mintAs(
+          BOB,
+          10n,
+          ALICE_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+          BOB_ENC,
+        );
       },
     },
     {
       label: 'a mint under a zero seed',
       err: ERR.zeroSeed,
       call: () => {
-        token.wallet.nonceSeed = ZERO;
-        return token.mint(BOB, 10n, undefined, AUDIT_KEY, BOB_ENC);
+        return mintAs(BOB, 10n, ISSUER_SK, ZERO, undefined, AUDIT_KEY, BOB_ENC);
       },
     },
     {
       label: 'a mint to the identity key',
       err: ERR.identityEncPk,
-      call: () => token.mint(BOB, 10n, undefined, AUDIT_KEY, IDENTITY),
+      call: () =>
+        mintAs(
+          BOB,
+          10n,
+          ISSUER_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+          IDENTITY,
+        ),
     },
     {
       label: 'a transfer to an unlisted recipient',
       err: ERR.notAllowed,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        return token.transfer(CAROL, 30n, note, path, undefined, AUDIT_KEY);
+        return transferAs(
+          CAROL,
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+        );
       },
     },
     {
@@ -2064,9 +2410,8 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.frozen,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        await token.freeze(preset.nullifierOf(note));
-        actAs(ALICE_SK);
-        return token.transfer(BOB, 30n, note, path);
+        await token.freeze(preset.nullifierOf(note), ISSUER_SK);
+        return transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed());
       },
     },
     {
@@ -2074,8 +2419,7 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.rootNotRecognized,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(BOB_SK);
-        return token.transfer(ALICE, 30n, note, path);
+        return transferAs(ALICE, 30n, note, path, BOB_SK, freshSeed());
       },
     },
     {
@@ -2083,9 +2427,7 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.zeroSeed,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        token.wallet.nonceSeed = ZERO;
-        return token.transfer(BOB, 30n, note, path);
+        return transferAs(BOB, 30n, note, path, ALICE_SK, ZERO);
       },
     },
     {
@@ -2093,12 +2435,13 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.identityEncPk,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        return token.transfer(
+        return transferAs(
           BOB,
           30n,
           note,
           path,
+          ALICE_SK,
+          freshSeed(),
           undefined,
           AUDIT_KEY,
           IDENTITY,
@@ -2111,12 +2454,13 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.identityEncPk,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        return token.transfer(
+        return transferAs(
           BOB,
           30n,
           note,
           path,
+          ALICE_SK,
+          freshSeed(),
           undefined,
           AUDIT_KEY,
           BOB_ENC,
@@ -2128,7 +2472,7 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       label: 'a burn of a frozen note',
       err: ERR.frozen,
       call: async () => {
-        await token.freeze(preset.nullifierOf(note));
+        await token.freeze(preset.nullifierOf(note), ISSUER_SK);
         return burnFromAlice();
       },
     },
@@ -2137,8 +2481,15 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.identityEncPk,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        return token.burn(30n, note, path, AUDIT_KEY, IDENTITY);
+        return burnAs(
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          AUDIT_KEY,
+          IDENTITY,
+        );
       },
     },
     {
@@ -2146,19 +2497,29 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       err: ERR.notOwner,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        actAs(ALICE_SK);
-        return token.seize(ALICE, CAROL, note, path, AUDIT_KEY, CAROL_ENC);
+        return seizeAs(
+          ALICE,
+          CAROL,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          AUDIT_KEY,
+          CAROL_ENC,
+        );
       },
     },
     {
       label: 'a seize to the identity key',
       err: ERR.identityEncPk,
       call: async () =>
-        token.seize(
+        seizeAs(
           ALICE,
           CAROL,
           note,
           await token.pathOf(note, ALICE),
+          ISSUER_SK,
+          freshSeed(),
           AUDIT_KEY,
           IDENTITY,
         ),
@@ -2198,25 +2559,34 @@ describe('CustodialConfidentialNoteFungibleToken: an unregistered audit key', ()
   }> = [
     {
       circuit: 'mint',
-      call: (_, key) => token.mint(BOB, 10n, undefined, key),
+      call: (_, key) =>
+        mintAs(BOB, 10n, ISSUER_SK, freshSeed(), undefined, key),
     },
     {
       circuit: 'transfer',
       call: (path, key) => {
-        actAs(ALICE_SK);
-        return token.transfer(BOB, 30n, note, path, undefined, key);
+        return transferAs(
+          BOB,
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          undefined,
+          key,
+        );
       },
     },
     {
       circuit: 'burn',
       call: (path, key) => {
-        actAs(ALICE_SK);
-        return token.burn(30n, note, path, key);
+        return burnAs(30n, note, path, ALICE_SK, freshSeed(), key);
       },
     },
     {
       circuit: 'seize',
-      call: (path, key) => token.seize(ALICE, CAROL, note, path, key),
+      call: (path, key) =>
+        seizeAs(ALICE, CAROL, note, path, ISSUER_SK, freshSeed(), key),
     },
   ];
 
@@ -2229,7 +2599,7 @@ describe('CustodialConfidentialNoteFungibleToken: an unregistered audit key', ()
     'should not $circuit with $label and leave the ledger unchanged',
     async ({ call, removeAll }) => {
       const path = await token.pathOf(note, ALICE);
-      if (removeAll) await token.removeAuditor(AUDIT_KEY);
+      if (removeAll) await token.removeAuditor(AUDIT_KEY, ISSUER_SK);
       const before = [await cells(), await listCells()];
 
       await expectRejection(
@@ -2242,12 +2612,15 @@ describe('CustodialConfidentialNoteFungibleToken: an unregistered audit key', ()
 
   it('should not mint before the first auditor is added', async () => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      wallet: { secretKey: ISSUER_SK },
+      secretKey: ISSUER_SK,
     });
-    await token.allow(ALICE);
+    await token.allow(ALICE, ISSUER_SK);
     const before = await cells();
 
-    await expectRejection(token.mint(ALICE, 100n), ERR.unknownAuditor);
+    await expectRejection(
+      mintAs(ALICE, 100n, ISSUER_SK, freshSeed()),
+      ERR.unknownAuditor,
+    );
     expect(await cells()).toStrictEqual(before);
   });
 });
@@ -2262,7 +2635,7 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
   });
 
   it('should commit to the leaf the tree holds', async () => {
-    const note = await token.mint(ALICE, 100n);
+    const note = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
     const leaf = await token.commitOf(note, ALICE);
 
     expect(leaf).toStrictEqual(preset.commitOf(note, ALICE));
@@ -2286,11 +2659,16 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
   );
 
   it('should nullify to the value a spend publishes', async () => {
-    const note = await token.mint(ALICE, 100n);
+    const note = await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
     const nullifier = await token.nullifierOf(note);
-    actAs(ALICE_SK);
 
-    await token.burn(100n, note, await token.pathOf(note, ALICE));
+    await burnAs(
+      100n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
 
     expect(nullifier).toStrictEqual(preset.nullifierOf(note));
     expect(
@@ -2317,47 +2695,17 @@ describe('CustodialConfidentialNoteFungibleToken: pure views', () => {
 // ---------------------------------------------------------------------------
 
 describe('CustodialConfidentialNoteFungibleToken: simulator wiring', () => {
-  it('should key a default deployment to a fresh wallet', async () => {
+  it('should key a default deployment to a fresh secret', async () => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create();
+    const other =
+      await CustodialConfidentialNoteFungibleTokenSimulator.create();
+    const owner = await token.owner();
 
-    expect(await token.owner()).toStrictEqual(
-      preset.deriveIdentifier(ISSUER_SALT, token.wallet.secretKey),
+    expect(owner.is_left).toBe(true);
+    expect(owner).not.toStrictEqual(await other.owner());
+    await expectRejection(
+      mintAs(ALICE, 1n, ISSUER_SK, freshSeed()),
+      ERR.notOwner,
     );
-    await token.allow(ALICE);
-    await token.addAuditor(AUDIT_KEY);
-    await token.mint(ALICE, 1n);
-  });
-
-  it('should answer from explicit witnesses and leave the wallet disconnected', async () => {
-    token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
-      witnesses: CustodialConfidentialNoteFungibleTokenWitnesses({
-        secretKey: ISSUER_SK,
-      }),
-      issuer: ISSUER,
-    });
-    await token.allow(ALICE);
-    await token.addAuditor(AUDIT_KEY);
-    token.wallet.secretKey = MALLORY_SK;
-
-    await expect(token.mint(ALICE, 1n)).resolves.toMatchObject({ value: 1n });
-  });
-
-  // `_create` skips `create`'s wiring, so the factory's fallback wallet
-  // answers: a fresh random secret that matches no id a spec chose.
-  describe.skipIf(isLiveBackend())('fallback witnesses', () => {
-    it('should fall back to a fresh random secret without explicit witnesses', async () => {
-      const bare =
-        await CustodialConfidentialNoteFungibleTokenSimulator._create([
-          ISSUER,
-          ISSUER_SALT,
-          NOTE_SALT,
-          1n,
-        ]);
-
-      await expectRejection(
-        bare.circuits.impure.mint(ALICE, ENC_PK, 1n, UNUSED_PATH, AUDIT_KEY),
-        ERR.notOwner,
-      );
-    });
   });
 });

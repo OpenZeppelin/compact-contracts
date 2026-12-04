@@ -23,7 +23,6 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AuthPrfPseudonymSimulator } from './simulators/AuthPrfPseudonymSimulator.js';
-import { AuthPrfPseudonymPrivateState } from './witnesses/AuthPrfPseudonymWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -56,9 +55,7 @@ const goldenAccount = () => ({
 let auth: AuthPrfPseudonymSimulator;
 
 beforeAll(async () => {
-  auth = await AuthPrfPseudonymSimulator.create({
-    privateState: AuthPrfPseudonymPrivateState.withSecretKey(GOLDEN_SK),
-  });
+  auth = await AuthPrfPseudonymSimulator.create();
 });
 
 // ---------------------------------------------------------------------------
@@ -86,7 +83,7 @@ describe('AuthPrfPseudonym compatibility: layout', () => {
   });
 
   it('should authenticate to the pinned account', async () => {
-    expect(await auth.authenticate(GOLDEN_SALT)).toEqual({
+    expect(await auth.authenticate(GOLDEN_SALT, GOLDEN_SK)).toEqual({
       identifier: goldenAccount(),
     });
   });

@@ -36,10 +36,6 @@ export {
   Token__deliveries,
 };
 
-witness wit_SecretKey(): Bytes<32>;
-
-witness wit_Seed(): Bytes<32>;
-
 /**
  * @description `inits` is a param for testing: how many times the
  * constructor calls `initialize`. 0 leaves the contract uninitialized, 2
@@ -65,9 +61,11 @@ export circuit mint(
   value: Uint<128>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Token_Note {
   return Token_mint(
-    recipientPk, recipientEncPk, value, recipientAllowPath, auditKey, wit_SecretKey(), wit_Seed()
+    recipientPk, recipientEncPk, value, recipientAllowPath, auditKey, secretKey, secretSeed
   );
 }
 
@@ -80,10 +78,12 @@ export circuit transfer(
   path: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): [Token_Note, Token_Note] {
   return Token_transfer(
     recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath, auditKey,
-    wit_SecretKey(), wit_Seed()
+    secretKey, secretSeed
   );
 }
 
@@ -93,8 +93,10 @@ export circuit burn(
   path: Vector<32, MerkleTreePathEntry>,
   callerEncPk: JubjubPoint,
   auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_burn(value, note, path, callerEncPk, auditKey, wit_SecretKey(), wit_Seed());
+  return Token_burn(value, note, path, callerEncPk, auditKey, secretKey, secretSeed);
 }
 
 export circuit seize(
@@ -104,37 +106,40 @@ export circuit seize(
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Token_Note {
   return Token_seize(
-    targetPk, recoveryPk, recoveryEncPk, note, path, auditKey, wit_SecretKey(), wit_Seed()
+    targetPk, recoveryPk, recoveryEncPk, note, path, auditKey, secretKey, secretSeed
   );
 }
 
-export circuit addAuditor(auditKey: JubjubPoint): [] {
-  Token_addAuditor(auditKey, wit_SecretKey());
+export circuit addAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+  Token_addAuditor(auditKey, secretKey);
 }
 
-export circuit removeAuditor(auditKey: JubjubPoint): [] {
-  Token_removeAuditor(auditKey, wit_SecretKey());
+export circuit removeAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+  Token_removeAuditor(auditKey, secretKey);
 }
 
-export circuit allow(account: Either<Bytes<32>, ContractAddress>): [] {
-  Token_allow(account, wit_SecretKey());
+export circuit allow(account: Either<Bytes<32>, ContractAddress>, secretKey: Bytes<32>): [] {
+  Token_allow(account, secretKey);
 }
 
 export circuit disallow(
   account: Either<Bytes<32>, ContractAddress>,
   path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
 ): [] {
-  Token_disallow(account, path, wit_SecretKey());
+  Token_disallow(account, path, secretKey);
 }
 
-export circuit freeze(nullifier: Bytes<32>): [] {
-  Token_freeze(nullifier, wit_SecretKey());
+export circuit freeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_freeze(nullifier, secretKey);
 }
 
-export circuit unfreeze(nullifier: Bytes<32>): [] {
-  Token_unfreeze(nullifier, wit_SecretKey());
+export circuit unfreeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_unfreeze(nullifier, secretKey);
 }
 
 export circuit isFrozen(nullifier: Bytes<32>): Boolean {
@@ -143,8 +148,9 @@ export circuit isFrozen(nullifier: Bytes<32>): Boolean {
 
 export circuit transferOwnership(
   newOwner: Either<Bytes<32>, ContractAddress>,
+  secretKey: Bytes<32>,
 ): [] {
-  Token_transferOwnership(newOwner, wit_SecretKey());
+  Token_transferOwnership(newOwner, secretKey);
 }
 
 export circuit owner(): Either<Bytes<32>, ContractAddress> {

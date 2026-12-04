@@ -17,17 +17,17 @@ import { EcdhMaskSimulator } from '../../crypto/test/simulators/EcdhMaskSimulato
 import { ElGamalSimulator } from '../../crypto/test/simulators/ElGamalSimulator.js';
 import {
   type Caller,
-  ConfidentialFungibleTokenCallerSimulator,
+  ConfidentialFungibleTokenSimulator,
   type ContractAddress,
   type Either,
-} from './simulators/ConfidentialFungibleTokenCallerSimulator.js';
-import { ConfidentialFungibleTokenSimulator } from './simulators/ConfidentialFungibleTokenSimulator.js';
+} from './simulators/ConfidentialFungibleTokenSimulator.js';
 import { ConfidentialFungibleTokenPrivateState } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Mirrors `AuthPrfPseudonym.deriveIdentifier(secret, salt)`. */
 const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {
   const rt_type = new CompactTypeVector(3, new CompactTypeBytes(32));
   return persistentHash(rt_type, [
@@ -50,17 +50,42 @@ const createTestKey = (label: string): Uint8Array => {
   return key;
 };
 
+const callerOfAccount = (accountId: Uint8Array): Caller => ({
+  identifier: {
+    is_left: true,
+    left: accountId,
+    right: { bytes: utils.zeroUint8Array() },
+  },
+});
+
+// A user is an account id, the caller that carries it, and the EK its wallet
+// keeps in the private state. No secret key is involved.
 const makeUser = (label: string) => {
-  const secretKey = createTestKey(`${label}_SK`);
+  const accountId = createTestKey(label);
   const encryptionKey = createTestKey(`${label}_EK`);
-  const accountId = buildAccountIdHash(secretKey);
-  return { secretKey, encryptionKey, accountId };
+  return { accountId, caller: callerOfAccount(accountId), encryptionKey };
 };
+
+// A user whose authenticator secret is also its EK, with the account id an
+// authenticator derives from that secret.
+const makeSharedSecretUser = (label: string) => {
+  const secret = createTestKey(`${label}_SK`);
+  const accountId = buildAccountIdHash(secret);
+  return {
+    accountId,
+    caller: callerOfAccount(accountId),
+    encryptionKey: secret,
+  };
+};
+
+type TestUser = ReturnType<typeof makeUser>;
 
 // Users
 const ALICE = makeUser('ALICE');
 const BOB = makeUser('BOB');
 const CHARLIE = makeUser('CHARLIE');
+const SHARED_ALICE = makeSharedSecretUser('ALICE');
+const SHARED_BOB = makeSharedSecretUser('BOB');
 
 // Token metadata
 const NAME = 'ConfidentialToken';
@@ -70,6 +95,11 @@ const DECIMALS = 6n;
 let cft: ConfidentialFungibleTokenSimulator;
 let elgamal: ElGamalSimulator;
 let ecdhMask: EcdhMaskSimulator;
+
+// Loads `user`'s EK with an empty plaintext cache. Calls after it pass
+// `user.caller`, so a caller never runs with another user's EK by accident.
+const actAs = (user: TestUser) =>
+  cft.privateState.switchEncryptionKey(user.encryptionKey);
 
 // `create()` deploys on the live backend, and every mirror call site is dry-only.
 beforeAll(async () => {
@@ -91,45 +121,33 @@ describe.skipIf(isLiveBackend())(
 
     describe('register', () => {
       it('should register a fresh account', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
+        await actAs(ALICE);
 
         expect(await cft.isRegistered(ALICE.accountId)).toBe(false);
 
-        await cft.register();
+        await cft.register(ALICE.caller);
 
         expect(await cft.isRegistered(ALICE.accountId)).toBe(true);
       });
 
       it('should fail when re-registering the same account', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
-        await expect(cft.register()).rejects.toThrow(
+        await expect(cft.register(ALICE.caller)).rejects.toThrow(
           'ConfidentialFungibleToken: already registered',
         );
       });
 
       it('should allow distinct users to register independently', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
-        await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
-        await cft.register();
+        await actAs(BOB);
+        await cft.register(BOB.caller);
 
-        await cft.privateState.switchIdentity(
-          CHARLIE.secretKey,
-          CHARLIE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(CHARLIE);
+        await cft.register(CHARLIE.caller);
 
         expect(await cft.isRegistered(ALICE.accountId)).toBe(true);
         expect(await cft.isRegistered(BOB.accountId)).toBe(true);
@@ -137,34 +155,28 @@ describe.skipIf(isLiveBackend())(
       });
 
       it('rejects a supplied key that is not derived from the caller EK', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
+        await actAs(ALICE);
 
         await expect(
-          cft.registerWithKey(deriveEncryptionPk(BOB.encryptionKey)),
+          cft.registerWithKey(
+            ALICE.caller,
+            deriveEncryptionPk(BOB.encryptionKey),
+          ),
         ).rejects.toThrow('ElGamal: ek/pk mismatch');
         expect(await cft.isRegistered(ALICE.accountId)).toBe(false);
       });
 
       it('rejects the identity point as the supplied key', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
+        await actAs(ALICE);
 
-        await expect(cft.registerWithKey(ecMulGenerator(0n))).rejects.toThrow(
-          'ElGamal: ek/pk mismatch',
-        );
+        await expect(
+          cft.registerWithKey(ALICE.caller, ecMulGenerator(0n)),
+        ).rejects.toThrow('ElGamal: ek/pk mismatch');
       });
 
       it('should store the expected pk for the registered EK', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
         const ledger = await cft.getPublicState();
         const storedPk = ledger.CFT__encryptionKeys.lookup(ALICE.accountId);
@@ -174,28 +186,29 @@ describe.skipIf(isLiveBackend())(
       });
 
       it('keeps the encryption scalar unrelated to the public accountId when SK and EK are the same secret', async () => {
-        await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.secretKey);
-        await cft.register();
+        await actAs(SHARED_ALICE);
+        await cft.register(SHARED_ALICE.caller);
 
         const ledger = await cft.getPublicState();
-        const storedPk = ledger.CFT__encryptionKeys.lookup(ALICE.accountId);
+        const storedPk = ledger.CFT__encryptionKeys.lookup(
+          SHARED_ALICE.accountId,
+        );
 
         // What any observer can derive from the published accountId.
         expect(storedPk).not.toEqual(
-          ecMulGenerator(degradeToTransient(ALICE.accountId)),
+          ecMulGenerator(degradeToTransient(SHARED_ALICE.accountId)),
         );
-        expect(storedPk).toEqual(deriveEncryptionPk(ALICE.secretKey));
+        expect(storedPk).toEqual(
+          deriveEncryptionPk(SHARED_ALICE.encryptionKey),
+        );
       });
 
       it('should store distinct pks for distinct EKs', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
-        await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
-        await cft.register();
+        await actAs(BOB);
+        await cft.register(BOB.caller);
 
         const ledger = await cft.getPublicState();
         const alicePk = ledger.CFT__encryptionKeys.lookup(ALICE.accountId);
@@ -205,11 +218,8 @@ describe.skipIf(isLiveBackend())(
       });
 
       it('should initialize the balance to Enc(0)', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
         const balance = await cft.balanceOf(ALICE.accountId);
         const identity = identityPoint();
@@ -221,23 +231,21 @@ describe.skipIf(isLiveBackend())(
       it('should fail to transfer from an unregistered account', async () => {
         // Registration is a prerequisite for transfer. _debit asserts the
         // sender is registered.
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
+        await actAs(ALICE);
 
-        await expect(cft.transfer(BOB.accountId, 100n)).rejects.toThrow();
+        await expect(
+          cft.transfer(ALICE.caller, BOB.accountId, 100n),
+        ).rejects.toThrow();
       });
 
       it('should fail to transfer to an unregistered account', async () => {
         // Alice registers, Bob doesn't. Alice tries to transfer to Bob.
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
-        await expect(cft.transfer(BOB.accountId, 100n)).rejects.toThrow();
+        await expect(
+          cft.transfer(ALICE.caller, BOB.accountId, 100n),
+        ).rejects.toThrow();
       });
     });
 
@@ -247,21 +255,15 @@ describe.skipIf(isLiveBackend())(
       });
 
       it('should return true after registration', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
         expect(await cft.isRegistered(ALICE.accountId)).toBe(true);
       });
 
       it('should return false for an account that has not registered, even when others have', async () => {
-        await cft.privateState.switchIdentity(
-          ALICE.secretKey,
-          ALICE.encryptionKey,
-        );
-        await cft.register();
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
 
         expect(await cft.isRegistered(BOB.accountId)).toBe(false);
       });
@@ -291,49 +293,50 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
-    // Every party uses ONE secret for both witnesses.
-    const shared = (u: typeof ALICE) =>
-      cft.privateState.switchIdentity(u.secretKey, u.secretKey);
-
-    const decryptsTo = async (ct: any, u: typeof ALICE, value: bigint) =>
+    // Every party uses ONE secret for both its account id and its EK.
+    const decryptsTo = async (ct: any, u: TestUser, value: bigint) =>
       elgamal.assertDecryptsTo(
         ct,
-        await elgamal.derivePk(u.secretKey),
-        u.secretKey,
+        await elgamal.derivePk(u.encryptionKey),
+        u.encryptionKey,
         value,
       );
 
     it('mints, transfers and sweeps with one secret in both roles', async () => {
-      for (const u of [ALICE, BOB]) {
-        await shared(u);
-        await cft.register();
+      for (const u of [SHARED_ALICE, SHARED_BOB]) {
+        await actAs(u);
+        await cft.register(u.caller);
       }
 
-      await shared(ALICE);
-      await cft._mint(ALICE.accountId, 100n);
-      await cft.sweep();
+      await actAs(SHARED_ALICE);
+      await cft._mint(SHARED_ALICE.accountId, 100n);
+      await cft.sweep(SHARED_ALICE.caller);
       await cft.privateState.cachePlaintext(
-        await cft.balanceOf(ALICE.accountId),
+        await cft.balanceOf(SHARED_ALICE.accountId),
         100n,
       );
 
       // `_debit` re-derives Alice's pk from the shared secret and asserts her
       // balance decrypts to the claimed 100.
-      await cft.transfer(BOB.accountId, 40n);
+      await cft.transfer(SHARED_ALICE.caller, SHARED_BOB.accountId, 40n);
 
-      await shared(BOB);
-      await cft.sweep();
+      await actAs(SHARED_BOB);
+      await cft.sweep(SHARED_BOB.caller);
 
-      const aliceBalance = await cft.balanceOf(ALICE.accountId);
-      const bobBalance = await cft.balanceOf(BOB.accountId);
+      const aliceBalance = await cft.balanceOf(SHARED_ALICE.accountId);
+      const bobBalance = await cft.balanceOf(SHARED_BOB.accountId);
 
-      await expect(decryptsTo(aliceBalance, ALICE, 60n)).resolves.toStrictEqual(
-        [],
-      );
-      await expect(decryptsTo(bobBalance, BOB, 40n)).resolves.toStrictEqual([]);
+      await expect(
+        decryptsTo(aliceBalance, SHARED_ALICE, 60n),
+      ).resolves.toStrictEqual([]);
+      await expect(
+        decryptsTo(bobBalance, SHARED_BOB, 40n),
+      ).resolves.toStrictEqual([]);
 
       // Confirm the binding is real
-      await expect(decryptsTo(aliceBalance, ALICE, 61n)).rejects.toThrow();
+      await expect(
+        decryptsTo(aliceBalance, SHARED_ALICE, 61n),
+      ).rejects.toThrow();
     });
   },
 );
@@ -349,8 +352,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
 
   const registerAll = async () => {
     for (const u of [ALICE, BOB, CHARLIE]) {
-      await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-      await cft.register();
+      await actAs(u);
+      await cft.register(u.caller);
     }
   };
 
@@ -358,11 +361,11 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
   // `_mint`, and leaves Alice active with her balance cached.
   const fundAlice = async (amount: bigint) => {
     await registerAll();
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
+    await actAs(ALICE);
     await cft._mint(ALICE.accountId, amount);
     // Dual-balance: `_mint` lands in `pending`; sweep it into `spendable` so
     // the amount is debitable, then cache the swept spendable ciphertext.
-    await cft.sweep();
+    await cft.sweep(ALICE.caller);
     await cft.privateState.cachePlaintext(
       await cft.balanceOf(ALICE.accountId),
       amount,
@@ -372,43 +375,45 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
   it('moves value from sender to recipient', async () => {
     await fundAlice(100n);
 
-    await cft.transfer(BOB.accountId, 30n);
+    await cft.transfer(ALICE.caller, BOB.accountId, 30n);
 
     // Alice holds exactly 70.
     await cft.privateState.cachePlaintext(
       await cft.balanceOf(ALICE.accountId),
       70n,
     );
-    await cft._burn(70n);
+    await cft._burn(ALICE.caller, 70n);
 
     // Bob holds exactly 30 (sweep his received value into spendable first).
-    await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
-    await cft.sweep();
+    await actAs(BOB);
+    await cft.sweep(BOB.caller);
     await cft.privateState.cachePlaintext(
       await cft.balanceOf(BOB.accountId),
       30n,
     );
-    await cft._burn(30n);
+    await cft._burn(BOB.caller, 30n);
   });
 
   it('rejects a self-transfer', async () => {
     await fundAlice(100n);
-    await expect(cft.transfer(ALICE.accountId, 10n)).rejects.toThrow(
-      'ConfidentialFungibleToken: self-transfer',
-    );
+    await expect(
+      cft.transfer(ALICE.caller, ALICE.accountId, 10n),
+    ).rejects.toThrow('ConfidentialFungibleToken: self-transfer');
   });
 
   it('rejects a transfer exceeding the balance', async () => {
     await fundAlice(100n);
-    await expect(cft.transfer(BOB.accountId, 101n)).rejects.toThrow(
-      'ConfidentialFungibleToken: insufficient balance',
-    );
+    await expect(
+      cft.transfer(ALICE.caller, BOB.accountId, 101n),
+    ).rejects.toThrow('ConfidentialFungibleToken: insufficient balance');
   });
 
   it('rejects a debit when the witness EK does not match the registered pk', async () => {
     await fundAlice(100n);
     await cft.privateState.injectEncryptionKey(BOB.encryptionKey);
-    await expect(cft._burn(10n)).rejects.toThrow('ElGamal: ek/pk mismatch');
+    await expect(cft._burn(ALICE.caller, 10n)).rejects.toThrow(
+      'ElGamal: ek/pk mismatch',
+    );
   });
 });
 
@@ -429,8 +434,8 @@ describe.skipIf(isLiveBackend())(
 
     const registerAll = async () => {
       for (const u of [ALICE, BOB, CHARLIE]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
     };
 
@@ -441,18 +446,15 @@ describe.skipIf(isLiveBackend())(
       amount: bigint,
       cap: bigint,
     ) => {
-      await cft.privateState.switchIdentity(
-        owner.secretKey,
-        owner.encryptionKey,
-      );
+      await actAs(owner);
       await cft._mint(owner.accountId, amount);
       // Dual-balance: sweep the minted value into spendable so approve can debit it.
-      await cft.sweep();
+      await cft.sweep(owner.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(owner.accountId),
         amount,
       );
-      await cft.approve(BOB.accountId, cap);
+      await cft.approve(owner.caller, BOB.accountId, cap);
     };
 
     const approveBob = async (amount: bigint, cap: bigint) => {
@@ -469,16 +471,18 @@ describe.skipIf(isLiveBackend())(
       owner = ALICE,
       spender = BOB,
     ) => {
-      await cft.privateState.switchIdentity(
-        spender.secretKey,
-        spender.encryptionKey,
-      );
+      await actAs(spender);
       const before = await cft.allowance(owner.accountId, spender.accountId);
       await cft.privateState.cachePlaintext(before.spenderCt, allowance);
       if (via === 'transferFrom') {
-        await cft.transferFrom(owner.accountId, CHARLIE.accountId, value);
+        await cft.transferFrom(
+          spender.caller,
+          owner.accountId,
+          CHARLIE.accountId,
+          value,
+        );
       } else {
-        await cft._burnFrom(owner.accountId, value);
+        await cft._burnFrom(spender.caller, owner.accountId, value);
       }
       const after = await cft.allowance(owner.accountId, spender.accountId);
       return { before, after };
@@ -515,7 +519,7 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         60n,
       );
-      await cft._burn(60n);
+      await cft._burn(ALICE.caller, 60n);
     });
 
     it('lets the spender transferFrom up to the allowance', async () => {
@@ -523,35 +527,42 @@ describe.skipIf(isLiveBackend())(
 
       // Bob decrypts his escrow copy (value 40) and caches it, then spends 25
       // to Charlie.
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       await cft.privateState.cachePlaintext(escrow.spenderCt, 40n);
 
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       // Charlie holds exactly 25 (sweep his received value into spendable first).
-      await cft.privateState.switchIdentity(
-        CHARLIE.secretKey,
-        CHARLIE.encryptionKey,
-      );
-      await cft.sweep();
+      await actAs(CHARLIE);
+      await cft.sweep(CHARLIE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(CHARLIE.accountId),
         25n,
       );
-      await cft._burn(25n);
+      await cft._burn(CHARLIE.caller, 25n);
     });
 
     it('transferFrom pushes a memo to the recipient', async () => {
       await approveBob(100n, 40n);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
 
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       const charlieMemos = (await cft.getPublicState()).CFT__memos.lookup(
         CHARLIE.accountId,
@@ -562,11 +573,16 @@ describe.skipIf(isLiveBackend())(
     it('reduces the allowance by the spent amount on a partial transferFrom', async () => {
       await approveBob(100n, 40n);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       let escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       await cft.privateState.cachePlaintext(escrow.spenderCt, 40n);
 
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       // Remaining allowance is 15: cache the reduced spender copy.
       escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
@@ -574,9 +590,14 @@ describe.skipIf(isLiveBackend())(
 
       // Spending 16 (over the remaining 15) fails; exactly 15 succeeds.
       await expect(
-        cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 16n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 16n),
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 15n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        15n,
+      );
     });
 
     it('keeps the owner escrow copy in lockstep with the spender copy', async () => {
@@ -585,18 +606,20 @@ describe.skipIf(isLiveBackend())(
       // The test above pins the spender side; this pins the owner side.
       await approveBob(100n, 40n); // Alice spendable 100 -> 60; both copies = 40.
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       // Revoke (approve 0): the refund adds the owner copy back to the balance.
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       const ownerCt = (await cft.allowance(ALICE.accountId, BOB.accountId))
         .ownerCt;
       const refunded = await elgamal.add(
@@ -604,7 +627,7 @@ describe.skipIf(isLiveBackend())(
         ownerCt,
       );
       await cft.privateState.cachePlaintext(refunded, 75n); // 60 + 15
-      await cft.approve(BOB.accountId, 0n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
 
       // Balance is EXACTLY 75 (= 60 + 15): the refund was exactly the remainder,
       // so the owner copy tracked the spender copy through the partial spend.
@@ -612,30 +635,30 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         75n,
       );
-      await expect(cft._burn(76n)).rejects.toThrow(
+      await expect(cft._burn(ALICE.caller, 76n)).rejects.toThrow(
         'ConfidentialFungibleToken: insufficient balance',
       );
-      await cft._burn(75n);
+      await cft._burn(ALICE.caller, 75n);
     });
 
     it('rejects transferFrom with no escrow', async () => {
       await registerAll();
       // Bob never received an approval from Alice.
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await expect(
-        cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 10n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 10n),
       ).rejects.toThrow('ConfidentialFungibleToken: no escrow');
     });
 
     it('rejects transferFrom exceeding the allowance', async () => {
       await approveBob(100n, 40n);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       await cft.privateState.cachePlaintext(escrow.spenderCt, 40n);
 
       await expect(
-        cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 41n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 41n),
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
 
@@ -645,76 +668,67 @@ describe.skipIf(isLiveBackend())(
       // Bob (spender) decrypts his escrow copy (40) and burns 25 of it. Unlike
       // transferFrom there is no recipient: the value is destroyed, only the
       // allowance is consumed (`_burnFrom` is `_spendEscrow` with no credit).
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
-      await cft._burnFrom(ALICE.accountId, 25n);
+      await cft._burnFrom(BOB.caller, ALICE.accountId, 25n);
 
       // Remaining allowance is 15: burning 16 (over it) fails, exactly 15 drains it.
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         15n,
       );
-      await expect(cft._burnFrom(ALICE.accountId, 16n)).rejects.toThrow(
-        'ConfidentialFungibleToken: insufficient allowance',
-      );
-      await cft._burnFrom(ALICE.accountId, 15n);
+      await expect(
+        cft._burnFrom(BOB.caller, ALICE.accountId, 16n),
+      ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
+      await cft._burnFrom(BOB.caller, ALICE.accountId, 15n);
     });
 
     it('rejects _burnFrom with no escrow', async () => {
       await registerAll();
       // Bob never received an approval from Alice.
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
-      await expect(cft._burnFrom(ALICE.accountId, 10n)).rejects.toThrow(
-        'ConfidentialFungibleToken: no escrow',
-      );
+      await actAs(BOB);
+      await expect(
+        cft._burnFrom(BOB.caller, ALICE.accountId, 10n),
+      ).rejects.toThrow('ConfidentialFungibleToken: no escrow');
     });
 
     it('rejects a self-approval', async () => {
       await registerAll();
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
-      await expect(cft.approve(ALICE.accountId, 10n)).rejects.toThrow(
-        'ConfidentialFungibleToken: self-approval',
-      );
+      await actAs(ALICE);
+      await expect(
+        cft.approve(ALICE.caller, ALICE.accountId, 10n),
+      ).rejects.toThrow('ConfidentialFungibleToken: self-approval');
     });
 
     it('rejects approving an unregistered spender', async () => {
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
-      await cft.register();
+      await actAs(ALICE);
+      await cft.register(ALICE.caller);
       // Bob is not registered.
-      await expect(cft.approve(BOB.accountId, 10n)).rejects.toThrow(
-        'ConfidentialFungibleToken: spender not registered',
-      );
+      await expect(
+        cft.approve(ALICE.caller, BOB.accountId, 10n),
+      ).rejects.toThrow('ConfidentialFungibleToken: spender not registered');
     });
 
     it('rejects approving the zero account', async () => {
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
-      await cft.register();
-      await expect(cft.approve(new Uint8Array(32), 10n)).rejects.toThrow(
-        'ConfidentialFungibleToken: invalid spender',
-      );
+      await actAs(ALICE);
+      await cft.register(ALICE.caller);
+      await expect(
+        cft.approve(ALICE.caller, new Uint8Array(32), 10n),
+      ).rejects.toThrow('ConfidentialFungibleToken: invalid spender');
     });
 
     it('rejects transferFrom to the zero account', async () => {
       await approveBob(100n, 40n);
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
       await expect(
-        cft.transferFrom(ALICE.accountId, new Uint8Array(32), 10n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, new Uint8Array(32), 10n),
       ).rejects.toThrow('ConfidentialFungibleToken: invalid receiver');
     });
 
@@ -724,19 +738,16 @@ describe.skipIf(isLiveBackend())(
       // ciphertext via the ElGamal pure circuits and cache its plaintext before
       // the second approve queries it.
       await registerAll();
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 100n);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         100n,
       );
 
       // First approve: 40 to Bob. Alice's main balance 100 -> 60.
-      await cft.approve(BOB.accountId, 40n);
+      await cft.approve(ALICE.caller, BOB.accountId, 40n);
 
       // The refund is now HOMOMORPHIC: `_refundPriorEscrow` adds the escrow's
       // owner-copy ciphertext (Enc(40)) straight onto Alice's balance (Enc(60))
@@ -754,7 +765,7 @@ describe.skipIf(isLiveBackend())(
       await cft.privateState.cachePlaintext(refunded, 100n);
 
       // Second approve: 30 to Bob. Refund 40 (main 60 -> 100), then debit 30 (-> 70).
-      await cft.approve(BOB.accountId, 30n);
+      await cft.approve(ALICE.caller, BOB.accountId, 30n);
 
       // Refund proof: Alice holds 70 (= 100 - 30), NOT 30 (= 100 - 40 - 30 without
       // the refund). Caching 70 and burning it only succeeds if the balance truly
@@ -763,10 +774,10 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         70n,
       );
-      await expect(cft._burn(71n)).rejects.toThrow(
+      await expect(cft._burn(ALICE.caller, 71n)).rejects.toThrow(
         'ConfidentialFungibleToken: insufficient balance',
       );
-      await cft._burn(70n);
+      await cft._burn(ALICE.caller, 70n);
     });
 
     it('lets the owner re-approve after a PARTIAL spend by decrypting the ownerMemo', async () => {
@@ -775,19 +786,21 @@ describe.skipIf(isLiveBackend())(
       await approveBob(100n, 40n); // Alice: spendable 100 -> 60; escrow(Alice,Bob) = 40.
 
       // Bob partially spends 25 to Charlie (remaining allowance -> 15)
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       // Alice (owner) learns the remaining allowance ONLY by decrypting the memo
       // the spend refreshed
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       const aliceEk = await elgamal.secretToScalar(ALICE.encryptionKey);
       const remaining = await ecdhMask.decrypt(
@@ -804,14 +817,14 @@ describe.skipIf(isLiveBackend())(
         escrow.ownerCt,
       );
       await cft.privateState.cachePlaintext(refunded, 60n + remaining);
-      await cft.approve(BOB.accountId, 20n);
+      await cft.approve(ALICE.caller, BOB.accountId, 20n);
 
       // Post-state: Alice holds 75 - 20 = 55; a fresh escrow of 20 exists.
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         55n,
       );
-      await cft._burn(55n);
+      await cft._burn(ALICE.caller, 55n);
     });
 
     it('re-randomizes every escrow value across spends under one spender seed', async () => {
@@ -821,17 +834,14 @@ describe.skipIf(isLiveBackend())(
 
       // Load-bearing: equal remainders across both spends. Differing
       // plaintexts would mask a repeated pad
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       const refunded = await elgamal.add(
         await cft.balanceOf(ALICE.accountId),
         escrow.ownerCt,
       );
       await cft.privateState.cachePlaintext(refunded, 60n + 30n);
-      await cft.approve(BOB.accountId, 40n);
+      await cft.approve(ALICE.caller, BOB.accountId, 40n);
 
       const second = await spendEscrow(10n, 40n); // remaining 30 again
 
@@ -898,15 +908,12 @@ describe.skipIf(isLiveBackend())(
     it('re-randomizes across spends by different spenders on one owner', async () => {
       await approveBob(100n, 40n);
 
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         60n,
       );
-      await cft.approve(CHARLIE.accountId, 40n);
+      await cft.approve(ALICE.caller, CHARLIE.accountId, 40n);
 
       const byBob = await spendEscrow(10n, 40n, 'burnFrom', ALICE, BOB);
       const byCharlie = await spendEscrow(10n, 40n, 'burnFrom', ALICE, CHARLIE);
@@ -947,28 +954,30 @@ describe.skipIf(isLiveBackend())(
     it('re-approve after a partial spend fails if the owner assumes the escrow is untouched', async () => {
       await approveBob(100n, 40n);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         40n,
       );
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 25n);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        25n,
+      );
 
       // Alice wrongly assumes remaining == cap == 40, predicting 60 + 40 = 100.
       // The real post-refund balance is 60 + 15 = 75, so the claim is rejected
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
       const refunded = await elgamal.add(
         await cft.balanceOf(ALICE.accountId),
         escrow.ownerCt,
       );
       await cft.privateState.cachePlaintext(refunded, 100n); // wrong: should be 75
-      await expect(cft.approve(BOB.accountId, 20n)).rejects.toThrow(
-        'ElGamal: plaintext mismatch',
-      );
+      await expect(
+        cft.approve(ALICE.caller, BOB.accountId, 20n),
+      ).rejects.toThrow('ElGamal: plaintext mismatch');
     });
 
     it('revokes an allowance via approve(spender, 0)', async () => {
@@ -980,16 +989,16 @@ describe.skipIf(isLiveBackend())(
         escrow.ownerCt,
       );
       await cft.privateState.cachePlaintext(refunded, 100n);
-      await cft.approve(BOB.accountId, 0n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
 
       // The escrow now encrypts 0.
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         0n,
       );
       await expect(
-        cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 1n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 1n),
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
   },
@@ -1055,8 +1064,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   });
 
   it('pushes one memo per credit', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
 
     await cft._mint(ALICE.accountId, 10n);
     await cft._mint(ALICE.accountId, 20n);
@@ -1068,14 +1077,14 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   });
 
   it('clearMemos empties the caller’s memo list', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
     await cft._mint(ALICE.accountId, 10n);
     expect(
       (await cft.getPublicState()).CFT__memos.lookup(ALICE.accountId).length(),
     ).toBe(1n);
 
-    await cft.clearMemos(await currentEpoch(ALICE.accountId));
+    await cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId));
 
     expect(
       (await cft.getPublicState()).CFT__memos.lookup(ALICE.accountId).length(),
@@ -1083,8 +1092,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   });
 
   it('rejects a clearMemos whose epoch is stale', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
     await cft._mint(ALICE.accountId, 10n);
 
     // The wallet reads its list and epoch here.
@@ -1093,7 +1102,7 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
     // A third party credits the same account before the prune is included.
     await cft._mint(ALICE.accountId, 25n);
 
-    await expect(cft.clearMemos(seen)).rejects.toThrow(
+    await expect(cft.clearMemos(ALICE.caller, seen)).rejects.toThrow(
       'ConfidentialFungibleToken: memo list changed',
     );
 
@@ -1103,17 +1112,17 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
     ).toBe(2n);
 
     // Recovery: the wallet re-reads the epoch and retries, which succeeds.
-    await cft.clearMemos(await currentEpoch(ALICE.accountId));
+    await cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId));
     expect(
       (await cft.getPublicState()).CFT__memos.lookup(ALICE.accountId).length(),
     ).toBe(0n);
   });
 
   it('reverts when the caller has no memo list', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
 
-    await expect(cft.clearMemos(0n)).rejects.toThrow(
+    await expect(cft.clearMemos(ALICE.caller, 0n)).rejects.toThrow(
       'ConfidentialFungibleToken: no memo list',
     );
   });
@@ -1125,8 +1134,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   // seed, recipient, and amount constant, so the nonce is the only thing that
   // can distinguish the two credits.
   it('produces distinct memos for equal amounts across a clearMemos', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
 
     const newest = async () =>
       [...(await cft.getPublicState()).CFT__memos.lookup(ALICE.accountId)][0];
@@ -1134,21 +1143,21 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
     await cft._mint(ALICE.accountId, 10n);
     const before = await newest();
 
-    await cft.clearMemos(await currentEpoch(ALICE.accountId));
+    await cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId));
 
     await cft._mint(ALICE.accountId, 10n);
     expect(await newest()).not.toStrictEqual(before);
   });
 
   it('produces distinct pending ciphertexts for equal amounts across a clearMemos', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
 
     await cft._mint(ALICE.accountId, 10n);
     const first = await cft.pendingOf(ALICE.accountId);
 
-    await cft.sweep();
-    await cft.clearMemos(await currentEpoch(ALICE.accountId));
+    await cft.sweep(ALICE.caller);
+    await cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId));
 
     await cft._mint(ALICE.accountId, 10n);
     const second = await cft.pendingOf(ALICE.accountId);
@@ -1160,8 +1169,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   // in-circuit assert refuses it. A prune built BEFORE the credit passes that
   // assert and has to be rejected at replay instead
   it('replays a captured prune against unchanged state', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
     await cft._mint(ALICE.accountId, 10n);
 
     const memoLen = async () =>
@@ -1172,7 +1181,11 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
       ).read();
 
     const before = await memoLen();
-    const prune = await cft.captureTranscript('clearMemos', await epoch());
+    const prune = await cft.captureTranscript(
+      'clearMemos',
+      ALICE.caller,
+      await epoch(),
+    );
 
     // Capturing builds the call without committing it.
     expect(await memoLen()).toBe(before);
@@ -1181,8 +1194,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   });
 
   it('rejects a prune built before a credit when the node replays it', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
     await cft._mint(ALICE.accountId, 10n);
 
     const epoch = async () =>
@@ -1191,7 +1204,11 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
       ).read();
 
     // Built against pre-credit state, so it carries the epoch as it was then.
-    const prune = await cft.captureTranscript('clearMemos', await epoch());
+    const prune = await cft.captureTranscript(
+      'clearMemos',
+      ALICE.caller,
+      await epoch(),
+    );
 
     await cft._mint(ALICE.accountId, 10n);
 
@@ -1201,8 +1218,8 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
   });
 
   it('advances the credit epoch on every credit, and a prune does not reset it', async () => {
-    await cft.privateState.switchIdentity(ALICE.secretKey, ALICE.encryptionKey);
-    await cft.register();
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
 
     const epoch = async () =>
       (await cft.getPublicState()).CFT__creditEpochs.lookup(
@@ -1212,7 +1229,7 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
     await cft._mint(ALICE.accountId, 10n);
     expect(await epoch()).toBe(1n);
 
-    await cft.clearMemos(await currentEpoch(ALICE.accountId));
+    await cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId));
     expect(await epoch()).toBe(1n);
 
     await cft._mint(ALICE.accountId, 10n);
@@ -1234,19 +1251,16 @@ describe.skipIf(isLiveBackend())(
         DECIMALS,
       );
       for (const u of [ALICE, BOB]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 1234n);
     });
 
-    // Alice's account secret with Bob's encryption secret
+    // Alice's caller with Bob's encryption secret: cases pass ALICE.caller.
     const asAttacker = () =>
-      cft.privateState.switchIdentity(ALICE.secretKey, BOB.encryptionKey);
+      cft.privateState.switchEncryptionKey(BOB.encryptionKey);
 
     const currentEpoch = async (accountId: Uint8Array): Promise<bigint> =>
       (await cft.getPublicState()).CFT__creditEpochs.lookup(accountId).read();
@@ -1254,48 +1268,48 @@ describe.skipIf(isLiveBackend())(
     it('rejects clearMemos from a caller without the registered encryption key', async () => {
       await asAttacker();
       await expect(
-        cft.clearMemos(await currentEpoch(ALICE.accountId)),
+        cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId)),
       ).rejects.toThrow('wrong encryption key');
     });
 
     it('rejects sweep from a caller without the registered encryption key', async () => {
       await asAttacker();
-      await expect(cft.sweep()).rejects.toThrow('wrong encryption key');
+      await expect(cft.sweep(ALICE.caller)).rejects.toThrow(
+        'wrong encryption key',
+      );
     });
 
     it('rejects both from an unregistered caller', async () => {
-      await cft.privateState.switchIdentity(
-        CHARLIE.secretKey,
-        CHARLIE.encryptionKey,
+      await actAs(CHARLIE);
+      await expect(cft.clearMemos(CHARLIE.caller, 0n)).rejects.toThrow(
+        'not registered',
       );
-      await expect(cft.clearMemos(0n)).rejects.toThrow('not registered');
-      await expect(cft.sweep()).rejects.toThrow('not registered');
+      await expect(cft.sweep(CHARLIE.caller)).rejects.toThrow('not registered');
     });
 
     it('leaves the account spendable after a blocked prune-and-sweep', async () => {
       await asAttacker();
       await expect(
-        cft.clearMemos(await currentEpoch(ALICE.accountId)),
+        cft.clearMemos(ALICE.caller, await currentEpoch(ALICE.accountId)),
       ).rejects.toThrow('wrong encryption key');
-      await expect(cft.sweep()).rejects.toThrow('wrong encryption key');
+      await expect(cft.sweep(ALICE.caller)).rejects.toThrow(
+        'wrong encryption key',
+      );
 
       // Alice still has the memo, so she can still learn the credit and spend.
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       expect(
         (await cft.getPublicState()).CFT__memos.lookup(
           ALICE.accountId,
         ).length(),
       ).toBe(1n);
 
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         1234n,
       );
-      await cft._burn(1234n);
+      await cft._burn(ALICE.caller, 1234n);
     });
   },
 );
@@ -1317,8 +1331,8 @@ describe.skipIf(isLiveBackend())(
 
     const registerBoth = async () => {
       for (const u of [ALICE, BOB]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
     };
 
@@ -1327,16 +1341,13 @@ describe.skipIf(isLiveBackend())(
       await registerBoth();
 
       // Mint to Alice: value lands in PENDING; spendable stays Enc(0).
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 1000n);
       expect((await cft.balanceOf(ALICE.accountId)).c1).toEqual(id); // spendable Enc(0)
       expect((await cft.pendingOf(ALICE.accountId)).c1).not.toEqual(id); // pending funded
 
       // Alice sweeps: pending -> spendable, pending reset to Enc(0).
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       expect((await cft.pendingOf(ALICE.accountId)).c1).toEqual(id); // pending reset
       expect((await cft.balanceOf(ALICE.accountId)).c1).not.toEqual(id); // spendable funded
 
@@ -1346,21 +1357,21 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         1000n,
       );
-      await cft.transfer(BOB.accountId, 400n);
+      await cft.transfer(ALICE.caller, BOB.accountId, 400n);
 
       // Bob's received value is in PENDING, not spendable.
       expect((await cft.balanceOf(BOB.accountId)).c1).toEqual(id);
       expect((await cft.pendingOf(BOB.accountId)).c1).not.toEqual(id);
 
       // Bob sweeps and can spend it (a successful transfer back proves it).
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
-      await cft.sweep();
+      await actAs(BOB);
+      await cft.sweep(BOB.caller);
       expect((await cft.pendingOf(BOB.accountId)).c1).toEqual(id);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(BOB.accountId),
         400n,
       );
-      await cft.transfer(ALICE.accountId, 400n); // succeeds => spendable
+      await cft.transfer(BOB.caller, ALICE.accountId, 400n); // succeeds => spendable
     });
 
     it('an incoming credit never changes the victim’s spendable ciphertext', async () => {
@@ -1370,24 +1381,21 @@ describe.skipIf(isLiveBackend())(
       await registerBoth();
 
       // Fund Alice's spendable, and fund Bob so he can push a dust credit.
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 500n);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       const spendableBefore = await cft.balanceOf(ALICE.accountId);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft._mint(BOB.accountId, 10n);
-      await cft.sweep();
+      await cft.sweep(BOB.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(BOB.accountId),
         10n,
       );
 
       // Bob spams a dust credit to Alice.
-      await cft.transfer(ALICE.accountId, 1n);
+      await cft.transfer(BOB.caller, ALICE.accountId, 1n);
 
       // Alice's spendable is unchanged; the dust sits in her pending.
       const spendableAfter = await cft.balanceOf(ALICE.accountId);
@@ -1400,18 +1408,15 @@ describe.skipIf(isLiveBackend())(
     it('_move conserves: debits caller, credits recipient pending, net zero', async () => {
       const id = identityPoint();
       await registerBoth();
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 1000n);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         1000n,
       );
 
-      await cft._move(BOB.accountId, 400n);
+      await cft._move(ALICE.caller, BOB.accountId, 400n);
 
       // Recipient credited into pending, spendable untouched (dual-balance).
       expect((await cft.balanceOf(BOB.accountId)).c1).toEqual(id); // spendable still 0
@@ -1423,7 +1428,7 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         600n,
       );
-      await cft._burn(600n);
+      await cft._burn(ALICE.caller, 600n);
     });
   },
 );
@@ -1445,20 +1450,17 @@ describe.skipIf(isLiveBackend())(
 
     it('recipient recovers the transferred value from the on-chain memo', async () => {
       for (const u of [ALICE, BOB]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       await cft._mint(ALICE.accountId, 1000n);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         1000n,
       );
-      await cft.transfer(BOB.accountId, 250n);
+      await cft.transfer(ALICE.caller, BOB.accountId, 250n);
 
       // Bob reads his newest on-chain memo (pushFront => index 0) and decrypts it
       // with his EK scalar, recovering the value directly, no BSGS.
@@ -1476,21 +1478,18 @@ describe.skipIf(isLiveBackend())(
 
     it('delivers a value far above 2^48 via the memo (no discrete-log bound)', async () => {
       for (const u of [ALICE, BOB]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
       const big = 1n << 80n;
       await cft._mint(ALICE.accountId, big);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         big,
       );
-      await cft.transfer(BOB.accountId, big);
+      await cft.transfer(ALICE.caller, BOB.accountId, big);
 
       const memoList = (await cft.getPublicState()).CFT__memos.lookup(
         BOB.accountId,
@@ -1523,11 +1522,8 @@ describe.skipIf(isLiveBackend())(
     });
 
     it('accepts values above the former 2^48 cap (ECDH memo removes the bound)', async () => {
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
-      await cft.register();
+      await actAs(ALICE);
+      await cft.register(ALICE.caller);
 
       const large = 1n << 100n; // far above the old 2^48 cap
       await cft._mint(ALICE.accountId, large);
@@ -1535,20 +1531,20 @@ describe.skipIf(isLiveBackend())(
       // The full value round-trips with no discrete-log bound: sweep it into
       // spendable and burn it back out. `_burn`'s in-circuit decrypt only
       // passes if the balance truly encrypts `large`.
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         large,
       );
-      await cft._burn(large);
+      await cft._burn(ALICE.caller, large);
     });
   },
 );
 
 // ---------------------------------------------------------------------------
-// Receive-path smoke. The wallet identity is seeded ONCE at deploy via
-// `options.privateState` and never mutated (no switchIdentity / cachePlaintext /
-// inject), so nothing here relies on the private-state mutation the live backend
+// Receive-path smoke. Alice's EK is seeded ONCE at deploy via
+// `options.privateState` and never mutated (no actAs / cachePlaintext /
+// inject), and every call passes Alice's caller, so nothing here relies on the private-state mutation the live backend
 // forbids — that is why everything above, which does mutate, is dry-only.
 //
 // Backend split:
@@ -1574,17 +1570,14 @@ describe.skipIf(isLiveBackend())(
         SYMBOL,
         DECIMALS,
       );
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
-      await cft.register();
+      await actAs(ALICE);
+      await cft.register(ALICE.caller);
     });
 
     it('spends a balance accumulated past the per-transfer bound', async () => {
       await cft._mint(ALICE.accountId, MAX128);
       await cft._mint(ALICE.accountId, MAX128);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
 
       const total = 2n * MAX128;
       expect(total).toBeGreaterThan(MAX128);
@@ -1593,57 +1586,56 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         total,
       );
-      await cft._burn(MAX128);
+      await cft._burn(ALICE.caller, MAX128);
     });
 
     it('approves and spends an escrow from a balance past the per-transfer bound', async () => {
       for (const u of [BOB, CHARLIE]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
 
       await cft._mint(ALICE.accountId, MAX128);
       await cft._mint(ALICE.accountId, MAX128);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
 
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         2n * MAX128,
       );
-      await cft.approve(BOB.accountId, MAX128);
+      await cft.approve(ALICE.caller, BOB.accountId, MAX128);
 
       // The escrow itself stays within `Uint<128>`: `approve` caps it there.
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         MAX128,
       );
-      await cft.transferFrom(ALICE.accountId, CHARLIE.accountId, MAX128);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        MAX128,
+      );
     });
 
     it('rejects an escrow claim that only fits after truncation', async () => {
       for (const u of [BOB, CHARLIE]) {
-        await cft.privateState.switchIdentity(u.secretKey, u.encryptionKey);
-        await cft.register();
+        await actAs(u);
+        await cft.register(u.caller);
       }
-      await cft.privateState.switchIdentity(
-        ALICE.secretKey,
-        ALICE.encryptionKey,
-      );
+      await actAs(ALICE);
 
       await cft._mint(ALICE.accountId, 100n);
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       await cft.privateState.cachePlaintext(
         await cft.balanceOf(ALICE.accountId),
         100n,
       );
-      await cft.approve(BOB.accountId, 40n);
+      await cft.approve(ALICE.caller, BOB.accountId, 40n);
 
-      await cft.privateState.switchIdentity(BOB.secretKey, BOB.encryptionKey);
+      await actAs(BOB);
       await cft.privateState.cachePlaintext(
         (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
         (1n << 128n) + 40n,
@@ -1651,7 +1643,7 @@ describe.skipIf(isLiveBackend())(
       // The message matters: without the narrowing this fails the decryption
       // check instead, which a bare `toThrow()` would not distinguish.
       await expect(
-        cft.transferFrom(ALICE.accountId, CHARLIE.accountId, 10n),
+        cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 10n),
       ).rejects.toThrow('cast from Field or Uint value to smaller Uint value');
     });
 
@@ -1681,8 +1673,7 @@ describe.skipIf(isLiveBackend())(
 describe('ConfidentialFungibleToken: receive-path smoke', () => {
   const deploy = () =>
     ConfidentialFungibleTokenSimulator.create(NAME, SYMBOL, DECIMALS, {
-      privateState: ConfidentialFungibleTokenPrivateState.withSecrets(
-        ALICE.secretKey,
+      privateState: ConfidentialFungibleTokenPrivateState.withEncryptionKey(
         ALICE.encryptionKey,
       ),
     });
@@ -1694,7 +1685,7 @@ describe('ConfidentialFungibleToken: receive-path smoke', () => {
       const identity = identityPoint();
 
       // Register the deploy-seeded identity (Alice), and confirm the pk landed.
-      await cft.register();
+      await cft.register(ALICE.caller);
       expect(
         (await cft.getPublicState()).CFT__encryptionKeys.member(
           ALICE.accountId,
@@ -1730,7 +1721,7 @@ describe('ConfidentialFungibleToken: receive-path smoke', () => {
 
       // Sweep moves pending -> spendable: pending resets to Enc(0), spendable
       // becomes non-zero.
-      await cft.sweep();
+      await cft.sweep(ALICE.caller);
       const pendingAfter = await cft.pendingOf(ALICE.accountId);
       expect(pendingAfter.c1).toEqual(identity);
       expect(pendingAfter.c2).toEqual(identity);
@@ -1748,11 +1739,10 @@ describe('ConfidentialFungibleToken: receive-path smoke', () => {
   );
 });
 
-// The base mock authenticates through `AuthPrfPseudonym`, which cannot produce
-// the zero account. This mock takes the caller as an argument, so a spec can
-// act as any account shape. This block runs dry only: every case deploys the
-// full token and proves several heavy circuits, and the base suite keeps its
-// functional cases dry as well.
+// No authenticator produces these callers. The mock takes the caller as an
+// argument, so a spec can act as any account shape. This block runs dry only:
+// every case deploys the full token and proves several heavy circuits, and the
+// base suite keeps its functional cases dry as well.
 describe.skipIf(isLiveBackend())(
   'ConfidentialFungibleToken: abnormal callers',
   () => {
@@ -1798,9 +1788,6 @@ describe.skipIf(isLiveBackend())(
     const BOB_EK = bytesOf(0x22);
     const ZERO_EK = bytesOf(0x33);
 
-    const CALLER_MOCK_NAME = 'Confidential';
-    const CALLER_MOCK_SYMBOL = 'CNF';
-    const CALLER_MOCK_DECIMALS = 18n;
     const AMOUNT = 100n;
 
     const CONTRACT_ACCOUNT = 'ConfidentialFungibleToken: contract caller';
@@ -1811,11 +1798,9 @@ describe.skipIf(isLiveBackend())(
     const INVALID_SPENDER = 'ConfidentialFungibleToken: invalid spender';
     const NO_ESCROW = 'ConfidentialFungibleToken: no escrow';
 
-    let callerCft: ConfidentialFungibleTokenCallerSimulator;
-
     const register = async (account: Identifier, ek: Uint8Array) => {
-      await callerCft.privateState.switchEncryptionKey(ek);
-      return callerCft.register(callerOf(account));
+      await cft.privateState.switchEncryptionKey(ek);
+      return cft.register(callerOf(account));
     };
 
     // Mints `amount` to `account`, sweeps it into spendable and caches it.
@@ -1825,11 +1810,11 @@ describe.skipIf(isLiveBackend())(
       ek: Uint8Array,
       amount: bigint,
     ) => {
-      await callerCft.privateState.switchEncryptionKey(ek);
-      await callerCft._mint(account.left, amount);
-      await callerCft.sweep(callerOf(account));
-      await callerCft.privateState.cachePlaintext(
-        await callerCft.balanceOf(account.left),
+      await cft.privateState.switchEncryptionKey(ek);
+      await cft._mint(account.left, amount);
+      await cft.sweep(callerOf(account));
+      await cft.privateState.cachePlaintext(
+        await cft.balanceOf(account.left),
         amount,
       );
     };
@@ -1839,34 +1824,34 @@ describe.skipIf(isLiveBackend())(
       const views = [];
       for (const id of ids) {
         views.push({
-          registered: await callerCft.isRegistered(id),
-          balance: await callerCft.balanceOf(id),
-          pending: await callerCft.pendingOf(id),
+          registered: await cft.isRegistered(id),
+          balance: await cft.balanceOf(id),
+          pending: await cft.pendingOf(id),
         });
       }
-      return { views, escrow: await callerCft.allowance(ALICE_ID, BOB_ID) };
+      return { views, escrow: await cft.allowance(ALICE_ID, BOB_ID) };
     };
 
     const CALLER_CIRCUITS: [string, (caller: Caller) => Promise<unknown>][] = [
-      ['registerWithKey', (caller) => callerCft.register(caller)],
-      ['_burn', (caller) => callerCft._burn(caller, 10n)],
-      ['transfer', (caller) => callerCft.transfer(caller, BOB_ID, 10n)],
-      ['_move', (caller) => callerCft._move(caller, BOB_ID, 10n)],
-      ['sweep', (caller) => callerCft.sweep(caller)],
-      ['approve', (caller) => callerCft.approve(caller, BOB_ID, 10n)],
+      ['registerWithKey', (caller) => cft.register(caller)],
+      ['_burn', (caller) => cft._burn(caller, 10n)],
+      ['transfer', (caller) => cft.transfer(caller, BOB_ID, 10n)],
+      ['_move', (caller) => cft._move(caller, BOB_ID, 10n)],
+      ['sweep', (caller) => cft.sweep(caller)],
+      ['approve', (caller) => cft.approve(caller, BOB_ID, 10n)],
       [
         'transferFrom',
-        (caller) => callerCft.transferFrom(caller, ALICE_ID, BOB_ID, 10n),
+        (caller) => cft.transferFrom(caller, ALICE_ID, BOB_ID, 10n),
       ],
-      ['_burnFrom', (caller) => callerCft._burnFrom(caller, ALICE_ID, 10n)],
-      ['clearMemos', (caller) => callerCft.clearMemos(caller, 0n)],
+      ['_burnFrom', (caller) => cft._burnFrom(caller, ALICE_ID, 10n)],
+      ['clearMemos', (caller) => cft.clearMemos(caller, 0n)],
     ];
 
     beforeEach(async () => {
-      callerCft = await ConfidentialFungibleTokenCallerSimulator.create(
-        CALLER_MOCK_NAME,
-        CALLER_MOCK_SYMBOL,
-        CALLER_MOCK_DECIMALS,
+      cft = await ConfidentialFungibleTokenSimulator.create(
+        NAME,
+        SYMBOL,
+        DECIMALS,
       );
       await register(BOB_ACCOUNT, BOB_EK);
     });
@@ -1893,23 +1878,23 @@ describe.skipIf(isLiveBackend())(
       const caller = callerOf(NON_CANONICAL_ALICE);
 
       it('should register under its key', async () => {
-        await callerCft.privateState.switchEncryptionKey(ALICE_EK);
-        expect(await callerCft.register(caller)).toEqual(ALICE_ID);
-        expect(await callerCft.isRegistered(ALICE_ID)).toBe(true);
+        await cft.privateState.switchEncryptionKey(ALICE_EK);
+        expect(await cft.register(caller)).toEqual(ALICE_ID);
+        expect(await cft.isRegistered(ALICE_ID)).toBe(true);
       });
 
       it('should transfer from the balance of its key', async () => {
         await register(NON_CANONICAL_ALICE, ALICE_EK);
         await fund(NON_CANONICAL_ALICE, ALICE_EK, AMOUNT);
 
-        expect(await callerCft.transfer(caller, BOB_ID, 30n)).toEqual(ALICE_ID);
+        expect(await cft.transfer(caller, BOB_ID, 30n)).toEqual(ALICE_ID);
 
         // Burning exactly the remainder proves the balance of the key.
-        await callerCft.privateState.cachePlaintext(
-          await callerCft.balanceOf(ALICE_ID),
+        await cft.privateState.cachePlaintext(
+          await cft.balanceOf(ALICE_ID),
           AMOUNT - 30n,
         );
-        expect(await callerCft._burn(caller, AMOUNT - 30n)).toEqual(ALICE_ID);
+        expect(await cft._burn(caller, AMOUNT - 30n)).toEqual(ALICE_ID);
       });
     });
 
@@ -1922,12 +1907,12 @@ describe.skipIf(isLiveBackend())(
       beforeEach(async () => {
         await register(ALICE_ACCOUNT, ALICE_EK);
         await fund(ALICE_ACCOUNT, ALICE_EK, AMOUNT);
-        await callerCft.approve(callerOf(ALICE_ACCOUNT), BOB_ID, 40n);
+        await cft.approve(callerOf(ALICE_ACCOUNT), BOB_ID, 40n);
       });
 
       it('should fail transfer while unregistered', async () => {
         const before = await snapshot();
-        await expect(callerCft.transfer(caller, BOB_ID, 10n)).rejects.toThrow(
+        await expect(cft.transfer(caller, BOB_ID, 10n)).rejects.toThrow(
           SENDER_NOT_REGISTERED,
         );
         expect(await snapshot()).toEqual(before);
@@ -1936,16 +1921,16 @@ describe.skipIf(isLiveBackend())(
       it('should fail transferFrom from another account', async () => {
         const before = await snapshot();
         await expect(
-          callerCft.transferFrom(caller, ALICE_ID, BOB_ID, 10n),
+          cft.transferFrom(caller, ALICE_ID, BOB_ID, 10n),
         ).rejects.toThrow(NO_ESCROW);
         expect(await snapshot()).toEqual(before);
       });
 
       it('should fail _burnFrom from another account', async () => {
         const before = await snapshot();
-        await expect(
-          callerCft._burnFrom(caller, ALICE_ID, 10n),
-        ).rejects.toThrow(NO_ESCROW);
+        await expect(cft._burnFrom(caller, ALICE_ID, 10n)).rejects.toThrow(
+          NO_ESCROW,
+        );
         expect(await snapshot()).toEqual(before);
       });
 
@@ -1954,7 +1939,7 @@ describe.skipIf(isLiveBackend())(
         await expect(register(account, ZERO_EK)).rejects.toThrow(
           INVALID_CALLER,
         );
-        expect(await callerCft.isRegistered(zeroBytes)).toBe(false);
+        expect(await cft.isRegistered(zeroBytes)).toBe(false);
         expect(await snapshot()).toEqual(before);
       });
     });
@@ -1967,7 +1952,7 @@ describe.skipIf(isLiveBackend())(
 
       it('should fail _mint to it', async () => {
         const before = await snapshot();
-        await expect(callerCft._mint(zeroBytes, 10n)).rejects.toThrow(
+        await expect(cft._mint(zeroBytes, 10n)).rejects.toThrow(
           INVALID_RECEIVER,
         );
         expect(await snapshot()).toEqual(before);
@@ -1976,7 +1961,7 @@ describe.skipIf(isLiveBackend())(
       it('should fail transfer to it', async () => {
         const before = await snapshot();
         await expect(
-          callerCft.transfer(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
+          cft.transfer(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
         ).rejects.toThrow(INVALID_RECEIVER);
         expect(await snapshot()).toEqual(before);
       });
@@ -1984,21 +1969,16 @@ describe.skipIf(isLiveBackend())(
       it('should fail _move to it', async () => {
         const before = await snapshot();
         await expect(
-          callerCft._move(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
+          cft._move(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
         ).rejects.toThrow(INVALID_RECEIVER);
         expect(await snapshot()).toEqual(before);
       });
 
       it('should fail transferFrom to it', async () => {
-        await callerCft.approve(callerOf(ALICE_ACCOUNT), BOB_ID, 40n);
+        await cft.approve(callerOf(ALICE_ACCOUNT), BOB_ID, 40n);
         const before = await snapshot();
         await expect(
-          callerCft.transferFrom(
-            callerOf(BOB_ACCOUNT),
-            ALICE_ID,
-            zeroBytes,
-            10n,
-          ),
+          cft.transferFrom(callerOf(BOB_ACCOUNT), ALICE_ID, zeroBytes, 10n),
         ).rejects.toThrow(INVALID_RECEIVER);
         expect(await snapshot()).toEqual(before);
       });
@@ -2006,7 +1986,7 @@ describe.skipIf(isLiveBackend())(
       it('should fail approve of it as spender', async () => {
         const before = await snapshot();
         await expect(
-          callerCft.approve(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
+          cft.approve(callerOf(ALICE_ACCOUNT), zeroBytes, 10n),
         ).rejects.toThrow(INVALID_SPENDER);
         expect(await snapshot()).toEqual(before);
       });

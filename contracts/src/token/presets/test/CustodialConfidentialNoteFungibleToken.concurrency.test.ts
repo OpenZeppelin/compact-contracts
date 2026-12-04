@@ -30,6 +30,7 @@
  * `addAuditor` and `removeAuditor`.
  */
 
+import { randomBytes } from 'node:crypto';
 import {
   type ChargedState,
   ecMulGenerator,
@@ -37,10 +38,7 @@ import {
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
-import {
-  createParties,
-  labelledSecret,
-} from '#test-utils/concurrency/parties.js';
+import { labelledSecret } from '#test-utils/concurrency/parties.js';
 import { race } from '#test-utils/concurrency/race.js';
 import type {
   Call,
@@ -59,8 +57,6 @@ import {
   type Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
   ISSUER_SALT,
   NOTE_SALT,
 } from './witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
@@ -76,11 +72,17 @@ const NAMES = ['issuer', 'alice', 'bob'] as const;
 
 type Holder = 'alice' | 'bob';
 
-const ISSUER = preset.deriveIdentifier(ISSUER_SALT, labelledSecret('issuer'));
+const ISSUER_SK = labelledSecret('issuer');
+const ISSUER = preset.deriveIdentifier(ISSUER_SALT, ISSUER_SK);
+
+const HOLDER_SECRETS: Readonly<Record<Holder, Uint8Array>> = {
+  alice: labelledSecret('alice'),
+  bob: labelledSecret('bob'),
+};
 
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: preset.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
-  bob: preset.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
+  alice: preset.deriveIdentifier(NOTE_SALT, HOLDER_SECRETS.alice),
+  bob: preset.deriveIdentifier(NOTE_SALT, HOLDER_SECRETS.bob),
 };
 
 /** An account listed only by the cases that race the allowlist. */
@@ -101,14 +103,17 @@ const TARGETS = [
 const NOTE_VALUE = 100n;
 const SPEND_VALUE = 30n;
 
-const parties = () =>
-  createParties<CustodialWallet, MockCustodial<PrivateState>>(NAMES, {
-    wallet: (label) => ({ secretKey: labelledSecret(label) }),
-    contract: (wallet) =>
-      new MockCustodial<PrivateState>(
-        CustodialConfidentialNoteFungibleTokenWitnesses(wallet),
-      ),
-  });
+/** One instance per actor; the mock reads no witness, so they are identical. */
+const contracts = (): Record<
+  (typeof NAMES)[number],
+  MockCustodial<PrivateState>
+> =>
+  Object.fromEntries(
+    NAMES.map((name) => [name, new MockCustodial<PrivateState>({})]),
+  ) as Record<(typeof NAMES)[number], MockCustodial<PrivateState>>;
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 // ---------------------------------------------------------------------------
 // The operation space, and the conflict model it is measured against
@@ -293,6 +298,8 @@ describe.skipIf(isLiveBackend())(
           NOTE_VALUE,
           await allowPathOf(NOTE_KEYS[holder]),
           AUDIT_KEY,
+          ISSUER_SK,
+          freshSeed(),
         ],
       });
 
@@ -322,13 +329,15 @@ describe.skipIf(isLiveBackend())(
               NOTE_VALUE,
               await allowPathOf(NOTE_KEYS.alice),
               AUDIT_KEY,
+              ISSUER_SK,
+              freshSeed(),
             ],
           };
         case 'transferOwnership':
           return {
             actor: 'issuer',
             circuitId: 'transferOwnership',
-            args: [TARGETS[slot]],
+            args: [TARGETS[slot], ISSUER_SK],
           };
         case 'owner':
           return { actor: 'issuer', circuitId: 'owner', args: [] };
@@ -353,13 +362,23 @@ describe.skipIf(isLiveBackend())(
                   path,
                   await allowPathOf(recipient),
                   AUDIT_KEY,
+                  HOLDER_SECRETS[holder],
+                  freshSeed(),
                 ],
               };
             case 'burn':
               return {
                 actor: holder,
                 circuitId: 'burn',
-                args: [SPEND_VALUE, note, path, ENC_PK, AUDIT_KEY],
+                args: [
+                  SPEND_VALUE,
+                  note,
+                  path,
+                  ENC_PK,
+                  AUDIT_KEY,
+                  HOLDER_SECRETS[holder],
+                  freshSeed(),
+                ],
               };
             case 'seize':
               return {
@@ -372,6 +391,8 @@ describe.skipIf(isLiveBackend())(
                   note,
                   path,
                   AUDIT_KEY,
+                  ISSUER_SK,
+                  freshSeed(),
                 ],
               };
           }
@@ -381,7 +402,7 @@ describe.skipIf(isLiveBackend())(
 
     beforeEach(async () => {
       harness = await createConcurrencyHarness({
-        contracts: parties().contracts,
+        contracts: contracts(),
         privateState: {},
         constructorArgs: [ISSUER, ISSUER_SALT, NOTE_SALT, 1n],
       });
@@ -389,13 +410,13 @@ describe.skipIf(isLiveBackend())(
         await harness.apply({
           actor: 'issuer',
           circuitId: 'allow',
-          args: [NOTE_KEYS[holder]],
+          args: [NOTE_KEYS[holder], ISSUER_SK],
         });
       }
       await harness.apply({
         actor: 'issuer',
         circuitId: 'addAuditor',
-        args: [AUDIT_KEY],
+        args: [AUDIT_KEY, ISSUER_SK],
       });
     });
 
@@ -457,7 +478,11 @@ describe.skipIf(isLiveBackend())(
       async ({ second, owner, leaves }) => {
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
+          {
+            actor: 'issuer',
+            circuitId: 'transferOwnership',
+            args: [ISSUER, ISSUER_SK],
+          },
           await callFor(second, 1, 'alice', undefined),
         );
 
@@ -490,7 +515,7 @@ describe.skipIf(isLiveBackend())(
         await harness.apply({
           actor: 'issuer',
           circuitId: 'allow',
-          args: [CAROL],
+          args: [CAROL, ISSUER_SK],
         });
         const note = operation === 'transfer' ? await arm('alice') : undefined;
         const commitments = (await view()).Token__commitments.firstFree();
@@ -500,7 +525,7 @@ describe.skipIf(isLiveBackend())(
           {
             actor: 'issuer',
             circuitId: 'disallow',
-            args: [CAROL, await allowPathOf(CAROL)],
+            args: [CAROL, await allowPathOf(CAROL), ISSUER_SK],
           },
           await callFor(operation, 1, 'alice', note),
         );
@@ -517,7 +542,7 @@ describe.skipIf(isLiveBackend())(
 
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'allow', args: [CAROL] },
+          { actor: 'issuer', circuitId: 'allow', args: [CAROL, ISSUER_SK] },
           await callFor(operation, 1, 'alice', note),
         );
 
@@ -538,7 +563,7 @@ describe.skipIf(isLiveBackend())(
           {
             actor: 'issuer',
             circuitId: 'freeze',
-            args: [preset.nullifierOf(note)],
+            args: [preset.nullifierOf(note), ISSUER_SK],
           },
           await callFor(operation, 1, 'alice', note),
         );
@@ -570,7 +595,11 @@ describe.skipIf(isLiveBackend())(
 
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'removeAuditor', args: [AUDIT_KEY] },
+          {
+            actor: 'issuer',
+            circuitId: 'removeAuditor',
+            args: [AUDIT_KEY, ISSUER_SK],
+          },
           second,
         );
 
@@ -587,14 +616,18 @@ describe.skipIf(isLiveBackend())(
         await harness.apply({
           actor: 'issuer',
           circuitId: 'addAuditor',
-          args: [OTHER_KEY],
+          args: [OTHER_KEY, ISSUER_SK],
         });
         const second = await recordingCall(operation);
         const armed = await recordsIn();
 
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'removeAuditor', args: [OTHER_KEY] },
+          {
+            actor: 'issuer',
+            circuitId: 'removeAuditor',
+            args: [OTHER_KEY, ISSUER_SK],
+          },
           second,
         );
 
@@ -612,7 +645,11 @@ describe.skipIf(isLiveBackend())(
 
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
+          {
+            actor: 'issuer',
+            circuitId: 'addAuditor',
+            args: [OTHER_KEY, ISSUER_SK],
+          },
           second,
         );
 
@@ -653,8 +690,16 @@ describe.skipIf(isLiveBackend())(
     it('should not let a second addAuditor of one key land', async () => {
       const verdict = await race(
         harness,
-        { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
-        { actor: 'issuer', circuitId: 'addAuditor', args: [OTHER_KEY] },
+        {
+          actor: 'issuer',
+          circuitId: 'addAuditor',
+          args: [OTHER_KEY, ISSUER_SK],
+        },
+        {
+          actor: 'issuer',
+          circuitId: 'addAuditor',
+          args: [OTHER_KEY, ISSUER_SK],
+        },
       );
 
       expect(verdict.outcome).toBe('second-rejected');
