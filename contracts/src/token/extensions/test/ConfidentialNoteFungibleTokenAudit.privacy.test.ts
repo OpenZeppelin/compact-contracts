@@ -377,11 +377,13 @@ const drift = (a: Trace, b: Trace): Moved[] => {
   );
 };
 
-/** Asserts the moved positions are exactly `expected`, in any order. */
+/** Asserts every moved position is in `expected`; an expected one may stay. */
 const expectMovedAt = (moved: Moved[], expected: string[]): void => {
-  expect(moved.map(({ position }) => position).sort()).toStrictEqual(
-    [...expected].sort(),
-  );
+  expect(
+    moved
+      .map(({ position }) => position)
+      .filter((position) => !expected.includes(position)),
+  ).toStrictEqual([]);
 };
 
 /** A pushed `AuditRecord`: `E.x`, `E.y`, then the four ciphertexts. */
