@@ -103,7 +103,7 @@ const tagsOf = (source: string): string[] => [
     [
       ...codeLines(source)
         .join('\n')
-        .matchAll(/pad\(32, "([^"]+)"\)/g),
+        .matchAll(/pad\(\s*32\s*,\s*"([^"]+)"\s*\)/g),
     ].map(([, tag]) => tag),
   ),
 ];
