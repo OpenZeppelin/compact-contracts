@@ -63,8 +63,11 @@ pragma language_version >= 0.28.0;
  *   argument, `wit_Uint128DivRem` as the integer quotient and remainder, and
  *   `wit_Uint128Sqrt` as the floor of the square root. Any other value fails
  *   the transaction.
- * - All three witnesses read only their arguments. A witness that reads the
- *   caller's state reveals nothing more, since only one answer passes.
+ * - All three witnesses are untrusted. The circuit checks their answers and
+ *   does not disclose them, but it cannot tell what a witness read: one
+ *   that bases its answer on other private state turns the call's success
+ *   or failure into a signal about that state. Compute all three from
+ *   their arguments alone.
  *
  * @dev No ledger state.
  *
