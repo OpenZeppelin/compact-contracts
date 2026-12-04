@@ -945,12 +945,14 @@ describe.skipIf(isLiveBackend())(
       const before = registry();
 
       const [[out, change]] = await probe.transfer(BOB, 30n, note);
+      expect(registry()).toStrictEqual(before);
       probe.actAs(secretKey('BOB'));
       await probe.burn(10n, out);
+      expect(registry()).toStrictEqual(before);
       probe.actAs(ALICE_SK);
       await probe.seize(change, RECOVERY);
+      expect(registry()).toStrictEqual(before);
       await probe.mint(BOB, 5n);
-
       expect(registry()).toStrictEqual(before);
     });
   },
