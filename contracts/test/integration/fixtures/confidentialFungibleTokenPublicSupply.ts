@@ -16,14 +16,14 @@ import {
   type Token_EscrowEntry,
 } from '../../../artifacts/integration/ComposedConfidentialFungibleTokenPublicSupply/contract/index.js';
 import {
-  AuthPrfPseudonymPrivateState,
-  AuthPrfPseudonymWitnesses,
-} from '../../../src/crypto/authentication/test/witnesses/AuthPrfPseudonymWitnesses.js';
-import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,
   DEFAULT_RANDOMNESS_SEED,
 } from '../../../src/token/test/witnesses/ConfidentialFungibleTokenWitnesses.js';
+import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './AuthPrfPseudonymWitnesses.js';
 
 /**
  * Integration fixture for the assembled ConfidentialFungibleToken + PublicSupply

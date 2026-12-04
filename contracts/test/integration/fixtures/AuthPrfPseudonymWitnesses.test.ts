@@ -1,6 +1,6 @@
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
-import type { Ledger } from '../../../../../artifacts/crypto/authentication/test/mocks/MockAuthPrfPseudonym/contract/index.js';
+import type { Ledger } from '../../../artifacts/integration/AuthenticatedOwnable/contract/index.js';
 import {
   AuthPrfPseudonymPrivateState,
   AuthPrfPseudonymWitnesses,

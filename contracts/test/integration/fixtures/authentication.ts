@@ -7,7 +7,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { padTag } from '#test-utils/fixtures/elgamal.js';
 import { ShieldedAccessControlWitnesses } from '../../../src/access/test/witnesses/ShieldedAccessControlWitnesses.js';
-import { AuthPrfPseudonymWitnesses } from '../../../src/crypto/authentication/test/witnesses/AuthPrfPseudonymWitnesses.js';
+import { AuthPrfPseudonymWitnesses } from './AuthPrfPseudonymWitnesses.js';
 
 /**
  * Shared by every fixture whose contract authenticates through

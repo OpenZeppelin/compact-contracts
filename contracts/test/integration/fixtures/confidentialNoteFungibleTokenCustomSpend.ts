@@ -15,7 +15,7 @@ import {
   INSTANCE_SALT,
   type NoteWallet,
   ConfidentialNoteFungibleTokenPrivateState as PrivateState,
-} from '../../../src/token/extensions/test/witnesses/ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
+} from './ConfidentialNoteFungibleTokenNoteWalletWitnesses.js';
 
 /**
  * Integration fixture for

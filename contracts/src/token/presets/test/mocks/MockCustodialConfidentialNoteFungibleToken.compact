@@ -25,10 +25,6 @@ export {
   Token__isInitialized,
 };
 
-witness wit_SecretKey(): Bytes<32>;
-
-witness wit_Seed(): Bytes<32>;
-
 /**
  * @description `inits` is a param for testing: how many times the
  * constructor calls `initialize`. 0 leaves the contract uninitialized, 2
@@ -51,8 +47,10 @@ constructor(
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
   value: Uint<128>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
+  return Token_mint(recipientPk, value, secretKey, secretSeed);
 }
 
 export circuit transfer(
@@ -60,22 +58,27 @@ export circuit transfer(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): [Token_Note, Token_Note] {
-  return Token_transfer(recipientPk, value, note, path, wit_SecretKey(), wit_Seed());
+  return Token_transfer(recipientPk, value, note, path, secretKey, secretSeed);
 }
 
 export circuit burn(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_burn(value, note, path, wit_SecretKey(), wit_Seed());
+  return Token_burn(value, note, path, secretKey, secretSeed);
 }
 
 export circuit transferOwnership(
   newOwner: Either<Bytes<32>, ContractAddress>,
+  secretKey: Bytes<32>,
 ): [] {
-  Token_transferOwnership(newOwner, wit_SecretKey());
+  Token_transferOwnership(newOwner, secretKey);
 }
 
 export circuit owner(): Either<Bytes<32>, ContractAddress> {

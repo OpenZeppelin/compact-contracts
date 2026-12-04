@@ -1,3 +1,4 @@
+import { getRandomValues } from 'node:crypto';
 import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
 import {
   createSimulator,
@@ -12,14 +13,8 @@ import {
   type Token_Note,
 } from '../../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
-  type CustodialConfidentialNoteFungibleTokenPrivateState,
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
-  createCustodialWallet,
-  type ICustodialConfidentialNoteFungibleTokenWitnesses,
   ISSUER_SALT,
   NOTE_SALT,
-  CustodialConfidentialNoteFungibleTokenPrivateState as PrivateState,
 } from '../witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
@@ -27,15 +22,14 @@ export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Token_Note;
 
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+type PrivateState = Record<string, never>;
+const PrivateState: PrivateState = {};
+const Witnesses = () => ({});
+
 type Ledger = ReturnType<typeof ledger>;
-type Witnesses = ICustodialConfidentialNoteFungibleTokenWitnesses<
-  Ledger,
-  CustodialConfidentialNoteFungibleTokenPrivateState
->;
-type Options = SimulatorOptions<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
-  Witnesses
->;
+type Options = SimulatorOptions<PrivateState, ReturnType<typeof Witnesses>>;
 
 type CustodialArgs = readonly [
   issuer: Identifier,
@@ -45,17 +39,14 @@ type CustodialArgs = readonly [
 ];
 
 const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
-  CustodialConfidentialNoteFungibleTokenPrivateState,
+  PrivateState,
   Ledger,
-  Witnesses,
-  MockCustodial<CustodialConfidentialNoteFungibleTokenPrivateState>,
+  ReturnType<typeof Witnesses>,
+  MockCustodial<PrivateState>,
   CustodialArgs
 >({
-  contractFactory: (witnesses) =>
-    new MockCustodial<CustodialConfidentialNoteFungibleTokenPrivateState>(
-      witnesses,
-    ),
-  defaultPrivateState: () => PrivateState.generate(),
+  contractFactory: (witnesses) => new MockCustodial<PrivateState>(witnesses),
+  defaultPrivateState: () => PrivateState,
   contractArgs: (issuer, issuerSalt, noteSalt, inits) => [
     issuer,
     issuerSalt,
@@ -63,75 +54,61 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
     inits,
   ],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(
-      createCustodialWallet(),
-    ),
+  witnessesFactory: () => Witnesses(),
   artifactName: 'MockCustodialConfidentialNoteFungibleToken',
 });
 
 /**
  * CustodialConfidentialNoteFungibleToken simulator.
  *
- * The caller's secret and the nonce seed are witness inputs: set them on
- * {@link wallet}. The secret acts as the issuer in `mint` and
- * `transferOwnership` and as a holder in `transfer` and `burn`. A spend takes
- * the note and its path entries as arguments, see {@link pathOf}.
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller's secret and the nonce seed are arguments: a spec acts as any secret
+ * by passing it. A spend takes the note and its path entries as arguments, see
+ * {@link pathOf}.
  */
 export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialConfidentialNoteFungibleTokenSimulatorBase {
-  /** The private inputs the witnesses answer with. Mutate between calls. */
-  public wallet!: CustodialWallet;
-
   /**
-   * @param options Standard simulator options, plus a `wallet` to reuse across
-   * deployments, both salts (default {@link ISSUER_SALT} and
-   * {@link NOTE_SALT}), the `issuer` (default: the wallet's account under the
-   * issuer salt) and `inits`, the number of `initialize` calls the
-   * constructor makes (default 1). Passing `options.witnesses` takes over
-   * witness wiring entirely and leaves {@link wallet} disconnected.
+   * @param options Standard simulator options, plus both salts (default
+   * {@link ISSUER_SALT} and {@link NOTE_SALT}), the `issuer` (default: the
+   * account of `secretKey` under the issuer salt, a fresh random secret when
+   * none is given) and `inits`, the number of `initialize` calls the
+   * constructor makes (default 1).
    */
   static async create(
     options: Options & {
-      wallet?: CustodialWallet;
+      secretKey?: Uint8Array;
       issuer?: Identifier;
       issuerSalt?: Uint8Array;
       noteSalt?: Uint8Array;
       inits?: bigint;
     } = {},
   ): Promise<CustodialConfidentialNoteFungibleTokenSimulator> {
-    const {
-      wallet: givenWallet,
-      issuer,
-      issuerSalt,
-      noteSalt,
-      inits,
-      ...rest
-    } = options;
-    const wallet = givenWallet ?? createCustodialWallet();
+    const { secretKey, issuer, issuerSalt, noteSalt, inits, ...rest } = options;
     const salt = issuerSalt ?? ISSUER_SALT;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create(
+    return (await super.create(
       [
-        issuer ?? pureCircuits.deriveIdentifier(salt, wallet.secretKey),
+        issuer ??
+          pureCircuits.deriveIdentifier(
+            salt,
+            secretKey ?? new Uint8Array(getRandomValues(Buffer.alloc(32))),
+          ),
         salt,
         noteSalt ?? NOTE_SALT,
         inits ?? 1n,
       ],
-      {
-        ...rest,
-        witnesses:
-          rest.witnesses ??
-          CustodialConfidentialNoteFungibleTokenWitnesses<Ledger>(wallet),
-      },
+      rest,
     )) as CustodialConfidentialNoteFungibleTokenSimulator;
-    simulator.wallet = wallet;
-    return simulator;
   }
 
   /** Mints `value` to `recipientPk`. Gated by the issuer secret. */
-  public mint(recipientPk: Identifier, value: bigint): Promise<Note> {
-    return this.circuits.impure.mint(recipientPk, value);
+  public mint(
+    recipientPk: Identifier,
+    value: bigint,
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
+  ): Promise<Note> {
+    return this.circuits.impure.mint(recipientPk, value, secretKey, secretSeed);
   }
 
   /** Spends the caller's `note` into a recipient note plus change. */
@@ -140,8 +117,17 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[Note, Note]> {
-    return this.circuits.impure.transfer(recipientPk, value, note, path);
+    return this.circuits.impure.transfer(
+      recipientPk,
+      value,
+      note,
+      path,
+      secretKey,
+      secretSeed,
+    );
   }
 
   /** Burns `value` from the caller's `note` and returns the change. */
@@ -149,13 +135,18 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    secretKey: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<Note> {
-    return this.circuits.impure.burn(value, note, path);
+    return this.circuits.impure.burn(value, note, path, secretKey, secretSeed);
   }
 
   /** Hands the issuer role to `newOwner`. Gated by the issuer secret. */
-  public transferOwnership(newOwner: Identifier): Promise<[]> {
-    return this.circuits.impure.transferOwnership(newOwner);
+  public transferOwnership(
+    newOwner: Identifier,
+    secretKey: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.transferOwnership(newOwner, secretKey);
   }
 
   /** The current issuer id. */

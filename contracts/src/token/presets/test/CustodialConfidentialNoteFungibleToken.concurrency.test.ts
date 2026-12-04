@@ -19,14 +19,12 @@
  * against {@link predict}.
  */
 
+import { randomBytes } from 'node:crypto';
 import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
-import {
-  createParties,
-  labelledSecret,
-} from '#test-utils/concurrency/parties.js';
+import { labelledSecret } from '#test-utils/concurrency/parties.js';
 import { race } from '#test-utils/concurrency/race.js';
 import type {
   Call,
@@ -43,8 +41,6 @@ import type {
   Note,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
-  CustodialConfidentialNoteFungibleTokenWitnesses,
-  type CustodialWallet,
   ISSUER_SALT,
   NOTE_SALT,
 } from './witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
@@ -60,11 +56,17 @@ const NAMES = ['issuer', 'alice', 'bob'] as const;
 
 type Holder = 'alice' | 'bob';
 
-const ISSUER = preset.deriveIdentifier(ISSUER_SALT, labelledSecret('issuer'));
+const ISSUER_SK = labelledSecret('issuer');
+const ISSUER = preset.deriveIdentifier(ISSUER_SALT, ISSUER_SK);
+
+const HOLDER_SECRETS: Readonly<Record<Holder, Uint8Array>> = {
+  alice: labelledSecret('alice'),
+  bob: labelledSecret('bob'),
+};
 
 const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
-  alice: preset.deriveIdentifier(NOTE_SALT, labelledSecret('alice')),
-  bob: preset.deriveIdentifier(NOTE_SALT, labelledSecret('bob')),
+  alice: preset.deriveIdentifier(NOTE_SALT, HOLDER_SECRETS.alice),
+  bob: preset.deriveIdentifier(NOTE_SALT, HOLDER_SECRETS.bob),
 };
 
 /** Two candidate ids, so two handovers built on one snapshot stay distinguishable. */
@@ -76,14 +78,17 @@ const TARGETS = [
 const NOTE_VALUE = 100n;
 const SPEND_VALUE = 30n;
 
-const parties = () =>
-  createParties<CustodialWallet, MockCustodial<PrivateState>>(NAMES, {
-    wallet: (label) => ({ secretKey: labelledSecret(label) }),
-    contract: (wallet) =>
-      new MockCustodial<PrivateState>(
-        CustodialConfidentialNoteFungibleTokenWitnesses(wallet),
-      ),
-  });
+/** One instance per actor; the mock reads no witness, so they are identical. */
+const contracts = (): Record<
+  (typeof NAMES)[number],
+  MockCustodial<PrivateState>
+> =>
+  Object.fromEntries(
+    NAMES.map((name) => [name, new MockCustodial<PrivateState>({})]),
+  ) as Record<(typeof NAMES)[number], MockCustodial<PrivateState>>;
+
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 // ---------------------------------------------------------------------------
 // The operation space, and the conflict model it is measured against
@@ -229,7 +234,7 @@ describe.skipIf(isLiveBackend())(
       harness.apply<Note>({
         actor: 'issuer',
         circuitId: 'mint',
-        args: [NOTE_KEYS[holder], NOTE_VALUE],
+        args: [NOTE_KEYS[holder], NOTE_VALUE, ISSUER_SK, freshSeed()],
       });
 
     const pathOf = async (holder: Holder, note: Note) => {
@@ -252,13 +257,13 @@ describe.skipIf(isLiveBackend())(
           return {
             actor: 'issuer',
             circuitId: 'mint',
-            args: [NOTE_KEYS.alice, NOTE_VALUE],
+            args: [NOTE_KEYS.alice, NOTE_VALUE, ISSUER_SK, freshSeed()],
           };
         case 'transferOwnership':
           return {
             actor: 'issuer',
             circuitId: 'transferOwnership',
-            args: [TARGETS[slot]],
+            args: [TARGETS[slot], ISSUER_SK],
           };
         case 'owner':
           return { actor: 'issuer', circuitId: 'owner', args: [] };
@@ -272,12 +277,25 @@ describe.skipIf(isLiveBackend())(
             ? {
                 actor: holder,
                 circuitId: 'transfer',
-                args: [recipient, SPEND_VALUE, note, path],
+                args: [
+                  recipient,
+                  SPEND_VALUE,
+                  note,
+                  path,
+                  HOLDER_SECRETS[holder],
+                  freshSeed(),
+                ],
               }
             : {
                 actor: holder,
                 circuitId: 'burn',
-                args: [SPEND_VALUE, note, path],
+                args: [
+                  SPEND_VALUE,
+                  note,
+                  path,
+                  HOLDER_SECRETS[holder],
+                  freshSeed(),
+                ],
               };
         }
       }
@@ -285,7 +303,7 @@ describe.skipIf(isLiveBackend())(
 
     beforeEach(async () => {
       harness = await createConcurrencyHarness({
-        contracts: parties().contracts,
+        contracts: contracts(),
         privateState: {},
         constructorArgs: [ISSUER, ISSUER_SALT, NOTE_SALT, 1n],
       });
@@ -342,7 +360,11 @@ describe.skipIf(isLiveBackend())(
       async ({ second, owner, leaves }) => {
         const verdict = await race(
           harness,
-          { actor: 'issuer', circuitId: 'transferOwnership', args: [ISSUER] },
+          {
+            actor: 'issuer',
+            circuitId: 'transferOwnership',
+            args: [ISSUER, ISSUER_SK],
+          },
           await callFor(second, 1, 'alice', undefined),
         );
 

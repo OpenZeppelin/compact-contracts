@@ -12,6 +12,7 @@
  * run twice there.
  */
 
+import { randomBytes } from 'node:crypto';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -37,6 +38,9 @@ const salt = () =>
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
+/** A fresh nonce seed per call, so two mints never collide on a nonce. */
+const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
+
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 25;
 
 // Generated-input tests deploy on every run, so dry runs get their own
@@ -52,7 +56,7 @@ const ERR = {
 /** Deploys with `sk` as the issuer under the given salts. */
 const deploy = (sk: Uint8Array, issuerSalt: Uint8Array, noteSalt: Uint8Array) =>
   CustodialConfidentialNoteFungibleTokenSimulator.create({
-    wallet: { secretKey: sk },
+    secretKey: sk,
     issuerSalt,
     noteSalt,
   });
@@ -137,11 +141,15 @@ describe(
             const token = await deploy(sk, a, b);
             const recipient = preset.deriveIdentifier(b, other);
 
-            await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
+            await expect(
+              token.mint(recipient, 1n, sk, freshSeed()),
+            ).resolves.toMatchObject({
               value: 1n,
             });
-            token.wallet.secretKey = other;
-            await expectRejection(token.mint(recipient, 1n), ERR.notOwner);
+            await expectRejection(
+              token.mint(recipient, 1n, other, freshSeed()),
+              ERR.notOwner,
+            );
           },
         ),
         { numRuns: PROPERTY_RUNS },
@@ -154,14 +162,13 @@ describe(
           fc.pre(hex(a) !== hex(b));
           const token =
             await CustodialConfidentialNoteFungibleTokenSimulator.create({
-              wallet: { secretKey: sk },
               issuerSalt: a,
               noteSalt: b,
               issuer: preset.deriveIdentifier(b, sk),
             });
 
           await expectRejection(
-            token.mint(preset.deriveIdentifier(b, sk), 1n),
+            token.mint(preset.deriveIdentifier(b, sk), 1n, sk, freshSeed()),
             ERR.notOwner,
           );
         }),
@@ -181,11 +188,15 @@ describe(
             const token = await deploy(sk, a, b);
             const recipient = preset.deriveIdentifier(b, next);
 
-            await token.transferOwnership(preset.deriveIdentifier(a, next));
+            await token.transferOwnership(preset.deriveIdentifier(a, next), sk);
 
-            await expectRejection(token.mint(recipient, 1n), ERR.notOwner);
-            token.wallet.secretKey = next;
-            await expect(token.mint(recipient, 1n)).resolves.toMatchObject({
+            await expectRejection(
+              token.mint(recipient, 1n, sk, freshSeed()),
+              ERR.notOwner,
+            );
+            await expect(
+              token.mint(recipient, 1n, next, freshSeed()),
+            ).resolves.toMatchObject({
               value: 1n,
             });
           },
@@ -216,16 +227,16 @@ describe(
             fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
             const token = await deploy(issuer, a, b);
             const owner = preset.deriveIdentifier(b, holder);
-            const note = await token.mint(owner, 100n);
+            const note = await token.mint(owner, 100n, issuer, freshSeed());
             const path = await token.pathOf(note, owner);
 
-            token.wallet.secretKey = other;
             await expectRejection(
-              token.burn(100n, note, path),
+              token.burn(100n, note, path, other, freshSeed()),
               ERR.rootNotRecognized,
             );
-            token.wallet.secretKey = holder;
-            await expect(token.burn(100n, note, path)).resolves.toMatchObject({
+            await expect(
+              token.burn(100n, note, path, holder, freshSeed()),
+            ).resolves.toMatchObject({
               value: 0n,
             });
           },

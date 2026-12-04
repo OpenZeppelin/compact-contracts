@@ -16,7 +16,6 @@ import {
   AuthPrfPseudonymSimulator,
   type Identifier,
 } from './simulators/AuthPrfPseudonymSimulator.js';
-import { AuthPrfPseudonymPrivateState } from './witnesses/AuthPrfPseudonymWitnesses.js';
 
 /** Deterministic 32 bytes from a label; also Compact's `pad(32, label)`. */
 const bytes32 = (label: string): Uint8Array => {
@@ -67,9 +66,7 @@ let auth: AuthPrfPseudonymSimulator;
 
 describe('AuthPrfPseudonym', () => {
   beforeAll(async () => {
-    auth = await AuthPrfPseudonymSimulator.create({
-      privateState: AuthPrfPseudonymPrivateState.withSecretKey(SK),
-    });
+    auth = await AuthPrfPseudonymSimulator.create();
   });
 
   describe('deriveIdentifier', () => {
@@ -124,40 +121,35 @@ describe('AuthPrfPseudonym', () => {
   });
 
   describe('authenticate', () => {
-    it("should return a Caller holding the witness key's account", async () => {
-      expect(await auth.authenticate(SALT)).toEqual({
+    it("should return a Caller holding the key's account", async () => {
+      expect(await auth.authenticate(SALT, SK)).toEqual({
         identifier: buildAccount(SK, SALT),
       });
     });
 
-    it('should equal deriveIdentifier over the witness key', async () => {
-      expect((await auth.authenticate(SALT)).identifier).toEqual(
+    it('should equal deriveIdentifier over the key', async () => {
+      expect((await auth.authenticate(SALT, SK)).identifier).toEqual(
         await auth.deriveIdentifier(SALT, SK),
       );
     });
 
     it('should produce a different account for a different secret key', async () => {
-      const other = await AuthPrfPseudonymSimulator.create({
-        privateState: AuthPrfPseudonymPrivateState.withSecretKey(OTHER_SK),
-      });
-      const fromOther = await other.authenticate(SALT);
+      const fromOther = await auth.authenticate(SALT, OTHER_SK);
 
       expect(fromOther).toEqual({ identifier: buildAccount(OTHER_SK, SALT) });
-      expect(fromOther).not.toEqual(await auth.authenticate(SALT));
+      expect(fromOther).not.toEqual(await auth.authenticate(SALT, SK));
     });
 
     it('should produce a different account with a different salt', async () => {
-      expect(await auth.authenticate(OTHER_SALT)).not.toEqual(
-        await auth.authenticate(SALT),
+      expect(await auth.authenticate(OTHER_SALT, SK)).not.toEqual(
+        await auth.authenticate(SALT, SK),
       );
     });
 
     it('should reject a zero secret key', async () => {
-      const zero = await AuthPrfPseudonymSimulator.create({
-        privateState: AuthPrfPseudonymPrivateState.withSecretKey(ZERO),
-      });
-
-      await expect(zero.authenticate(SALT)).rejects.toThrow(ZERO_SECRET_KEY);
+      await expect(auth.authenticate(SALT, ZERO)).rejects.toThrow(
+        ZERO_SECRET_KEY,
+      );
     });
   });
 
@@ -168,51 +160,45 @@ describe('AuthPrfPseudonym', () => {
     it("should equal authenticate under the contract's own address", async () => {
       const address = selfAddress(auth);
 
-      expect(await auth.authenticateForThisContract()).toEqual(
-        await auth.authenticate(address),
+      expect(await auth.authenticateForThisContract(SK)).toEqual(
+        await auth.authenticate(address, SK),
       );
-      expect(await auth.authenticateForThisContract()).toEqual({
+      expect(await auth.authenticateForThisContract(SK)).toEqual({
         identifier: buildAccount(SK, address),
       });
     });
 
     // Dry deploys every instance at one dummy address unless given another.
     it('should produce a different account on another deployment', async () => {
-      const other = await AuthPrfPseudonymSimulator.create({
-        privateState: AuthPrfPseudonymPrivateState.withSecretKey(SK),
-        ...(isLiveBackend()
-          ? {}
-          : { contractAddress: sampleContractAddress() }),
-      });
+      const other = await AuthPrfPseudonymSimulator.create(
+        isLiveBackend() ? {} : { contractAddress: sampleContractAddress() },
+      );
 
       expect(selfAddress(other)).not.toEqual(selfAddress(auth));
-      expect(await other.authenticateForThisContract()).toEqual({
+      expect(await other.authenticateForThisContract(SK)).toEqual({
         identifier: buildAccount(SK, selfAddress(other)),
       });
-      expect(await other.authenticateForThisContract()).not.toEqual(
-        await auth.authenticateForThisContract(),
+      expect(await other.authenticateForThisContract(SK)).not.toEqual(
+        await auth.authenticateForThisContract(SK),
       );
     });
 
     it('should reject a zero secret key', async () => {
-      const zero = await AuthPrfPseudonymSimulator.create({
-        privateState: AuthPrfPseudonymPrivateState.withSecretKey(ZERO),
-      });
-
-      await expect(zero.authenticateForThisContract()).rejects.toThrow(
+      await expect(auth.authenticateForThisContract(ZERO)).rejects.toThrow(
         ZERO_SECRET_KEY,
       );
     });
   });
 
   describe('signature', () => {
-    it('should expose authenticate(salt: Bytes<32>): Caller', () => {
+    it('should expose authenticate(salt: Bytes<32>, secretKey: Bytes<32>): Caller', () => {
       const authenticate = readContractInfo(ARTIFACT).circuits.find(
         ({ name }) => name === 'authenticate',
       );
 
       expect(authenticate?.arguments).toStrictEqual([
         { name: 'salt', type: { 'type-name': 'Bytes', length: 32 } },
+        { name: 'secretKey', type: { 'type-name': 'Bytes', length: 32 } },
       ]);
       expect(authenticate?.['result-type']).toMatchObject({
         'type-name': 'Struct',
@@ -250,7 +236,7 @@ describe('AuthPrfPseudonym', () => {
 
     // The mock's call counter is unexported, so a reader sees no state.
     it('should leave the mock with no exported ledger state', async () => {
-      await auth.authenticate(SALT);
+      await auth.authenticate(SALT, SK);
 
       expect(await auth.getPublicState()).toStrictEqual({});
     });

@@ -54,8 +54,7 @@ export interface ICustodialConfidentialNoteFungibleTokenWitnesses<L, P> {
 }
 
 /**
- * `L` and `P` are the deploying contract's ledger and private state, so the
- * same factory serves the mock and the example.
+ * `L` and `P` are the deploying contract's ledger and private state.
  */
 export const CustodialConfidentialNoteFungibleTokenWitnesses = <
   L,

@@ -5,7 +5,7 @@
  * The unit and compatibility suites state each claim at fixed points. This
  * states them where nobody chose: `deriveIdentifier` equals the
  * `persistentHash` reference, `authenticate` returns the account of the
- * witness key, and the key and the salt each move the account.
+ * key it is given, and the key and the salt each move the account.
  *
  * Runs on either backend. `authenticate` is an impure circuit on its mock, so
  * each call is a transaction on live, and the properties run twice there.
@@ -73,12 +73,10 @@ describe('AuthPrfPseudonym property: layout', () => {
     );
   });
 
-  it('should authenticate to the account of the witness key for any secret key and salt', async () => {
+  it('should authenticate to the account of the key for any secret key and salt', async () => {
     await fc.assert(
       fc.asyncProperty(secretKey(), bytes32(), async (sk, salt) => {
-        await auth.updatePrivateState({ secretKey: sk });
-
-        expect((await auth.authenticate(salt)).identifier).toEqual(
+        expect((await auth.authenticate(salt, sk)).identifier).toEqual(
           await auth.deriveIdentifier(salt, sk),
         );
       }),

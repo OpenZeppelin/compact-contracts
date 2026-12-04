@@ -7,7 +7,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
  *   - `unit-live`    — the same specs against the local stack (`make env-up`),
  *                      via the live backend registered in `live.setup`. Driven
  *                      by `MIDNIGHT_BACKEND=live` (set by the `test:live` script).
- *   - `integration`  — composed-contract specs (`test/integration/specs`).
+ *   - `integration`  — composed-contract specs (`test/integration/specs`) and fixture helper tests.
  *   - `integration-live` — the same specs against the local stack, through the
  *                      same harness as `unit-live`. Only the blocks a spec marks
  *                      `runIf(isLiveBackend())` run; see `test:live integration`.
@@ -158,7 +158,11 @@ export default defineConfig({
         test: {
           ...NODE,
           name: 'integration',
-          include: ['test/integration/specs/**/*.spec.ts'],
+          // Fixture witness helpers are tested beside the contracts that declare them.
+          include: [
+            'test/integration/specs/**/*.spec.ts',
+            'test/integration/fixtures/**/*.test.ts',
+          ],
         },
       },
       {
