@@ -412,6 +412,13 @@ const isKeyPush = (op: Op<AlignedValue> | undefined): boolean =>
   opKind(op) === 'push' &&
   !(op as { push: { storage: boolean } }).push.storage;
 
+/** The key below `cell` of each `idx` that descends past it, as published. */
+const nestedUnder = (transcript: Op<AlignedValue>[], cell: string): string[] =>
+  transcript.flatMap((op) => {
+    const path = cellOf(op);
+    return path?.startsWith(`${cell}.`) ? [path.slice(cell.length + 1)] : [];
+  });
+
 /**
  * The values each keyed access to `cell` publishes: the key pushed after the
  * `idx`, then the result its `popeq` pins. Inserts push no result.
@@ -865,7 +872,7 @@ describe.skipIf(isLiveBackend())(
     ];
 
     // One `member` read per record, each under the passed key and pinning
-    // "registered" (true). The push to the key's list reads nothing.
+    // "registered" (true), then one push to that key's list.
     it.each(CREATING)(
       'should read the auditor registry only under the passed key in a $circuit',
       async ({ call, owners }) => {
@@ -873,6 +880,9 @@ describe.skipIf(isLiveBackend())(
 
         expect(accessesOf(trace.transcript, AUDIT_CELL)).toStrictEqual(
           owners.map(() => [...encodingsOfPoint(AUDIT_KEY), '01']),
+        );
+        expect(nestedUnder(trace.transcript, AUDIT_CELL)).toStrictEqual(
+          owners.map(() => encodingsOfPoint(AUDIT_KEY).join('')),
         );
       },
     );
