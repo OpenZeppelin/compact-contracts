@@ -48,7 +48,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@openzeppelin/compact-cli": "^0.2.0"
+    "@openzeppelin/compact-cli": "^0.3.1"
   },
   "devDependencies": {
     "@midnight-ntwrk/compact-js": "2.5.5-rc.8",
