@@ -294,6 +294,10 @@ const accessesOf = (transcript: Op<AlignedValue>[], cell: string): string[][] =>
     ];
   });
 
+/** Every op that addresses `cell`, keyed or set-wide. */
+const addressing = (trace: Trace, cell: string): Op<AlignedValue>[] =>
+  trace.transcript.filter((op) => cellOf(op) === cell);
+
 /** Published values the allowed set does not account for. */
 const unaccounted = (trace: Trace, allowed: string[]): string[] =>
   bytesIn(trace.transcript).filter((value) => !allowed.includes(value));
@@ -452,7 +456,7 @@ describe.skipIf(isLiveBackend())(
 
       const [, trace] = await probe.seize(ALICE, RECOVERY, note);
 
-      expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([]);
+      expect(addressing(trace, CELL.frozen)).toStrictEqual([]);
     });
 
     it('should not touch the frozen set in a mint', async () => {
@@ -460,7 +464,7 @@ describe.skipIf(isLiveBackend())(
 
       const [, trace] = await probe.mint(ALICE, 100n);
 
-      expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([]);
+      expect(addressing(trace, CELL.frozen)).toStrictEqual([]);
     });
   },
 );
