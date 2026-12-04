@@ -158,7 +158,8 @@ pragma language_version >= 0.28.0;
  *      one is: the core issues each nonce once, so a note is committed under
  *      one owner. `nullifierOf(note)` in `_nullifiers` means spent.
  *   6. Completeness check, for an auditor that receives every output: every
- *      leaf has a kept record. A leaf with none is a wiring gap.
+ *      leaf has a kept record, the list and the tree read at one ledger
+ *      state. A leaf with none is a wiring gap.
  *
  * @notice Scalability:
  * A list gains one record per `_record` call to its key and is never pruned
