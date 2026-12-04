@@ -14,15 +14,15 @@ import {
  * ShieldedAccessControl takes its caller and the caller's blinding factor as
  * arguments, and its unit suite passes both in.
  * `AuthenticatedShieldedAccessControl` puts the AuthPrfPseudonym
- * authenticator and the RandBlinding reader in front of it, the way a
- * deployed contract does. This suite covers what only the composition can
- * show:
+ * authenticator in front of it and reads the blinding from its own witness,
+ * the way a deployed contract does. This suite covers what only the
+ * composition can show:
  *
  *  - the account commitment a client derives from a key and a blinding is
  *    the one the circuit derives, so the holder of both passes;
  *  - another key, or the right key under another blinding, fails at every
  *    guarded entry point;
- *  - a zero blinding stops in RandBlinding;
+ *  - a zero blinding read from the witness is rejected;
  *  - the salt separates instances.
  *
  * ShieldedAccessControl's own branches are covered in
@@ -43,7 +43,7 @@ describe('AuthenticatedShieldedAccessControl', () => {
   let roles: AuthenticatedShieldedAccessControlSimulator;
 
   // ADMIN deploys and grants OPERATOR its role, so every case starts with one
-  // grant made through the authenticator and the blinding reader.
+  // grant made through the authenticator and the blinding witness.
   beforeEach(async () => {
     roles = await deploy(ADMIN.accountCommitment, ADMIN);
     await roles.grantRole(OPERATOR_ROLE, OPERATOR.accountCommitment);
@@ -154,8 +154,10 @@ describe('AuthenticatedShieldedAccessControl', () => {
         'renounceRole',
         () => roles.renounceRole(OPERATOR_ROLE, OPERATOR.accountCommitment),
       ],
-    ])('should fail in %s before reaching the module', async (_, call) => {
-      await expect(call()).rejects.toThrow('RandBlinding: zero blinding');
+    ])('should fail in %s', async (_, call) => {
+      await expect(call()).rejects.toThrow(
+        'ShieldedAccessControl: zero blinding',
+      );
     });
   });
 

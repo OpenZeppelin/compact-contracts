@@ -3,11 +3,11 @@ import {
   CompactTypeBytes,
   CompactTypeVector,
   persistentHash,
+  type WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
 import { padTag } from '#test-utils/fixtures/elgamal.js';
 import { ShieldedAccessControlWitnesses } from '../../../src/access/test/witnesses/ShieldedAccessControlWitnesses.js';
-import { AuthPrfPseudonymWitnesses } from '../../../src/crypto/authentication/test/witnesses/AuthPrfPseudonymWitnesses.js';
-import { RandBlindingWitnesses } from '../../../src/crypto/randomness/test/witnesses/RandBlindingWitnesses.js';
+import { AuthPrfPseudonymWitnesses } from './AuthPrfPseudonymWitnesses.js';
 
 /**
  * Shared by every fixture whose contract authenticates through
@@ -31,7 +31,7 @@ export const CALLER_SALT = padTag('CALLER_SALT');
 /** A second salt, for a spec that needs two instances apart. */
 export const OTHER_CALLER_SALT = padTag('OTHER_CALLER_SALT');
 
-/** Mirrors `AuthPrfPseudonym.deriveIdentifier(secretKey, salt)`. */
+/** Mirrors `AuthPrfPseudonym.deriveIdentifier(salt, secretKey)`. */
 export const deriveIdentifier = (
   secretKey: Uint8Array,
   salt: Uint8Array = CALLER_SALT,
@@ -75,17 +75,23 @@ export const generateShieldedCallerPrivateState =
   });
 
 /**
- * @description The witnesses of a contract that composes AuthPrfPseudonym,
- * RandBlinding and ShieldedAccessControl, each from its module's own test
- * double.
+ * @description The witnesses of a contract that composes AuthPrfPseudonym and
+ * ShieldedAccessControl and declares `wit_Blinding` for the caller's blinding.
  */
 export const shieldedCallerWitnesses = <L>() => ({
   ...AuthPrfPseudonymWitnesses<L, ShieldedCallerPrivateState>(),
-  ...RandBlindingWitnesses<L, ShieldedCallerPrivateState>(),
   ...ShieldedAccessControlWitnesses<L, ShieldedCallerPrivateState>(),
+  wit_Blinding(
+    context: WitnessContext<L, ShieldedCallerPrivateState>,
+  ): [ShieldedCallerPrivateState, Uint8Array] {
+    return [
+      context.privateState,
+      Uint8Array.from(context.privateState.blinding),
+    ];
+  },
 });
 
-/** Mirrors `ShieldedAccessControl.computeAccountCommitment(account, blinding)`. */
+/** Mirrors `ShieldedAccessControl.computeAccountCommitment(account, secretBlinding)`. */
 export const accountCommitment = (
   account: Uint8Array,
   blinding: Uint8Array,

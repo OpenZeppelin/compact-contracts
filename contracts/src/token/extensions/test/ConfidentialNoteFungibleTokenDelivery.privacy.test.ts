@@ -5,8 +5,8 @@
  * The probe drives the composed mock (core + delivery) directly so it can read
  * `proofData`, the per-call record a real transaction carries:
  *
- *   publicTranscript          the ledger operations the transaction publishes
- *   privateTranscriptOutputs  the witness answers, which stay on the prover
+ *   publicTranscript  the ledger operations the transaction publishes
+ *   input             the circuit arguments, which stay on the prover
  *
  * Three layers, weakest to strongest, as in the core's suite:
  *
@@ -16,8 +16,8 @@
  *
  * The delivery adds one `pushFront` per output, so layer 3 now also pins which
  * atoms of the entry move: the pads move with the plaintext or the key, the
- * ephemeral moves only with the nonce. Layers 1-3 run dry; the live layer at
- * the foot scans the transaction as the indexer stored it.
+ * ephemeral moves with the nonce, the key or the value. Layers 1-3 run dry;
+ * the live layer at the foot scans the transaction as the indexer stored it.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -25,6 +25,7 @@ import { readFileSync } from 'node:fs';
 import type {
   AlignedValue,
   CircuitResults,
+  MerkleTreePathEntry,
   Op,
 } from '@midnight-ntwrk/compact-runtime';
 import {
@@ -48,19 +49,10 @@ import {
   Contract as MockDelivered,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
-  ConfidentialNoteFungibleTokenWitnesses,
-  createNoteWallet,
+  ConfidentialNoteFungibleTokenDeliveredSimulator,
   INSTANCE_SALT,
   type Note,
-  type NoteCommitmentLedger,
-  type NoteWallet,
-} from '../../test/witnesses/ConfidentialNoteFungibleTokenWitnesses.js';
-import { ConfidentialNoteFungibleTokenDeliveredSimulator } from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
-import {
-  ConfidentialNoteFungibleTokenDeliveryWitnesses,
-  createDeliveryWallet,
-  type DeliveryWallet,
-} from './witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
+} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the composed contract driven directly, so `proofData` survives
@@ -89,20 +81,19 @@ const EK_BOB = 999888777666555n;
 const ENC_ALICE = ecMulGenerator(EK_ALICE);
 const ENC_BOB = ecMulGenerator(EK_BOB);
 
-// Planted so two probes derive byte-identical notes and ephemerals; the
-// differential tests need every input equal except the one under study.
+// Passed to every seed draw, so two probes derive byte-identical notes and
+// ephemerals: the differential tests need every input equal except the one
+// under study.
 const SEED = secretKey('DIFFERENTIAL-SEED');
-const DELIVERY_SEED = secretKey('DIFFERENTIAL-DELIVERY-SEED');
 
 /** The constructor mints this to Alice and delivers it to her key. */
 const CTOR_VALUE = 1000n;
 
-/** Neither module declares private state; the wallets carry the secrets. */
+/** The mock declares no witnesses and no private state. */
 type PrivateState = Record<string, never>;
 
 type Trace = {
   transcript: Op<AlignedValue>[];
-  privateOutputs: AlignedValue[];
   input: AlignedValue;
   output: AlignedValue;
 };
@@ -111,17 +102,7 @@ type Trace = {
 const PROBE_TIME = 0;
 
 class Probe {
-  readonly wallet: NoteWallet = createNoteWallet();
-  readonly deliveryWallet: DeliveryWallet = createDeliveryWallet();
-  private readonly contract = new MockDelivered<PrivateState>({
-    ...ConfidentialNoteFungibleTokenWitnesses<NoteCommitmentLedger>(
-      this.wallet,
-    ),
-    ...ConfidentialNoteFungibleTokenDeliveryWitnesses<
-      NoteCommitmentLedger,
-      PrivateState
-    >(this.deliveryWallet),
-  });
+  private readonly contract = new MockDelivered<PrivateState>({});
   private readonly manager = new CircuitContextManager<PrivateState>(
     this.contract,
     {},
@@ -132,12 +113,9 @@ class Probe {
     ALICE,
     ENC_ALICE,
     CTOR_VALUE,
+    SEED,
+    SEED,
   );
-
-  private constructor() {
-    this.wallet.nonceSeed = SEED;
-    this.deliveryWallet.deliverySeed = DELIVERY_SEED;
-  }
 
   static async create(): Promise<Probe> {
     const probe = new Probe();
@@ -159,7 +137,6 @@ class Probe {
       result,
       {
         transcript: proofData.publicTranscript,
-        privateOutputs: proofData.privateTranscriptOutputs,
         input: proofData.input,
         output: proofData.output,
       },
@@ -177,16 +154,22 @@ class Probe {
         recipientPk,
         recipientEncPk,
         value,
+        SEED,
+        SEED,
       ),
     );
   }
 
+  /** Spends `note` as the holder of `sk`. */
   transfer(
+    sk: Uint8Array,
+    note: Note,
     recipientPk: bigint,
     recipientEncPk: { x: bigint; y: bigint },
     senderEncPk: { x: bigint; y: bigint },
     value: bigint,
   ): Promise<[[], Trace]> {
+    const path = this.pathOf(sk, note);
     return this.run(() =>
       this.contract.impureCircuits.transfer(
         this.manager.getContext(),
@@ -194,26 +177,46 @@ class Probe {
         recipientEncPk,
         senderEncPk,
         value,
+        note,
+        path,
+        sk,
+        SEED,
+        SEED,
+        SEED,
       ),
     );
   }
 
+  /** Burns from `note` as the holder of `sk`. */
   burn(
+    sk: Uint8Array,
+    note: Note,
     senderEncPk: { x: bigint; y: bigint },
     value: bigint,
   ): Promise<[[], Trace]> {
+    const path = this.pathOf(sk, note);
     return this.run(() =>
       this.contract.impureCircuits.burn(
         this.manager.getContext(),
         senderEncPk,
         value,
+        note,
+        path,
+        sk,
+        SEED,
+        SEED,
       ),
     );
   }
 
-  spend(sk: Uint8Array, note: Note): void {
-    this.wallet.secretKey = sk;
-    this.wallet.inputNote = note;
+  /** The path entries of `note` under the key `sk` derives, from the current tree. */
+  private pathOf(sk: Uint8Array, note: Note): MerkleTreePathEntry[] {
+    const leaf = composed.commitOf(note, composed.derivePk(sk, INSTANCE_SALT));
+    const path = this.state.Core__commitments.findPathForLeaf(leaf);
+    if (path === undefined) {
+      throw new Error('probe: commitment not found in tree');
+    }
+    return path.path;
   }
 
   get state() {
@@ -343,7 +346,7 @@ describe.skipIf(isLiveBackend())(
       const published = bytesIn(trace.transcript);
 
       expectAbsent(published, [ENC_BOB.x, ENC_BOB.y, 1000n, note.nonce, BOB]);
-      expect(published).not.toContain(encoded(DELIVERY_SEED));
+      expect(published).not.toContain(encoded(SEED));
     });
 
     // The mirror image: the seed does exist, on the side that never leaves
@@ -352,8 +355,8 @@ describe.skipIf(isLiveBackend())(
       const probe = await Probe.create();
       const [, trace] = await probe.mint(BOB, ENC_BOB, 1000n);
 
-      expect(bytesIn(trace.privateOutputs)).toContain(encoded(DELIVERY_SEED));
-      expect(bytesIn(trace.transcript)).not.toContain(encoded(DELIVERY_SEED));
+      expect(bytesIn(trace.input)).toContain(encoded(SEED));
+      expect(bytesIn(trace.transcript)).not.toContain(encoded(SEED));
     });
 
     // The positive control for the scans above: the pads are what the push
@@ -370,8 +373,14 @@ describe.skipIf(isLiveBackend())(
 
     it('should not carry the keys, the amount or the nonces of a transfer', async () => {
       const probe = await Probe.create();
-      probe.spend(ALICE_SK, probe.holding(EK_ALICE, ALICE));
-      const [, trace] = await probe.transfer(BOB, ENC_BOB, ENC_ALICE, 300n);
+      const [, trace] = await probe.transfer(
+        ALICE_SK,
+        probe.holding(EK_ALICE, ALICE),
+        BOB,
+        ENC_BOB,
+        ENC_ALICE,
+        300n,
+      );
       const [out] = probe.scan(EK_BOB, BOB);
       const change = probe.holding(EK_ALICE, ALICE);
       const published = bytesIn(trace.transcript);
@@ -394,8 +403,12 @@ describe.skipIf(isLiveBackend())(
 
     it('should not carry the sender key or the amount of a burn', async () => {
       const probe = await Probe.create();
-      probe.spend(ALICE_SK, probe.holding(EK_ALICE, ALICE));
-      const [, trace] = await probe.burn(ENC_ALICE, 400n);
+      const [, trace] = await probe.burn(
+        ALICE_SK,
+        probe.holding(EK_ALICE, ALICE),
+        ENC_ALICE,
+        400n,
+      );
       const change = probe.holding(EK_ALICE, ALICE);
       const published = bytesIn(trace.transcript);
 
@@ -420,12 +433,17 @@ describe.skipIf(isLiveBackend())(
       await probe.mint(BOB, ENC_BOB, 10n);
       expect(probe.state.Delivery__deliveries.length()).toBe(2n);
 
-      probe.spend(ALICE_SK, probe.holding(EK_ALICE, ALICE));
-      await probe.transfer(BOB, ENC_BOB, ENC_ALICE, CTOR_VALUE);
+      await probe.transfer(
+        ALICE_SK,
+        probe.holding(EK_ALICE, ALICE),
+        BOB,
+        ENC_BOB,
+        ENC_ALICE,
+        CTOR_VALUE,
+      );
       expect(probe.state.Delivery__deliveries.length()).toBe(4n);
 
-      probe.spend(BOB_SK, probe.holding(EK_BOB, BOB));
-      await probe.burn(ENC_BOB, CTOR_VALUE);
+      await probe.burn(BOB_SK, probe.holding(EK_BOB, BOB), ENC_BOB, CTOR_VALUE);
       expect(probe.state.Delivery__deliveries.length()).toBe(5n);
     });
   },
@@ -454,9 +472,15 @@ describe.skipIf(isLiveBackend())(
       value: bigint,
     ): Promise<Trace> => {
       const probe = await Probe.create();
-      probe.spend(ALICE_SK, probe.holding(EK_ALICE, ALICE));
       return (
-        await probe.transfer(recipientPk, recipientEncPk, ENC_ALICE, value)
+        await probe.transfer(
+          ALICE_SK,
+          probe.holding(EK_ALICE, ALICE),
+          recipientPk,
+          recipientEncPk,
+          ENC_ALICE,
+          value,
+        )
       )[1];
     };
 
@@ -551,9 +575,9 @@ describe.skipIf(isLiveBackend())(
       }
     };
 
-    // Same recipient and seed give the same nonce, hence the same tag and the
-    // same ephemeral: only the leaf digest and the value pad can move.
-    it('should move only the leaf digest and the value pad when the minted amount differs', async () => {
+    // Same recipient and seed give the same nonce, hence the same tag. The
+    // ephemeral binds the amount, so it moves and both pads move with it.
+    it('should move only the leaf digest, the ephemeral and the two pads when the minted amount differs', async () => {
       await fc.assert(
         fc.asyncProperty(anyAmount(), anyAmount(), async (a, b) => {
           fc.pre(a !== b);
@@ -563,7 +587,7 @@ describe.skipIf(isLiveBackend())(
             await mintTrace(BOB, ENC_BOB, b),
           );
 
-          expect(moved).toHaveLength(2);
+          expect(moved).toHaveLength(5);
           expectOpaque(moved, [a, b, BOB, ENC_BOB.x, ENC_BOB.y]);
         }),
         { numRuns: 10 },
@@ -598,21 +622,33 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    // Both output nonces bind the spent nullifier, not the amount, so the two
-    // ephemerals and both nonce pads stay. The two leaves and the two value
-    // pads are all that moves.
-    it('should move only the two leaves and the two value pads when the transfer amount differs', async () => {
+    // Neither output nonce binds the amount, so both tags stay. Each ephemeral
+    // binds its note's value, so each leg moves its leaf, its ephemeral and its
+    // two pads.
+    it('should move only the two leaves, the two ephemerals and the four pads when the transfer amount differs', async () => {
       await fc.assert(
         fc.asyncProperty(payableAmount(), payableAmount(), async (a, b) => {
           fc.pre(a !== b);
 
           const probeA = await Probe.create();
-          probeA.spend(ALICE_SK, probeA.holding(EK_ALICE, ALICE));
-          const [, traceA] = await probeA.transfer(BOB, ENC_BOB, ENC_ALICE, a);
+          const [, traceA] = await probeA.transfer(
+            ALICE_SK,
+            probeA.holding(EK_ALICE, ALICE),
+            BOB,
+            ENC_BOB,
+            ENC_ALICE,
+            a,
+          );
 
           const probeB = await Probe.create();
-          probeB.spend(ALICE_SK, probeB.holding(EK_ALICE, ALICE));
-          const [, traceB] = await probeB.transfer(BOB, ENC_BOB, ENC_ALICE, b);
+          const [, traceB] = await probeB.transfer(
+            ALICE_SK,
+            probeB.holding(EK_ALICE, ALICE),
+            BOB,
+            ENC_BOB,
+            ENC_ALICE,
+            b,
+          );
 
           const [outA] = probeA.scan(EK_BOB, BOB);
           const [outB] = probeB.scan(EK_BOB, BOB);
@@ -620,7 +656,7 @@ describe.skipIf(isLiveBackend())(
           expect(outB.value).toBe(b);
 
           const moved = drift(traceA, traceB);
-          expect(moved).toHaveLength(4);
+          expect(moved).toHaveLength(10);
           expectOpaque(moved, [
             a,
             b,
@@ -638,9 +674,10 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    // Only the recipient's leg moves: its leaf (the identity), its ephemeral
-    // and its two pads (the key). The change leg does not, so a watcher cannot
-    // tell that the recipient changed from the sender's side of the transaction.
+    // Only the recipient's leg moves: its tag, read and then inserted, and its
+    // leaf (the identity), its ephemeral and its two pads (the key). The change
+    // leg does not, so a watcher cannot tell that the recipient changed from
+    // the sender's side of the transaction.
     it('should move only the recipient leg when the recipient differs', async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -659,7 +696,7 @@ describe.skipIf(isLiveBackend())(
               await transferTrace(secondPk, secondKey, value),
             );
 
-            expect(moved).toHaveLength(5);
+            expect(moved).toHaveLength(7);
             expectOpaque(moved, [
               value,
               ALICE,
@@ -774,18 +811,29 @@ describe.runIf(isLiveBackend())(
     it('should not publish the recipient key, the amount or the nonce of a mint', async () => {
       const ownerPk = composed.derivePk(liveSecret(), INSTANCE_SALT);
       const token =
-        await ConfidentialNoteFungibleTokenDeliveredSimulator.create({
+        await ConfidentialNoteFungibleTokenDeliveredSimulator.create(
+          INSTANCE_SALT,
           ownerPk,
-          ownerEncPk: ecMulGenerator(liveScalar()),
-          value: 1n,
-        });
+          ecMulGenerator(liveScalar()),
+          1n,
+          liveSecret(),
+          liveSecret(),
+        );
       const ek = liveScalar();
       const encPk = ecMulGenerator(ek);
       const recipientPk = composed.derivePk(liveSecret(), INSTANCE_SALT);
       const amount = liveAmount();
+      const secretSeed = liveSecret();
+      const deliverySecretSeed = liveSecret();
 
       const from = await indexerHead();
-      await token.mint(recipientPk, encPk, amount);
+      await token.mint(
+        recipientPk,
+        encPk,
+        amount,
+        secretSeed,
+        deliverySecretSeed,
+      );
       const published = await awaitPublishedTxs(
         from,
         token._backend.contractAddress,
@@ -809,6 +857,9 @@ describe.runIf(isLiveBackend())(
           expect(wire).not.toContain(encoding);
         }
       }
+      for (const seed of [secretSeed, deliverySecretSeed]) {
+        expect(wire).not.toContain(hex(seed));
+      }
       // The positive control: the pads are public by design.
       expect(encodingsOf(entry.valueCt).some((e) => wire.includes(e))).toBe(
         true,
@@ -818,22 +869,25 @@ describe.runIf(isLiveBackend())(
     it('should leave the deliveries list in the published state', async () => {
       const ownerPk = composed.derivePk(liveSecret(), INSTANCE_SALT);
       const token =
-        await ConfidentialNoteFungibleTokenDeliveredSimulator.create({
+        await ConfidentialNoteFungibleTokenDeliveredSimulator.create(
+          INSTANCE_SALT,
           ownerPk,
-          ownerEncPk: ecMulGenerator(liveScalar()),
-          value: liveAmount(),
-        });
+          ecMulGenerator(liveScalar()),
+          liveAmount(),
+          liveSecret(),
+          liveSecret(),
+        );
       await token.mint(
         composed.derivePk(liveSecret(), INSTANCE_SALT),
         ecMulGenerator(liveScalar()),
         liveAmount(),
+        liveSecret(),
+        liveSecret(),
       );
 
       const state = await token.getPublicState();
       expect(Object.keys(state).sort()).toStrictEqual([
         'Core__commitments',
-        'Core__instanceSalt',
-        'Core__isInitialized',
         'Core__issuedNonces',
         'Core__nullifiers',
         'Delivery__deliveries',

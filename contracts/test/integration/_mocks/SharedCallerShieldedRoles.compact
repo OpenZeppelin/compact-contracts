@@ -9,7 +9,8 @@
 // ShieldedAccessControl modules. Every authenticating circuit authenticates
 // under `_callerSalt`, so one secret key yields one account in both modules,
 // and a role holder's account can be a public `_balances` key. Each circuit
-// that proves a role passes the caller's secret blinding factor.
+// that proves a role passes the caller's secret blinding factor, read from
+// `wit_Blinding`.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -17,7 +18,6 @@ import CompactStandardLibrary;
 import { IdentifierCommitment } from "../../../src/identifier/extensions/IdentifierCommitment";
 
 import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../src/crypto/randomness/RandBlinding" prefix RandBlinding_;
 import "../../../src/token/FungibleToken" prefix FungibleToken_;
 import "../../../src/access/ShieldedAccessControl" prefix ShieldedAccessControl_;
 
@@ -32,6 +32,10 @@ export {
 
 export sealed ledger _callerSalt: Bytes<32>;
 export sealed ledger MINTER_ROLE: Bytes<32>;
+
+witness wit_SecretKey(): Bytes<32>;
+
+witness wit_Blinding(): Bytes<32>;
 
 constructor(
   name_: Opaque<"string">,
@@ -52,21 +56,21 @@ export circuit grantRole(
   role: ShieldedAccessControl_RoleIdentifier,
   accountCommitment: IdentifierCommitment
 ): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
-  ShieldedAccessControl_grantRole(caller, RandBlinding_read(), role, accountCommitment);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_grantRole(caller, role, accountCommitment, wit_Blinding());
 }
 
 export circuit mint(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   ShieldedAccessControl_assertOnlyRole(
     caller,
-    RandBlinding_read(),
-    MINTER_ROLE as ShieldedAccessControl_RoleIdentifier
+    MINTER_ROLE as ShieldedAccessControl_RoleIdentifier,
+    wit_Blinding()
   );
   FungibleToken__mint(to, value);
 }
 
 export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return FungibleToken_transfer(caller, to, value);
 }

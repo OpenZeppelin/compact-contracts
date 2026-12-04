@@ -10,7 +10,7 @@ import {
 import {
   AuthPrfPseudonymPrivateState,
   AuthPrfPseudonymWitnesses,
-} from '../../../src/crypto/authentication/test/witnesses/AuthPrfPseudonymWitnesses.js';
+} from './AuthPrfPseudonymWitnesses.js';
 import {
   CALLER_SALT,
   type Identifier,

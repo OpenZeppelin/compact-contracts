@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. DO NOT deploy or use this contract in
+// any production application.
+
+// Top-level contract composing the ConfidentialNoteFungibleToken core at depth
+// 32 with `Field` owner keys. The constructor mints a deployer-built note
+// through `_mintNote`, the path a composer without on-chain delivery takes.
+// `twice` mints the same note again so the deployment fails. The self-gated
+// spend surface lets the owner prove the note is live: the caller's key is
+// `derivePseudonym("CNFT:pk", _instanceSalt, sk)`, and the secret key, input
+// note, Merkle path and nonce seed come from witnesses.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/prf/PrfPseudonym" prefix PrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+
+export { Core_Note }
+
+export { Core__commitments, Core__nullifiers, Core__issuedNonces };
+
+// The salt every caller key on this deployment is derived under.
+sealed ledger _instanceSalt: Bytes<32>;
+
+witness wit_ConfidentialNoteSK(): Bytes<32>;
+
+witness wit_ConfidentialNoteInputNote(): Core_Note;
+
+// Only the path's sibling entries reach the core, which rebuilds the leaf.
+witness wit_ConfidentialNotePath(cm: Bytes<32>): MerkleTreePath<32, Bytes<32>>;
+
+witness wit_Seed(): Bytes<32>;
+
+constructor(instanceSalt: Bytes<32>, note: Core_Note, ownerPk: Field, twice: Boolean) {
+  _instanceSalt = disclose(instanceSalt);
+  Core__mintNote(note, ownerPk);
+  if (disclose(twice)) {
+    Core__mintNote(note, ownerPk);
+  }
+}
+
+circuit callerPk(): Field {
+  return degradeToTransient(
+    PrfPseudonym_derivePseudonym<Bytes<32>>(pad(32, "CNFT:pk"), _instanceSalt, wit_ConfidentialNoteSK())
+  );
+}
+
+circuit siblingsOf(note: Core_Note, ownerPk: Field): Vector<32, MerkleTreePathEntry> {
+  return wit_ConfidentialNotePath(Utils_commitOf<Field>(note, ownerPk)).path;
+}
+
+export circuit burn(value: Uint<128>): Core_Note {
+  const pk = callerPk();
+  const note = wit_ConfidentialNoteInputNote();
+  return Core__burn(pk, value, note, siblingsOf(note, pk), wit_Seed());
+}
+
+export circuit transfer(recipientPk: Field, value: Uint<128>): [Core_Note, Core_Note] {
+  const pk = callerPk();
+  const note = wit_ConfidentialNoteInputNote();
+  return Core__transfer(pk, recipientPk, value, note, siblingsOf(note, pk), wit_Seed());
+}

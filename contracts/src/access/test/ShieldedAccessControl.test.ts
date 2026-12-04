@@ -168,11 +168,11 @@ describe('ShieldedAccessControl', () => {
     });
 
     const circuitsRequiringInit: [string, unknown[]][] = [
-      ['canProveRole', [ADMIN, BLINDING, ROLE_ADMIN]],
-      ['assertOnlyRole', [ADMIN, BLINDING, ROLE_ADMIN]],
-      ['grantRole', [ADMIN, BLINDING, ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
-      ['revokeRole', [ADMIN, BLINDING, ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
-      ['renounceRole', [ADMIN, BLINDING, ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
+      ['canProveRole', [ADMIN, ROLE_ADMIN, BLINDING]],
+      ['assertOnlyRole', [ADMIN, ROLE_ADMIN, BLINDING]],
+      ['grantRole', [ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING]],
+      ['revokeRole', [ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING]],
+      ['renounceRole', [ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING]],
       ['_grantRole', [ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
       ['_revokeRole', [ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
       ['_setRoleAdmin', [ROLE_ADMIN, ROLE_ADMIN]],
@@ -340,7 +340,7 @@ describe('ShieldedAccessControl', () => {
             });
 
             await expect(
-              contract.assertOnlyRole(ADMIN, BLINDING, ROLE_ADMIN),
+              contract.assertOnlyRole(ADMIN, ROLE_ADMIN, BLINDING),
             ).rejects.toThrow(
               'ShieldedAccessControl: Path must contain leaf matching computed role commitment for the provided role, accountCommitment pairing',
             );
@@ -349,13 +349,13 @@ describe('ShieldedAccessControl', () => {
 
         it('when caller is another account', async () => {
           await expect(
-            contract.assertOnlyRole(UNAUTHORIZED, BLINDING, ROLE_ADMIN),
+            contract.assertOnlyRole(UNAUTHORIZED, ROLE_ADMIN, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
         it('when caller has wrong blinding', async () => {
           await expect(
-            contract.assertOnlyRole(ADMIN, WRONG_BLINDING, ROLE_ADMIN),
+            contract.assertOnlyRole(ADMIN, ROLE_ADMIN, WRONG_BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
@@ -365,27 +365,27 @@ describe('ShieldedAccessControl', () => {
             RETURN_BAD_PATH,
           );
           await expect(
-            contract.assertOnlyRole(ADMIN, BLINDING, ROLE_ADMIN),
+            contract.assertOnlyRole(ADMIN, ROLE_ADMIN, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
         it('when role is revoked', async () => {
           await contract._revokeRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
           await expect(
-            contract.assertOnlyRole(ADMIN, BLINDING, ROLE_ADMIN),
+            contract.assertOnlyRole(ADMIN, ROLE_ADMIN, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
         it('when role was never granted to anyone', async () => {
           await expect(
-            contract.assertOnlyRole(ADMIN, BLINDING, ROLE_NONEXISTENT),
+            contract.assertOnlyRole(ADMIN, ROLE_NONEXISTENT, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
       });
 
       describe('should succeed', () => {
         it('when caller holds the role and the path is valid', async () => {
-          await contract.assertOnlyRole(ADMIN, BLINDING, ROLE_ADMIN);
+          await contract.assertOnlyRole(ADMIN, ROLE_ADMIN, BLINDING);
         });
 
         it('when caller holds multiple roles', async () => {
@@ -393,10 +393,10 @@ describe('ShieldedAccessControl', () => {
           await contract._grantRole(ROLE_OP2, ADMIN_ACCOUNT_ID);
           await contract._grantRole(ROLE_OP3, ADMIN_ACCOUNT_ID);
 
-          await contract.assertOnlyRole(ADMIN, BLINDING, ROLE_ADMIN);
-          await contract.assertOnlyRole(ADMIN, BLINDING, ROLE_OP1);
-          await contract.assertOnlyRole(ADMIN, BLINDING, ROLE_OP2);
-          await contract.assertOnlyRole(ADMIN, BLINDING, ROLE_OP3);
+          await contract.assertOnlyRole(ADMIN, ROLE_ADMIN, BLINDING);
+          await contract.assertOnlyRole(ADMIN, ROLE_OP1, BLINDING);
+          await contract.assertOnlyRole(ADMIN, ROLE_OP2, BLINDING);
+          await contract.assertOnlyRole(ADMIN, ROLE_OP3, BLINDING);
         });
 
         it('when role is revoked and re-issued with new accountId', async () => {
@@ -404,7 +404,7 @@ describe('ShieldedAccessControl', () => {
 
           await contract._grantRole(ROLE_ADMIN, OTHER_ADMIN_ACCOUNT_ID);
 
-          await contract.assertOnlyRole(OTHER_ADMIN, BLINDING, ROLE_ADMIN);
+          await contract.assertOnlyRole(OTHER_ADMIN, ROLE_ADMIN, BLINDING);
         });
       });
     });
@@ -428,7 +428,7 @@ describe('ShieldedAccessControl', () => {
           });
 
           await expect(
-            contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN),
+            contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING),
           ).rejects.toThrow(
             'ShieldedAccessControl: Path must contain leaf matching computed role commitment for the provided role, accountCommitment pairing',
           );
@@ -437,7 +437,7 @@ describe('ShieldedAccessControl', () => {
 
       describe('should return true', () => {
         it('when caller has role', async () => {
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
             true,
           );
         });
@@ -447,16 +447,16 @@ describe('ShieldedAccessControl', () => {
           await contract._grantRole(ROLE_OP2, ADMIN_ACCOUNT_ID);
           await contract._grantRole(ROLE_OP3, ADMIN_ACCOUNT_ID);
 
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
             true,
           );
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
             true,
           );
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP2)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_OP2, BLINDING)).toBe(
             true,
           );
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP3)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_OP3, BLINDING)).toBe(
             true,
           );
         });
@@ -467,7 +467,7 @@ describe('ShieldedAccessControl', () => {
           await contract._grantRole(ROLE_ADMIN, OTHER_ADMIN_ACCOUNT_ID);
 
           expect(
-            await contract.canProveRole(OTHER_ADMIN, BLINDING, ROLE_ADMIN),
+            await contract.canProveRole(OTHER_ADMIN, ROLE_ADMIN, BLINDING),
           ).toBe(true);
         });
 
@@ -481,44 +481,44 @@ describe('ShieldedAccessControl', () => {
           await contract._grantRole(ROLE_OP1, OP3_ACCOUNT_ID);
 
           // Prove as admin (who holds OP1)
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
             true,
           );
 
           // Prove as user 2
           expect(
-            await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_2, ROLE_OP1, BLINDING),
           ).toBe(true);
 
           // Prove as user 3
           expect(
-            await contract.canProveRole(OPERATOR_3, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_3, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
       });
 
       describe('should return false', () => {
         it('when caller does not have role', async () => {
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
             false,
           );
         });
 
         it('when caller is another account', async () => {
-          expect(await contract.canProveRole(BAD, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(BAD, ROLE_ADMIN, BLINDING)).toBe(
             false,
           );
         });
 
         it('when caller has wrong blinding', async () => {
           expect(
-            await contract.canProveRole(ADMIN, WRONG_BLINDING, ROLE_ADMIN),
+            await contract.canProveRole(ADMIN, ROLE_ADMIN, WRONG_BLINDING),
           ).toBe(false);
         });
 
         it('when role is revoked', async () => {
           await contract._revokeRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
             false,
           );
         });
@@ -528,7 +528,7 @@ describe('ShieldedAccessControl', () => {
             'wit_getRoleCommitmentPath',
             RETURN_BAD_PATH,
           );
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
             false,
           );
         });
@@ -542,7 +542,7 @@ describe('ShieldedAccessControl', () => {
               RETURN_BAD_PATH,
             );
             expect(
-              await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN),
+              await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING),
             ).toBe(false);
           },
         );
@@ -559,9 +559,9 @@ describe('ShieldedAccessControl', () => {
           await expect(
             contract.grantRole(
               UNAUTHORIZED,
-              BLINDING,
               ROLE_OP1,
               OP1_ACCOUNT_ID,
+              BLINDING,
             ),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
@@ -571,13 +571,13 @@ describe('ShieldedAccessControl', () => {
           await contract._revokeRole(ROLE_OP1, OP1_ACCOUNT_ID);
 
           await expect(
-            contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
         });
 
         it('when admin provides wrong blinding', async () => {
           await expect(
-            contract.grantRole(ADMIN, WRONG_BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, WRONG_BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
@@ -587,7 +587,7 @@ describe('ShieldedAccessControl', () => {
             RETURN_BAD_PATH,
           );
           await expect(
-            contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
@@ -595,7 +595,7 @@ describe('ShieldedAccessControl', () => {
           await contract._setRoleAdmin(ROLE_OP2, ROLE_OP1);
           // ADMIN holds DEFAULT_ADMIN_ROLE but not ROLE_OP1
           await expect(
-            contract.grantRole(ADMIN, BLINDING, ROLE_OP2, OP2_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP2, OP2_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
@@ -613,7 +613,7 @@ describe('ShieldedAccessControl', () => {
             });
 
             await expect(
-              contract.grantRole(ADMIN, BLINDING, ROLE_ADMIN, ADMIN_ACCOUNT_ID),
+              contract.grantRole(ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING),
             ).rejects.toThrow(
               'ShieldedAccessControl: Path must contain leaf matching computed role commitment for the provided role, accountCommitment pairing',
             );
@@ -625,16 +625,16 @@ describe('ShieldedAccessControl', () => {
           await contract._revokeRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
 
           await expect(
-            contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
       });
 
       describe('should succeed', () => {
         it('when caller has admin role', async () => {
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+          await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
@@ -643,9 +643,9 @@ describe('ShieldedAccessControl', () => {
             await contract.getPublicState()
           ).ShieldedAccessControl__operatorRoles.firstFree();
 
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+          await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
+          await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
+          await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
 
           const slotsAfter = (
             await contract.getPublicState()
@@ -653,23 +653,23 @@ describe('ShieldedAccessControl', () => {
           expect(slotsAfter).toBe(slotsBefore + 1n);
 
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
         it('when caller has custom admin role', async () => {
           await contract._setRoleAdmin(ROLE_OP2, ROLE_OP1);
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+          await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
 
           // Switch to operator 1
           await contract.grantRole(
             OPERATOR_1,
-            BLINDING,
             ROLE_OP2,
             OP2_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP2),
+            await contract.canProveRole(OPERATOR_2, ROLE_OP2, BLINDING),
           ).toBe(true);
         });
 
@@ -680,12 +680,12 @@ describe('ShieldedAccessControl', () => {
 
           await contract.grantRole(
             OTHER_ADMIN,
-            BLINDING,
             ROLE_OP1,
             OP1_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
@@ -696,17 +696,17 @@ describe('ShieldedAccessControl', () => {
           // Admin 1 can grant
           await contract.grantRole(
             OPERATOR_1,
-            BLINDING,
             ROLE_OP1,
             OP1_ACCOUNT_ID,
+            BLINDING,
           );
 
           // Admin 2 can grant
           await contract.grantRole(
             OPERATOR_2,
-            BLINDING,
             ROLE_OP2,
             OP2_ACCOUNT_ID,
+            BLINDING,
           );
         });
 
@@ -714,20 +714,20 @@ describe('ShieldedAccessControl', () => {
           await contract._grantRole(ROLE_OP1, ADMIN_ACCOUNT_ID);
           await contract._grantRole(ROLE_OP2, ADMIN_ACCOUNT_ID);
 
-          await contract.grantRole(ADMIN, BLINDING, ROLE_OP3, OP3_ACCOUNT_ID);
+          await contract.grantRole(ADMIN, ROLE_OP3, OP3_ACCOUNT_ID, BLINDING);
           expect(
-            await contract.canProveRole(OPERATOR_3, BLINDING, ROLE_OP3),
+            await contract.canProveRole(OPERATOR_3, ROLE_OP3, BLINDING),
           ).toBe(true);
         });
 
         it('when re-granting an active role (duplicate)', async () => {
           await contract.grantRole(
             ADMIN,
-            BLINDING,
             ROLE_ADMIN,
             ADMIN_ACCOUNT_ID,
+            BLINDING,
           );
-          expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+          expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
             true,
           );
         });
@@ -816,7 +816,7 @@ describe('ShieldedAccessControl', () => {
         expect(slotsAfterDistinct).toBe(slotsBefore + 2n);
 
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(true);
       });
 
@@ -826,13 +826,13 @@ describe('ShieldedAccessControl', () => {
         await contract._grantRole(ROLE_OP1, OP1_ACCOUNT_ID);
 
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(true);
 
         await contract._revokeRole(ROLE_OP1, OP1_ACCOUNT_ID);
 
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(false);
       });
 
@@ -885,7 +885,7 @@ describe('ShieldedAccessControl', () => {
         // Different accountId for the same role
         await contract._grantRole(ROLE_OP1, OP2_ACCOUNT_ID);
         expect(
-          await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_2, ROLE_OP1, BLINDING),
         ).toBe(true);
       });
     });
@@ -901,17 +901,17 @@ describe('ShieldedAccessControl', () => {
           await expect(
             contract.revokeRole(
               UNAUTHORIZED,
-              BLINDING,
               ROLE_OP1,
               OP1_ACCOUNT_ID,
+              BLINDING,
             ),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
         it('when re-revoking an already revoked role', async () => {
-          await contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+          await contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
           await expect(
-            contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
         });
 
@@ -919,9 +919,9 @@ describe('ShieldedAccessControl', () => {
           await expect(
             contract.revokeRole(
               ADMIN,
-              WRONG_BLINDING,
               ROLE_OP1,
               OP1_ACCOUNT_ID,
+              WRONG_BLINDING,
             ),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
@@ -932,7 +932,7 @@ describe('ShieldedAccessControl', () => {
             RETURN_BAD_PATH,
           );
           await expect(
-            contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
@@ -951,9 +951,9 @@ describe('ShieldedAccessControl', () => {
             await expect(
               contract.revokeRole(
                 ADMIN,
-                BLINDING,
                 ROLE_ADMIN,
                 ADMIN_ACCOUNT_ID,
+                BLINDING,
               ),
             ).rejects.toThrow(
               'ShieldedAccessControl: Path must contain leaf matching computed role commitment for the provided role, accountCommitment pairing',
@@ -964,9 +964,9 @@ describe('ShieldedAccessControl', () => {
 
       describe('should succeed', () => {
         it('when caller has admin role', async () => {
-          await contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+          await contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(false);
         });
 
@@ -978,49 +978,49 @@ describe('ShieldedAccessControl', () => {
 
           await contract.revokeRole(
             OPERATOR_1,
-            BLINDING,
             ROLE_OP2,
             OP2_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP2),
+            await contract.canProveRole(OPERATOR_2, ROLE_OP2, BLINDING),
           ).toBe(false);
         });
 
         it('when admin self-revokes then cannot further grant or revoke', async () => {
           await contract.revokeRole(
             ADMIN,
-            BLINDING,
             ROLE_ADMIN,
             ADMIN_ACCOUNT_ID,
+            BLINDING,
           );
 
           await expect(
-            contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
           await expect(
-            contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
         });
 
         it('when revoking a role that was never granted', async () => {
           await contract.revokeRole(
             ADMIN,
-            BLINDING,
             ROLE_NONEXISTENT,
             ADMIN_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(ADMIN, BLINDING, ROLE_NONEXISTENT),
+            await contract.canProveRole(ADMIN, ROLE_NONEXISTENT, BLINDING),
           ).toBe(false);
         });
 
         it('when revoking a role from an unauthorized accountId that was never granted', async () => {
           await contract.revokeRole(
             ADMIN,
-            BLINDING,
             ROLE_OP1,
             UNAUTHORIZED_ACCOUNT_ID,
+            BLINDING,
           );
 
           await expect(
@@ -1031,9 +1031,9 @@ describe('ShieldedAccessControl', () => {
         it('when revoking a never-granted role should permanently block future grants', async () => {
           await contract.revokeRole(
             ADMIN,
-            BLINDING,
             ROLE_NONEXISTENT,
             OP2_ACCOUNT_ID,
+            BLINDING,
           );
 
           await expect(
@@ -1048,12 +1048,12 @@ describe('ShieldedAccessControl', () => {
 
           await contract.revokeRole(
             OTHER_ADMIN,
-            BLINDING,
             ROLE_OP1,
             OP1_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(false);
         });
       });
@@ -1122,11 +1122,11 @@ describe('ShieldedAccessControl', () => {
       it('should allow caller to renounce their own role', async () => {
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_ADMIN,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           false,
         );
       });
@@ -1139,9 +1139,9 @@ describe('ShieldedAccessControl', () => {
         ).toBe(0n);
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_ADMIN,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
         expect(
           (
@@ -1159,7 +1159,7 @@ describe('ShieldedAccessControl', () => {
 
       it('should fail when caller provides wrong accountId', async () => {
         await expect(
-          contract.renounceRole(ADMIN, BLINDING, ROLE_ADMIN, BAD_ACCOUNT_ID),
+          contract.renounceRole(ADMIN, ROLE_ADMIN, BAD_ACCOUNT_ID, BLINDING),
         ).rejects.toThrow('ShieldedAccessControl: bad confirmation');
       });
 
@@ -1167,9 +1167,9 @@ describe('ShieldedAccessControl', () => {
         await expect(
           contract.renounceRole(
             UNAUTHORIZED,
-            BLINDING,
             ROLE_ADMIN,
             ADMIN_ACCOUNT_ID,
+            BLINDING,
           ),
         ).rejects.toThrow('ShieldedAccessControl: bad confirmation');
       });
@@ -1178,9 +1178,9 @@ describe('ShieldedAccessControl', () => {
         await expect(
           contract.renounceRole(
             ADMIN,
-            WRONG_BLINDING,
             ROLE_ADMIN,
             ADMIN_ACCOUNT_ID,
+            WRONG_BLINDING,
           ),
         ).rejects.toThrow('ShieldedAccessControl: bad confirmation');
       });
@@ -1188,16 +1188,16 @@ describe('ShieldedAccessControl', () => {
       it('should throw when role is already revoked', async () => {
         await contract._revokeRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
         await expect(
-          contract.renounceRole(ADMIN, BLINDING, ROLE_ADMIN, ADMIN_ACCOUNT_ID),
+          contract.renounceRole(ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING),
         ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
       });
 
       it('should permanently block re-grant to same accountId', async () => {
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_ADMIN,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
         await expect(
           contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID),
@@ -1207,15 +1207,15 @@ describe('ShieldedAccessControl', () => {
       it('should allow re-grant with new accountId after renounce', async () => {
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_ADMIN,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
 
         await contract._grantRole(ROLE_ADMIN, OTHER_ADMIN_ACCOUNT_ID);
 
         expect(
-          await contract.canProveRole(OTHER_ADMIN, BLINDING, ROLE_ADMIN),
+          await contract.canProveRole(OTHER_ADMIN, ROLE_ADMIN, BLINDING),
         ).toBe(true);
       });
 
@@ -1225,18 +1225,18 @@ describe('ShieldedAccessControl', () => {
 
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_ADMIN,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
 
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           false,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP2)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP2, BLINDING)).toBe(
           true,
         );
       });
@@ -1251,14 +1251,14 @@ describe('ShieldedAccessControl', () => {
         // ADMIN renounces ROLE_OP1 despite never holding it
         await contract.renounceRole(
           ADMIN,
-          BLINDING,
           ROLE_OP1,
           ADMIN_ACCOUNT_ID,
+          BLINDING,
         );
 
         // OP1's grant is unaffected — different accountId, different nullifier
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(true);
 
         // ADMIN's accountId is now burned for ROLE_OP1
@@ -1286,22 +1286,22 @@ describe('ShieldedAccessControl', () => {
 
         // DEFAULT_ADMIN_ROLE holder cannot grant ROLE_OP1 anymore
         await expect(
-          contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+          contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
         ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
 
         // Reset OP1's admin back to DEFAULT_ADMIN_ROLE
         await contract._setRoleAdmin(ROLE_OP1, new Uint8Array(32));
 
         // DEFAULT_ADMIN_ROLE holder can grant ROLE_OP1 again
-        await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+        await contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(true);
 
         // And can revoke
-        await contract.revokeRole(ADMIN, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID);
+        await contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
         expect(
-          await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+          await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(false);
       });
 
@@ -1371,12 +1371,12 @@ describe('ShieldedAccessControl', () => {
         // Switch to operator 1 who is now admin of ROLE_OP2
         await contract.revokeRole(
           OPERATOR_1,
-          BLINDING,
           ROLE_OP2,
           OP2_ACCOUNT_ID,
+          BLINDING,
         );
         expect(
-          await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP2),
+          await contract.canProveRole(OPERATOR_2, ROLE_OP2, BLINDING),
         ).toBe(false);
       });
 
@@ -1386,19 +1386,19 @@ describe('ShieldedAccessControl', () => {
         await contract._grantRole(ROLE_OP1, OP1_ACCOUNT_ID);
 
         // ADMIN can grant ROLE_OP1 (admin is DEFAULT_ADMIN_ROLE)
-        await contract.grantRole(ADMIN, BLINDING, ROLE_OP1, OP2_ACCOUNT_ID);
+        await contract.grantRole(ADMIN, ROLE_OP1, OP2_ACCOUNT_ID, BLINDING);
 
         // But ADMIN cannot directly grant ROLE_OP2 (admin is ROLE_OP1, not DEFAULT_ADMIN_ROLE)
         await expect(
-          contract.grantRole(ADMIN, BLINDING, ROLE_OP2, OP3_ACCOUNT_ID),
+          contract.grantRole(ADMIN, ROLE_OP2, OP3_ACCOUNT_ID, BLINDING),
         ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
 
         // OP1 holder can grant ROLE_OP2
         await contract.grantRole(
           OPERATOR_1,
-          BLINDING,
           ROLE_OP2,
           OP3_ACCOUNT_ID,
+          BLINDING,
         );
       });
     });
@@ -1412,16 +1412,16 @@ describe('ShieldedAccessControl', () => {
       });
 
       it('should prove all roles with the same account', async () => {
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP2)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP2, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP3)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP3, BLINDING)).toBe(
           true,
         );
       });
@@ -1429,16 +1429,16 @@ describe('ShieldedAccessControl', () => {
       it('revoking one role should not affect others', async () => {
         await contract._revokeRole(ROLE_OP2, ADMIN_ACCOUNT_ID);
 
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP2)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP2, BLINDING)).toBe(
           false,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP3)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP3, BLINDING)).toBe(
           true,
         );
       });
@@ -1480,7 +1480,7 @@ describe('ShieldedAccessControl', () => {
         await expect(
           contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID),
         ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           false,
         );
       });
@@ -1488,25 +1488,25 @@ describe('ShieldedAccessControl', () => {
       it('should pass once re-granted under the new account commitment', async () => {
         await contract._grantRole(ROLE_ADMIN, NEW_ADMIN_ACCOUNT_COMMITMENT);
 
-        await contract.assertOnlyRole(ADMIN, NEW_BLINDING, ROLE_ADMIN);
+        await contract.assertOnlyRole(ADMIN, ROLE_ADMIN, NEW_BLINDING);
       });
 
       it('should prove roles held under the old commitment only with the old blinding', async () => {
         await contract._grantRole(ROLE_OP1, ADMIN_ACCOUNT_ID);
         await contract._grantRole(ROLE_ADMIN, NEW_ADMIN_ACCOUNT_COMMITMENT);
 
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_OP1)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP1, BLINDING)).toBe(
           true,
         );
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           false,
         );
 
-        expect(await contract.canProveRole(ADMIN, NEW_BLINDING, ROLE_OP1)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_OP1, NEW_BLINDING)).toBe(
           false,
         );
         expect(
-          await contract.canProveRole(ADMIN, NEW_BLINDING, ROLE_ADMIN),
+          await contract.canProveRole(ADMIN, ROLE_ADMIN, NEW_BLINDING),
         ).toBe(true);
       });
     });
@@ -1514,7 +1514,7 @@ describe('ShieldedAccessControl', () => {
     describe('cross-contract isolation', () => {
       it('should not validate a role granted on a different contract instance', async () => {
         await contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
-        expect(await contract.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           true,
         );
 
@@ -1526,7 +1526,7 @@ describe('ShieldedAccessControl', () => {
         );
 
         // The role was never granted on B
-        expect(await contractB.canProveRole(ADMIN, BLINDING, ROLE_ADMIN)).toBe(
+        expect(await contractB.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
           false,
         );
       });
@@ -1555,8 +1555,8 @@ describe('ShieldedAccessControl', () => {
       });
     });
 
-    // Callers and blindings no authenticator or blinding reader produces: the
-    // zero account, a non-canonical account, a contract and a zero blinding.
+    // Callers no authenticator produces (the zero account, a non-canonical
+    // account, a contract) and a zero blinding.
     describe('abnormal callers', () => {
       const ZERO_ACCOUNT_ERROR = 'ShieldedAccessControl: zero account';
       const ZERO_BLINDING_ERROR = 'ShieldedAccessControl: zero blinding';
@@ -1569,31 +1569,31 @@ describe('ShieldedAccessControl', () => {
       describe('when the blinding is zero', () => {
         it('should reject the holder in assertOnlyRole', async () => {
           await expect(
-            contract.assertOnlyRole(OPERATOR_1, ZERO_BLINDING, ROLE_OP1),
+            contract.assertOnlyRole(OPERATOR_1, ROLE_OP1, ZERO_BLINDING),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
         });
 
         it('should reject the holder in canProveRole', async () => {
           await expect(
-            contract.canProveRole(OPERATOR_1, ZERO_BLINDING, ROLE_OP1),
+            contract.canProveRole(OPERATOR_1, ROLE_OP1, ZERO_BLINDING),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
         });
 
         it('should reject the admin in grantRole', async () => {
           await expect(
-            contract.grantRole(ADMIN, ZERO_BLINDING, ROLE_OP1, OP2_ACCOUNT_ID),
+            contract.grantRole(ADMIN, ROLE_OP1, OP2_ACCOUNT_ID, ZERO_BLINDING),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
           expect(
-            await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_2, ROLE_OP1, BLINDING),
           ).toBe(false);
         });
 
         it('should reject the admin in revokeRole', async () => {
           await expect(
-            contract.revokeRole(ADMIN, ZERO_BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+            contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, ZERO_BLINDING),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
@@ -1601,13 +1601,13 @@ describe('ShieldedAccessControl', () => {
           await expect(
             contract.renounceRole(
               OPERATOR_1,
-              ZERO_BLINDING,
               ROLE_OP1,
               OP1_ACCOUNT_ID,
+              ZERO_BLINDING,
             ),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
@@ -1619,7 +1619,7 @@ describe('ShieldedAccessControl', () => {
           );
 
           await expect(
-            contract.assertOnlyRole(holder, ZERO_BLINDING, ROLE_OP1),
+            contract.assertOnlyRole(holder, ROLE_OP1, ZERO_BLINDING),
           ).rejects.toThrow(ZERO_BLINDING_ERROR);
         });
       });
@@ -1638,31 +1638,31 @@ describe('ShieldedAccessControl', () => {
           it.each([
             [
               'assertOnlyRole',
-              () => contract.assertOnlyRole(caller, blinding, ROLE_OP1),
+              () => contract.assertOnlyRole(caller, ROLE_OP1, blinding),
             ],
             [
               'canProveRole',
-              () => contract.canProveRole(caller, blinding, ROLE_OP1),
+              () => contract.canProveRole(caller, ROLE_OP1, blinding),
             ],
             [
               'grantRole',
               () =>
-                contract.grantRole(caller, blinding, ROLE_OP1, OP2_ACCOUNT_ID),
+                contract.grantRole(caller, ROLE_OP1, OP2_ACCOUNT_ID, blinding),
             ],
             [
               'renounceRole',
               () =>
                 contract.renounceRole(
                   caller,
-                  blinding,
                   ROLE_OP1,
                   buildAccountCommitment(zeroBytes, blinding),
+                  blinding,
                 ),
             ],
             [
               'revokeRole',
               () =>
-                contract.revokeRole(caller, blinding, ROLE_OP1, OP1_ACCOUNT_ID),
+                contract.revokeRole(caller, ROLE_OP1, OP1_ACCOUNT_ID, blinding),
             ],
           ])('should reject it in %s', async (_, call) => {
             await expect(call()).rejects.toThrow(ZERO_ACCOUNT_ERROR);
@@ -1676,10 +1676,10 @@ describe('ShieldedAccessControl', () => {
           );
 
           await expect(
-            contract.assertOnlyRole(caller, BLINDING, ROLE_OP1),
+            contract.assertOnlyRole(caller, ROLE_OP1, BLINDING),
           ).rejects.toThrow(ZERO_ACCOUNT_ERROR);
           await expect(
-            contract.canProveRole(caller, BLINDING, ROLE_OP1),
+            contract.canProveRole(caller, ROLE_OP1, BLINDING),
           ).rejects.toThrow(ZERO_ACCOUNT_ERROR);
         });
       });
@@ -1697,26 +1697,26 @@ describe('ShieldedAccessControl', () => {
         it.each([
           [
             'assertOnlyRole',
-            () => contract.assertOnlyRole(caller, BLINDING, ROLE_OP1),
+            () => contract.assertOnlyRole(caller, ROLE_OP1, BLINDING),
           ],
           [
             'canProveRole',
-            () => contract.canProveRole(caller, BLINDING, ROLE_OP1),
+            () => contract.canProveRole(caller, ROLE_OP1, BLINDING),
           ],
           [
             'grantRole',
             () =>
-              contract.grantRole(caller, BLINDING, ROLE_OP1, OP2_ACCOUNT_ID),
+              contract.grantRole(caller, ROLE_OP1, OP2_ACCOUNT_ID, BLINDING),
           ],
           [
             'renounceRole',
             () =>
-              contract.renounceRole(caller, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+              contract.renounceRole(caller, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ],
           [
             'revokeRole',
             () =>
-              contract.revokeRole(caller, BLINDING, ROLE_OP1, OP1_ACCOUNT_ID),
+              contract.revokeRole(caller, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
           ],
         ])('should reject it in %s', async (_, call) => {
           await expect(call()).rejects.toThrow(
@@ -1729,36 +1729,36 @@ describe('ShieldedAccessControl', () => {
         const operator = callerOf(keyAccount(OP1_ACCOUNT, DIRT));
 
         it('should pass assertOnlyRole as its key', async () => {
-          await contract.assertOnlyRole(operator, BLINDING, ROLE_OP1);
+          await contract.assertOnlyRole(operator, ROLE_OP1, BLINDING);
         });
 
         it('should return true from canProveRole as its key', async () => {
           expect(
-            await contract.canProveRole(operator, BLINDING, ROLE_OP1),
+            await contract.canProveRole(operator, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
         it('should pass grantRole as its key', async () => {
           await contract.grantRole(
             callerOf(keyAccount(ADMIN_ACCOUNT, DIRT)),
-            BLINDING,
             ROLE_OP1,
             OP2_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_2, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_2, ROLE_OP1, BLINDING),
           ).toBe(true);
         });
 
         it('should renounce the role of its key', async () => {
           await contract.renounceRole(
             operator,
-            BLINDING,
             ROLE_OP1,
             OP1_ACCOUNT_ID,
+            BLINDING,
           );
           expect(
-            await contract.canProveRole(OPERATOR_1, BLINDING, ROLE_OP1),
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
           ).toBe(false);
         });
       });

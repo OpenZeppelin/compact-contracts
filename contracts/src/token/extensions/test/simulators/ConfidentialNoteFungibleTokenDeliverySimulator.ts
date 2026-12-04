@@ -9,30 +9,26 @@ import {
   Contract as MockDelivery,
   type Delivery_RecoveredNote as RecoveredNote,
 } from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
-import {
-  type ConfidentialNoteFungibleTokenDeliveryPrivateState,
-  ConfidentialNoteFungibleTokenDeliveryWitnesses,
-  createDeliveryWallet,
-  type DeliveryWallet,
-  type IConfidentialNoteFungibleTokenDeliveryWitnesses,
-  ConfidentialNoteFungibleTokenDeliveryPrivateState as PrivateState,
-} from '../witnesses/ConfidentialNoteFungibleTokenDeliveryWitnesses.js';
 
 export type { Delivery, RecoveredNote };
 
-type Ledger = ReturnType<typeof ledger>;
-type Witnesses = IConfidentialNoteFungibleTokenDeliveryWitnesses<
-  Ledger,
-  ConfidentialNoteFungibleTokenDeliveryPrivateState
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type ConfidentialNoteFungibleTokenDeliveryPrivateState = Record<
+  string,
+  never
 >;
-type Options = SimulatorOptions<
-  ConfidentialNoteFungibleTokenDeliveryPrivateState,
-  Witnesses
+export const ConfidentialNoteFungibleTokenDeliveryPrivateState: ConfidentialNoteFungibleTokenDeliveryPrivateState =
+  {};
+export const ConfidentialNoteFungibleTokenDeliveryWitnesses = () => ({});
+
+type Witnesses = ReturnType<
+  typeof ConfidentialNoteFungibleTokenDeliveryWitnesses
 >;
 
 const ConfidentialNoteFungibleTokenDeliverySimulatorBase = createSimulator<
   ConfidentialNoteFungibleTokenDeliveryPrivateState,
-  Ledger,
+  ReturnType<typeof ledger>,
   Witnesses,
   MockDelivery<ConfidentialNoteFungibleTokenDeliveryPrivateState>,
   readonly []
@@ -41,46 +37,32 @@ const ConfidentialNoteFungibleTokenDeliverySimulatorBase = createSimulator<
     new MockDelivery<ConfidentialNoteFungibleTokenDeliveryPrivateState>(
       witnesses,
     ),
-  defaultPrivateState: () => PrivateState.generate(),
+  defaultPrivateState: () => ConfidentialNoteFungibleTokenDeliveryPrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
-  // Fallback only: `create` always passes its own witnesses.
-  witnessesFactory: () =>
-    ConfidentialNoteFungibleTokenDeliveryWitnesses<Ledger>(
-      createDeliveryWallet(),
-    ),
+  witnessesFactory: () => ConfidentialNoteFungibleTokenDeliveryWitnesses(),
   artifactName: 'MockConfidentialNoteFungibleTokenDelivery',
 });
 
 /**
  * ConfidentialNoteFungibleTokenDelivery (standalone) simulator.
  *
- * Drives the extension with nothing committed. `recoverNote` is pure: call it
+ * Drives the extension with nothing committed. Each method is a thin
+ * pass-through to the mock's matching circuit. `recoverNote` is pure: call it
  * through the artifact's `pureCircuits`, as the core specs do for `commitOf`.
  */
 export class ConfidentialNoteFungibleTokenDeliverySimulator extends ConfidentialNoteFungibleTokenDeliverySimulatorBase {
-  /** The private input the delivery witness answers with. Mutate between calls. */
-  public wallet!: DeliveryWallet;
-
-  /**
-   * @param options Standard simulator options, plus a `wallet` to reuse across
-   * deployments. Passing `options.witnesses` takes over witness wiring
-   * entirely and leaves {@link wallet} disconnected.
-   */
   static async create(
-    options: Options & { wallet?: DeliveryWallet } = {},
+    options: SimulatorOptions<
+      ConfidentialNoteFungibleTokenDeliveryPrivateState,
+      Witnesses
+    > = {},
   ): Promise<ConfidentialNoteFungibleTokenDeliverySimulator> {
-    const { wallet: givenWallet, ...rest } = options;
-    const wallet = givenWallet ?? createDeliveryWallet();
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
-    const simulator = (await super.create([], {
-      ...rest,
-      witnesses:
-        rest.witnesses ??
-        ConfidentialNoteFungibleTokenDeliveryWitnesses<Ledger>(wallet),
-    })) as ConfidentialNoteFungibleTokenDeliverySimulator;
-    simulator.wallet = wallet;
-    return simulator;
+    return super.create(
+      [],
+      options,
+    ) as Promise<ConfidentialNoteFungibleTokenDeliverySimulator>;
   }
 
   /** Publishes `(value, nonce)` encrypted to `encPk`. Ungated. */
@@ -89,7 +71,8 @@ export class ConfidentialNoteFungibleTokenDeliverySimulator extends Confidential
     value: bigint,
     nonce: bigint,
     slot: Uint8Array,
+    secretSeed: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure._deliver(encPk, value, nonce, slot);
+    return this.circuits.impure._deliver(encPk, value, nonce, slot, secretSeed);
   }
 }

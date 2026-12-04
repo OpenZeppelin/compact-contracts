@@ -19,6 +19,7 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';
+import { freshSeed } from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
 import {
   ConfidentialNoteFungibleTokenDeliverySimulator,
   type Delivery,
@@ -133,7 +134,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
         nonce(),
         bytes32(),
         async (ek, v, n, slot) => {
-          await token._deliver(ecMulGenerator(ek), v, n, slot);
+          await token._deliver(ecMulGenerator(ek), v, n, slot, freshSeed());
           const [newest] = await entries();
 
           expect(newest.valueCt).toBeLessThan(U248);
@@ -158,7 +159,7 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
         bytes32(),
         async (ek, other, v, n, slot) => {
           fc.pre(ek !== other);
-          await token._deliver(ecMulGenerator(ek), v, n, slot);
+          await token._deliver(ecMulGenerator(ek), v, n, slot, freshSeed());
           const [newest] = await entries();
           const wrong = delivery.recoverNote(newest, other);
 
@@ -176,9 +177,10 @@ describe('ConfidentialNoteFungibleTokenDelivery property: _deliver', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The ephemeral is `Hf(tag, seed, slot, nonce, encPk)`, so with the seed
- * planted the nonce, the slot and the key are the inputs left to separate two
- * entries. Each run repeats its first delivery to show the seed held.
+ * The ephemeral is `PrfExpand.expand(tag, slot, [nonce, encPk, value], seed)`,
+ * so with the seed planted the slot, the nonce, the key and the value are the
+ * inputs left to separate two entries. Each run repeats its first delivery to
+ * show the seed held.
  */
 describe('ConfidentialNoteFungibleTokenDelivery property: pads under a reused seed', () => {
   beforeEach(async () => {
@@ -196,10 +198,9 @@ describe('ConfidentialNoteFungibleTokenDelivery property: pads under a reused se
         nonce(),
         async (seed, ek, slot, v, n1, n2) => {
           fc.pre(n1 !== n2);
-          token.wallet.deliverySeed = seed;
-          await token._deliver(ecMulGenerator(ek), v, n1, slot);
-          await token._deliver(ecMulGenerator(ek), v, n2, slot);
-          await token._deliver(ecMulGenerator(ek), v, n1, slot);
+          await token._deliver(ecMulGenerator(ek), v, n1, slot, seed);
+          await token._deliver(ecMulGenerator(ek), v, n2, slot, seed);
+          await token._deliver(ecMulGenerator(ek), v, n1, slot, seed);
           const [repeat, second, first] = await entries();
 
           expect(repeat).toStrictEqual(first);
@@ -221,10 +222,9 @@ describe('ConfidentialNoteFungibleTokenDelivery property: pads under a reused se
         bytes32(),
         async (seed, ek, v, n, slot1, slot2) => {
           fc.pre(hex(slot1) !== hex(slot2));
-          token.wallet.deliverySeed = seed;
-          await token._deliver(ecMulGenerator(ek), v, n, slot1);
-          await token._deliver(ecMulGenerator(ek), v, n, slot2);
-          await token._deliver(ecMulGenerator(ek), v, n, slot1);
+          await token._deliver(ecMulGenerator(ek), v, n, slot1, seed);
+          await token._deliver(ecMulGenerator(ek), v, n, slot2, seed);
+          await token._deliver(ecMulGenerator(ek), v, n, slot1, seed);
           const [repeat, second, first] = await entries();
 
           expect(repeat).toStrictEqual(first);
@@ -246,10 +246,9 @@ describe('ConfidentialNoteFungibleTokenDelivery property: pads under a reused se
         scalar(),
         async (seed, slot, v, n, first, second) => {
           fc.pre(first !== second);
-          token.wallet.deliverySeed = seed;
-          await token._deliver(ecMulGenerator(first), v, n, slot);
-          await token._deliver(ecMulGenerator(second), v, n, slot);
-          await token._deliver(ecMulGenerator(first), v, n, slot);
+          await token._deliver(ecMulGenerator(first), v, n, slot, seed);
+          await token._deliver(ecMulGenerator(second), v, n, slot, seed);
+          await token._deliver(ecMulGenerator(first), v, n, slot, seed);
           const [repeat, other, mine] = await entries();
 
           expect(repeat).toStrictEqual(mine);

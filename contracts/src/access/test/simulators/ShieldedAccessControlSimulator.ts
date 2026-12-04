@@ -80,27 +80,32 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
 
   public assertOnlyRole(
     caller: Caller,
-    blinding: Uint8Array,
     role: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure.assertOnlyRole(caller, blinding, role);
+    return this.circuits.impure.assertOnlyRole(caller, role, secretBlinding);
   }
 
   public canProveRole(
     caller: Caller,
-    blinding: Uint8Array,
     role: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<boolean> {
-    return this.circuits.impure.canProveRole(caller, blinding, role);
+    return this.circuits.impure.canProveRole(caller, role, secretBlinding);
   }
 
   public grantRole(
     caller: Caller,
-    blinding: Uint8Array,
     role: Uint8Array,
     accountId: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure.grantRole(caller, blinding, role, accountId);
+    return this.circuits.impure.grantRole(
+      caller,
+      role,
+      accountId,
+      secretBlinding,
+    );
   }
 
   public _grantRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
@@ -109,25 +114,30 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
 
   public renounceRole(
     caller: Caller,
-    blinding: Uint8Array,
     role: Uint8Array,
     callerConfirmation: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<[]> {
     return this.circuits.impure.renounceRole(
       caller,
-      blinding,
       role,
       callerConfirmation,
+      secretBlinding,
     );
   }
 
   public revokeRole(
     caller: Caller,
-    blinding: Uint8Array,
     role: Uint8Array,
     accountId: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure.revokeRole(caller, blinding, role, accountId);
+    return this.circuits.impure.revokeRole(
+      caller,
+      role,
+      accountId,
+      secretBlinding,
+    );
   }
 
   public _revokeRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
@@ -155,9 +165,9 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
 
   public computeAccountCommitment(
     account: Uint8Array,
-    blinding: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<Uint8Array> {
-    return this.circuits.pure.computeAccountCommitment(account, blinding);
+    return this.circuits.pure.computeAccountCommitment(account, secretBlinding);
   }
 
   public readonly privateState = {

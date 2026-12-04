@@ -19,9 +19,9 @@ import {
 /**
  * Integration fixture for
  * `test/integration/_mocks/AuthenticatedShieldedAccessControl`:
- * ShieldedAccessControl behind the AuthPrfPseudonym authenticator and the
- * RandBlinding reader. The caller is whoever holds the secret key and the
- * blinding factor in the private state.
+ * ShieldedAccessControl behind the AuthPrfPseudonym authenticator. The caller
+ * is whoever holds the secret key and the blinding factor in the private
+ * state.
  */
 type AuthenticatedShieldedAccessControlArgs = readonly [
   callerSalt: Uint8Array,

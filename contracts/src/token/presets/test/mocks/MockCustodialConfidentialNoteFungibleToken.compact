@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes internal circuits and bypasses safety checks that the
+// corresponding production contract relies on. DO NOT deploy or use this
+// contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
+
+export { ContractAddress, Either };
+
+export { Token_Note };
+
+export {
+  Token__issuerSalt,
+  Token__noteSalt,
+  Token__commitments,
+  Token__nullifiers,
+  Token__issuedNonces,
+  Token__owner,
+  Token__isInitialized,
+};
+
+/**
+ * @description `inits` is a param for testing: how many times the
+ * constructor calls `initialize`. 0 leaves the contract uninitialized, 2
+ * reaches the guard against a second call.
+ */
+constructor(
+  issuer: Either<Bytes<32>, ContractAddress>,
+  issuerSalt: Bytes<32>,
+  noteSalt: Bytes<32>,
+  inits: Uint<8>,
+) {
+  if (disclose(inits) >= 1) {
+    Token_initialize(issuer, issuerSalt, noteSalt);
+  }
+  if (disclose(inits) >= 2) {
+    Token_initialize(issuer, issuerSalt, noteSalt);
+  }
+}
+
+export circuit mint(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): Token_Note {
+  return Token_mint(recipientPk, value, secretKey, secretSeed);
+}
+
+export circuit transfer(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  note: Token_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): [Token_Note, Token_Note] {
+  return Token_transfer(recipientPk, value, note, path, secretKey, secretSeed);
+}
+
+export circuit burn(
+  value: Uint<128>,
+  note: Token_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): Token_Note {
+  return Token_burn(value, note, path, secretKey, secretSeed);
+}
+
+export circuit transferOwnership(
+  newOwner: Either<Bytes<32>, ContractAddress>,
+  secretKey: Bytes<32>,
+): [] {
+  Token_transferOwnership(newOwner, secretKey);
+}
+
+export circuit owner(): Either<Bytes<32>, ContractAddress> {
+  return Token_owner();
+}
+
+export pure circuit deriveIdentifier(
+  salt: Bytes<32>,
+  secretKey: Bytes<32>,
+): Either<Bytes<32>, ContractAddress> {
+  return Token_deriveIdentifier(salt, secretKey);
+}
+
+export pure circuit commitOf(
+  note: Token_Note,
+  pk: Either<Bytes<32>, ContractAddress>,
+): Bytes<32> {
+  return Token_commitOf(note, pk);
+}
+
+export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
+  return Token_nullifierOf(note);
+}
