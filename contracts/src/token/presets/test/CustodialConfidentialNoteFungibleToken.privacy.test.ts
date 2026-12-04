@@ -382,6 +382,12 @@ const fieldAppearsIn = (published: string[], value: bigint): boolean =>
     .map(hex)
     .some((encoding) => published.includes(encoding));
 
+/** Bytes 0 to 15 and 16 to 31 of a key, each read little-endian. */
+const limbsOf = (bytes: Uint8Array): bigint[] =>
+  [bytes.subarray(0, 16), bytes.subarray(16, 32)].map((half) =>
+    half.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n),
+  );
+
 /**
  * The atoms a `_frozen` key publishes: `is_left` (true), the nullifier, then
  * the zero right arm, trimmed to empty.
@@ -885,6 +891,9 @@ describe.skipIf(isLiveBackend())(
         }
         for (const owner of owners) {
           expect(published).not.toContain(encoded(owner.left));
+          for (const limb of limbsOf(owner.left)) {
+            expect(fieldAppearsIn(published, limb)).toBe(false);
+          }
         }
         for (const note of notes) {
           expect(fieldAppearsIn(published, note.value)).toBe(false);
@@ -964,10 +973,7 @@ describe.skipIf(isLiveBackend())(
       right: { bytes: ADDRESS },
     };
 
-    /** Bytes 0 to 15 and 16 to 31 of the address, each read little-endian. */
-    const LIMBS = [ADDRESS.subarray(0, 16), ADDRESS.subarray(16, 32)].map(
-      (half) => half.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n),
-    );
+    const LIMBS = limbsOf(ADDRESS);
 
     // Above 2^64, so no cell index, tree index or counter shares an encoding.
     const HELD = 10n ** 21n + 1n;
