@@ -140,8 +140,10 @@ pragma language_version >= 0.28.0;
  * - A sender gets the auditor key off-chain and checks it with
  *   `_auditTrails.member(auditKey)`.
  * - Recovery, by an auditor:
- *   1. Read its own list, `_auditTrails.lookup(auditKey)`, from the length
- *      last seen. It is newest first.
+ *   1. Read its own list, `_auditTrails.lookup(auditKey)`, newest first, and
+ *      skip each record whose `ephemeralPk` it has already read. A key
+ *      removed and registered again restarts its list, so the length last
+ *      seen can hide new records.
  *   2. `r = read(record, auditScalar)`.
  *   3. Drop the record unless `r.value`, `r.ownerLo` and `r.ownerHi` are all
  *      below `2^128`.
