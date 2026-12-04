@@ -354,9 +354,21 @@ const expectSameShape = (left: Trace, right: Trace): void => {
  */
 type Moved = { position: string; left: string; right: string };
 
+/** `op` with each byte string masked whole, so every other operand compares. */
+const skeletonOf = (op: Op<AlignedValue>): string =>
+  JSON.stringify(op, (_, value) =>
+    value instanceof Uint8Array
+      ? 'bytes'
+      : typeof value === 'bigint'
+        ? `${value}n`
+        : value,
+  );
+
 /** The byte strings that move between two otherwise identical runs. */
 const drift = (a: Trace, b: Trace): Moved[] => {
-  expect(shapeOf(a.transcript)).toStrictEqual(shapeOf(b.transcript));
+  expect(a.transcript.map(skeletonOf)).toStrictEqual(
+    b.transcript.map(skeletonOf),
+  );
   const left = a.transcript.map((op) => bytesIn(op));
   const right = b.transcript.map((op) => bytesIn(op));
   expect(left.map((operands) => operands.length)).toStrictEqual(
