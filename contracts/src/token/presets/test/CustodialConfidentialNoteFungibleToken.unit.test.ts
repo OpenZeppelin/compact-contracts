@@ -1423,6 +1423,8 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
     after: (members: string[]) => string[];
     /** The frozen-set size after the issuer's call. */
     frozen: number;
+    /** Seeds the state the issuer's call starts from. */
+    setup?: () => Promise<[]>;
   }> = [
     {
       circuit: 'allow',
@@ -1448,13 +1450,15 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
       call: (_, sk) => token.unfreeze(NULLIFIER, sk),
       after: (members) => members,
       frozen: 0,
+      setup: () => token.freeze(NULLIFIER, ISSUER_SK),
     },
   ];
 
   it.each(GATED)(
     'should run $circuit for the issuer',
-    async ({ call, after, frozen }) => {
+    async ({ call, after, frozen, setup }) => {
       token = await deployAs(ISSUER_SK);
+      await setup?.();
       const before = await listCells();
 
       await call(await token.allowPathOf(ALICE), ISSUER_SK);
