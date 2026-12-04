@@ -253,7 +253,7 @@ describe.skipIf(isLiveBackend())(
       const [, first] = await probe.check(MEMBERS[1]);
       const [, second] = await probe.check(MEMBERS[4]);
 
-      expect(drift(first, second)).toStrictEqual([]);
+      expect(first).toStrictEqual(second);
     });
 
     it('should publish byte-identical transcripts for any two members under one root', async () => {
@@ -271,7 +271,7 @@ describe.skipIf(isLiveBackend())(
             const [, first] = await probe.check(members[i % members.length]);
             const [, second] = await probe.check(members[j % members.length]);
 
-            expect(drift(first, second)).toStrictEqual([]);
+            expect(first).toStrictEqual(second);
           },
         ),
         { numRuns: 10 },
