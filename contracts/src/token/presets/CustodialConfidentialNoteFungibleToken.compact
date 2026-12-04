@@ -121,8 +121,9 @@ pragma language_version >= 0.28.0;
  * - With no key registered, `mint`, `transfer`, `burn` and `seize` all fail:
  *   before the first `addAuditor`, and after the last key is removed.
  * - The caller passes every encryption key, and nothing checks that one
- *   pairs with its account. A wrong key makes the note undiscoverable by
- *   scan, not stealable.
+ *   pairs with its account. A wrong key hides the note from its owner's scan
+ *   and shows its value and nonce to that key's holder, who still cannot
+ *   spend it.
  * - The issuer registers the auditors, so nothing here stops it from
  *   registering its own key. Keeping the auditor apart from the issuer is the
  *   deployer's arrangement.
