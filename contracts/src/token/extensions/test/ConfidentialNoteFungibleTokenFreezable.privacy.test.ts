@@ -651,7 +651,7 @@ describe.skipIf(isLiveBackend())(
       const [, left] = await quiet.transfer(BOB, 30n, quietNote, ALICE);
       const [, right] = await busy.transfer(BOB, 30n, busyNote, ALICE);
 
-      expect(shapeOf(left.transcript)).toStrictEqual(shapeOf(right.transcript));
+      expect(left.transcript).toStrictEqual(right.transcript);
     });
   },
 );
