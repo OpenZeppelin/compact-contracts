@@ -16,7 +16,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,
   circuitSurface,
@@ -134,16 +134,11 @@ const byCodeUnit = (left: string, right: string): number =>
 // ---------------------------------------------------------------------------
 
 describe('ConfidentialNoteFungibleTokenAudit compatibility: wire format', () => {
-  let token: ConfidentialNoteFungibleTokenAuditSimulator;
-
-  beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
-    await token._addAuditor(AUDIT_KEY);
-  });
-
   // Deploys, since the pad runs inside a circuit. On live it proves the
   // deployed bytecode pads as the local artifact does.
   it('should pad a known note to the pinned record', async () => {
+    const token = await ConfidentialNoteFungibleTokenAuditSimulator.create();
+    await token._addAuditor(AUDIT_KEY);
     await token._record(
       AUDIT_KEY,
       OWNER,
