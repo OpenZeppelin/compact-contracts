@@ -70,7 +70,8 @@ const keyOf = (bytes: Uint8Array): Identifier => ({
   right: { bytes: ZERO },
 });
 
-const CONTRACT = contractOf(secretKey('CONTRACT'));
+/** Both halves nonzero, so a dropped or zeroed audit limb shows. */
+const CONTRACT = contractOf(Uint8Array.from({ length: 32 }, (_, i) => i + 1));
 const ZERO_ACCOUNT: Identifier = {
   is_left: true,
   left: ZERO,
