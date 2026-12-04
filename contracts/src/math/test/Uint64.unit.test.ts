@@ -1,5 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { expectRejection } from '#test-utils/assertions/rejection.js';
+import {
+  expectRejection,
+  rejectionIncludes,
+} from '#test-utils/assertions/rejection.js';
 import {
   circuitSurface,
   readContractInfo,
@@ -343,13 +346,21 @@ describe('Uint64 witness: divRem', () => {
   it('should reject a quotient outside Uint<64>', async () => {
     await uint64.lieDivRem({ quotient: M, remainder: 1n });
 
-    await expectRejection(uint64.divRem(7n, 3n), String(M));
+    const error = await expectRejection(
+      uint64.divRem(7n, 3n),
+      'type error: wit_Uint64DivRem return value',
+    );
+    expect(rejectionIncludes(error, `${M}n`)).toBe(true);
   });
 
   it('should reject a remainder outside Uint<64>', async () => {
     await uint64.lieDivRem({ quotient: 2n, remainder: M });
 
-    await expectRejection(uint64.divRem(7n, 3n), String(M));
+    const error = await expectRejection(
+      uint64.divRem(7n, 3n),
+      'type error: wit_Uint64DivRem return value',
+    );
+    expect(rejectionIncludes(error, `${M}n`)).toBe(true);
   });
 
   it('should fail div on a wrong quotient', async () => {
@@ -438,7 +449,11 @@ describe('Uint64 witness: sqrt', () => {
   it('should reject a root outside Uint<32>', async () => {
     await uint64.lieSqrt(1n << 32n);
 
-    await expectRejection(uint64.sqrt(MAX), String(1n << 32n));
+    const error = await expectRejection(
+      uint64.sqrt(MAX),
+      'type error: wit_Uint64Sqrt return value',
+    );
+    expect(rejectionIncludes(error, `received ${1n << 32n}n`)).toBe(true);
   });
 
   it('should recover once the witness is honest again', async () => {
