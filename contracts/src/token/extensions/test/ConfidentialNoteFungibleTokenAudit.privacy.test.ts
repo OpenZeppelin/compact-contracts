@@ -343,9 +343,9 @@ const widthOf = (bytes: string): number =>
 
 const expectSameShape = (left: Trace, right: Trace): void => {
   expect(shapeOf(left.transcript)).toStrictEqual(shapeOf(right.transcript));
-  expect(bytesIn(left.transcript).map(widthOf)).toStrictEqual(
-    bytesIn(right.transcript).map(widthOf),
-  );
+  const widths = (trace: Trace): number[][] =>
+    trace.transcript.map((op) => bytesIn(op).map(widthOf));
+  expect(widths(left)).toStrictEqual(widths(right));
 };
 
 /**
