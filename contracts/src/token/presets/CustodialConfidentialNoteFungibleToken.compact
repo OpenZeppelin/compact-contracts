@@ -128,7 +128,8 @@ pragma language_version >= 0.28.0;
  *   registering its own key. Keeping the auditor apart from the issuer is the
  *   deployer's arrangement.
  * - `freeze` stops a spend only once it has landed. A spend ordered before it
- *   still goes through.
+ *   still goes through, so check `_nullifiers` once the freeze lands: `seize`
+ *   rejects a note already spent.
  *
  * @notice Concurrency:
  * - `mint`, `transferOwnership` and `owner` pin the owner id they read;
