@@ -437,7 +437,9 @@ const signaturesOf = (source: string): string[] =>
   [
     ...codeLines(source)
       .join(' ')
-      .matchAll(/((?:export\s+)?(?:pure\s+)?circuit\s+\w+\s*\([^)]*\))/g),
+      .matchAll(
+        /((?:export\s+)?(?:pure\s+)?circuit\s+\w+\s*(?:<[^>]*>\s*)?\([^)]*\))/g,
+      ),
   ].map(([signature]) => signature.replace(/\s+/g, ' '));
 
 // ---------------------------------------------------------------------------
