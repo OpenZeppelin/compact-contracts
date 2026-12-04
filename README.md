@@ -78,6 +78,9 @@ import "./node_modules/@openzeppelin/compact-contracts/token/FungibleToken"
 // The salt every caller account on this deployment is derived under.
 export sealed ledger _callerSalt: Bytes<32>;
 
+// The caller's secret key: 32 bytes from a CSPRNG, never disclosed.
+witness wit_SecretKey(): Bytes<32>;
+
 constructor(
   _name: Opaque<"string">,
   _symbol: Opaque<"string">,
@@ -127,7 +130,7 @@ export circuit transfer(
   value: Uint<128>,
 ): Boolean {
   Pausable_assertNotPaused();
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return FungibleToken_transfer(caller, to, value);
 }
 
@@ -137,13 +140,13 @@ export circuit transferFrom(
   value: Uint<128>
 ): Boolean {
   Pausable_assertNotPaused();
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return FungibleToken_transferFrom(caller, fromAddress, to, value);
 }
 
 export circuit approve(spender: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
   Pausable_assertNotPaused();
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return FungibleToken_approve(caller, spender, value);
 }
 
@@ -154,25 +157,25 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
 }
 
 export circuit transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return Ownable_transferOwnership(caller, newOwner);
 }
 
 export circuit renounceOwnership(): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   return Ownable_renounceOwnership(caller);
 }
 
 /** IPausable */
 
 export circuit pause(): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   Ownable_assertOnlyOwner(caller);
   Pausable__pause();
 }
 
 export circuit unpause(): [] {
-  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   Ownable_assertOnlyOwner(caller);
   Pausable__unpause();
 }
@@ -186,19 +189,19 @@ Compile the contract.
 % compact compile MyContract.compact artifacts/MyContract
 Compiling 14 circuits:
   circuit "allowance" (k=10, rows=511)
-  circuit "approve" (k=13, rows=4238)
+  circuit "approve" (k=13, rows=4246)
   circuit "balanceOf" (k=9, rows=282)
   circuit "decimals" (k=6, rows=45)
   circuit "name" (k=6, rows=45)
   circuit "owner" (k=7, rows=99)
-  circuit "pause" (k=13, rows=3974)
-  circuit "renounceOwnership" (k=13, rows=3989)
+  circuit "pause" (k=13, rows=3982)
+  circuit "renounceOwnership" (k=13, rows=3997)
   circuit "symbol" (k=6, rows=45)
   circuit "totalSupply" (k=6, rows=45)
-  circuit "transfer" (k=13, rows=4524)
-  circuit "transferFrom" (k=13, rows=4998)
-  circuit "transferOwnership" (k=13, rows=4197)
-  circuit "unpause" (k=13, rows=3972)
+  circuit "transfer" (k=13, rows=4532)
+  circuit "transferFrom" (k=13, rows=5006)
+  circuit "transferOwnership" (k=13, rows=4205)
+  circuit "unpause" (k=13, rows=3980)
 Overall progress [====================] 14/14
 ```
 
