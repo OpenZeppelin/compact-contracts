@@ -1,18 +1,24 @@
-// TEST-ONLY. Registration-only slice of ConfidentialFungibleToken, small enough
-// to deploy on the local node: the full base mock exceeds the deploy block
-// budget, so the on-chain proof of `registerWithKey` runs here. Three circuits,
-// no value movement. DO NOT deploy this mock.
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract takes the caller as a circuit argument, so anyone can act as
+// any account. DO NOT deploy or use this contract in any production
+// application.
+//
+// Registration-only slice of ConfidentialFungibleToken, small enough to deploy
+// on the local node where the full base mock exceeds the deploy block budget.
+
 pragma language_version >= 0.28.0;
+
 import CompactStandardLibrary;
 
-import "../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import { Caller } from "../../../identifier/Identifier";
+
 import "../../ConfidentialFungibleToken" prefix CFT_;
 import "../../../crypto/ElGamal" prefix ElGamal_;
 
-export { ElGamal_Ciphertext };
+export { Caller, ContractAddress, ElGamal_Ciphertext, Either };
 export { CFT__encryptionKeys, CFT__balances };
-
-witness wit_SecretKey(): Bytes<32>;
 
 constructor(
     name_: Opaque<"string">,
@@ -22,11 +28,8 @@ constructor(
   CFT_initialize(name_, symbol_, decimals_);
 }
 
-export circuit registerWithKey(pk: JubjubPoint): Bytes<32> {
-  return CFT_registerWithKey(
-    AuthPrfPseudonym_authenticate(pad(32, "MockCFTRegister"), wit_SecretKey()),
-    pk
-  );
+export circuit registerWithKey(caller: Caller, pk: JubjubPoint): Bytes<32> {
+  return CFT_registerWithKey(caller, pk);
 }
 
 export circuit isRegistered(account: Bytes<32>): Boolean {

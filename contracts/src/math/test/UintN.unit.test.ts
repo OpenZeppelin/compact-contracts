@@ -78,6 +78,52 @@ const DEGENERATE: (Width & { sums: TruthTable; differences: TruthTable })[] = [
   },
 ];
 
+/** The mock's pure re-exports (`U<n>_*`), called through the contract's circuits. */
+const PURE_REEXPORTS: Width[] = [
+  {
+    n: 0n,
+    modulus: () => uintNSimulator.circuits.pure.U0_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U0_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U0_wrappingSub(a, b),
+  },
+  {
+    n: 1n,
+    modulus: () => uintNSimulator.circuits.pure.U1_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U1_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U1_wrappingSub(a, b),
+  },
+  {
+    n: 7n,
+    modulus: () => uintNSimulator.circuits.pure.U7_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U7_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U7_wrappingSub(a, b),
+  },
+  {
+    n: 8n,
+    modulus: () => uintNSimulator.circuits.pure.U8_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U8_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U8_wrappingSub(a, b),
+  },
+  {
+    n: 64n,
+    modulus: () => uintNSimulator.circuits.pure.U64_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U64_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U64_wrappingSub(a, b),
+  },
+  {
+    n: 247n,
+    modulus: () => uintNSimulator.circuits.pure.U247_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U247_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U247_wrappingSub(a, b),
+  },
+  {
+    n: 248n,
+    modulus: () => uintNSimulator.circuits.pure.U248_MODULUS(),
+    add: (a, b) => uintNSimulator.circuits.pure.U248_wrappingAdd(a, b),
+    sub: (a, b) => uintNSimulator.circuits.pure.U248_wrappingSub(a, b),
+  },
+];
+
 /** `M = 2^n`, the largest `Uint<n>`, `2^(n-1)`, and a mid-range value. */
 const bounds = (n: bigint) => {
   const M = 1n << n;
@@ -249,6 +295,39 @@ describe('UintN: Uint<0> and Uint<1>, whole domain', () => {
         it(`should reject 2^${n} as the second operand`, async () => {
           await expectRejection(sub(0n, M), outOfRange(M));
         });
+      });
+    });
+  }
+});
+
+describe('UintN: pure re-exports', () => {
+  beforeAll(async () => {
+    uintNSimulator = await UintNSimulator.create();
+  });
+
+  for (const { n, modulus, add, sub } of PURE_REEXPORTS) {
+    const M = 1n << n;
+    const MAX = M - 1n;
+
+    describe(`Uint<${n}>`, () => {
+      it(`should return 2^${n} from MODULUS`, async () => {
+        expect(await modulus()).toBe(M);
+      });
+
+      it(`should return (MAX + MAX) mod 2^${n} from wrappingAdd`, async () => {
+        expect(await add(MAX, MAX)).toBe((MAX + MAX) % M);
+      });
+
+      it(`should return (0 - MAX) mod 2^${n} from wrappingSub`, async () => {
+        expect(await sub(0n, MAX)).toBe((M - MAX) % M);
+      });
+
+      it(`should reject 2^${n} as a wrappingAdd operand`, async () => {
+        await expectRejection(add(M, 0n), outOfRange(M));
+      });
+
+      it(`should reject 2^${n} as a wrappingSub operand`, async () => {
+        await expectRejection(sub(0n, M), outOfRange(M));
       });
     });
   }

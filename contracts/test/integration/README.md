@@ -1,7 +1,7 @@
 # Integration tests
 
-Compose multiple production modules into one top-level contract and drive it
-through the simulator, covering interactions the per-module unit tests can't.
+Compose several production modules into one top-level contract and drive it
+through the simulator, covering what a per-module unit test cannot.
 
 ```sh
 yarn test:integration

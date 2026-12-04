@@ -32,9 +32,11 @@ The design rationale and constraints live in [`ARCHITECTURE.md`](ARCHITECTURE.md
 Read both before opening a PR.
 The items below are the hard gates your contribution must clear:
 
-- **Test coverage**: minimum 95% per-file coverage on TypeScript sources (witnesses and simulators),
-  checked with `yarn test:coverage`.
-  Compact coverage is reported but not gated.
+- **Test coverage**: minimum 95% per-file line, statement and branch coverage on Compact sources (modules, presets and examples),
+  checked with `yarn test:coverage` and enforced by the test workflow on every PR.
+  Function coverage is not gated: each module's own artifact, which no test loads, maps its constructor onto the pragma line.
+  Mocks, simulators and witnesses are not measured.
+  Files whose misses are compiler-generated carry a pinned lower floor in `contracts/vitest.config.ts`.
 - **Formatting and linting**: all code must pass the formatter and strict linting
   with the commands in [the workflow below](#a-typical-workflow).
 - **Conventions**: follow [`GUIDELINES.md`](GUIDELINES.md).
@@ -156,7 +158,7 @@ We may close low-effort AI output without further explanation.
 What every change must be tested with, and how tests are laid out, lives in [`GUIDELINES.md`](GUIDELINES.md#testing).
 The coverage gate above is the only testing rule this file owns.
 
-`yarn test` and `yarn test:integration` run against a mock backend and are what CI runs on every PR.
+`yarn test:coverage` and `yarn test:integration` run against a mock backend and are what CI runs on every PR.
 The mock accepts some operations the node rejects,
 so a change that touches coins, identity or deployment should also pass live against a local Midnight stack (Docker required)
 before you request a review:
