@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint256.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Uint256
+ * @description The 256-bit unsigned integer type. The language caps `Uint`
+ * at 248 bits, so the value is two `Uint<128>` limbs. The module holds the
+ * type only: no circuits, no witnesses, no ledger state.
+ */
+module Uint256 {
+  /**
+   * @description A 256-bit unsigned integer: `hi * 2^128 + lo`.
+   */
+  export struct Uint256 {
+    lo: Uint<128>,
+    hi: Uint<128>
+  }
+}
