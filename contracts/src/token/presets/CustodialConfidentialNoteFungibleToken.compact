@@ -40,6 +40,10 @@ pragma language_version >= 0.28.0;
  * }
  * ```
  *
+ * The snippet re-exports `mint` only. A first mint needs `allow` and
+ * `addAuditor`, and a contract's note moves only by `seize`:
+ * `CustodialConfidentialNoteFungibleTokenExample` re-exports every circuit.
+ *
  * @warning Contract recipients:
  * A listed contract can hold a note, but no circuit here lets a contract spend
  * one: only `seize` moves it. The caller passes the encryption key of whoever
