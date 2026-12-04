@@ -92,7 +92,8 @@
         "^build",
         "compile:utils",
         "compile:crypto",
-        "compile:math"
+        "compile:math",
+        "compile:security"
       ],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
       "inputs": [
