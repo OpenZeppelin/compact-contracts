@@ -172,8 +172,8 @@ module EcdhMask {
    * under one domain share a pad.
    *
    * @constraints depends on n:
-   * - n = 2: k=14, rows=13815
-   * - n = 4: k=15, rows=21982
+   * - n = 2: k=14, rows=13846
+   * - n = 4: k=15, rows=22013
    *
    * Requirements:
    *
@@ -289,8 +289,8 @@ module EcdhMask {
    * wrong scalar returns `n` uniform values.
    *
    * @constraints depends on n:
-   * - n = 2: k=14, rows=13491
-   * - n = 4: k=15, rows=21620
+   * - n = 2: k=14, rows=13522
+   * - n = 4: k=15, rows=21651
    *
    * @param ciphertext - The output of `encrypt<#n>`.
    * @param ekScalar - The recipient's secret scalar.
