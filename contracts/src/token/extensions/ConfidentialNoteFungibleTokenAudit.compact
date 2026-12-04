@@ -276,7 +276,7 @@ module ConfidentialNoteFungibleTokenAudit {
    * modular `EcdhMask` pads, one record in the key's list. Call it beside the
    * core's note creation, once per output.
    *
-   * @constraints k=16, rows=34252
+   * @constraints k=16, rows=34274
    *
    * @warning No authorization:
    * The composer gates who may call this.

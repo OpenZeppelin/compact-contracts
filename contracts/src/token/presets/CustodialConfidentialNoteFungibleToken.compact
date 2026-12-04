@@ -259,7 +259,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Mints a note of `value` to `recipientPk` and returns it.
    *
-   * @constraints k=17, rows=83658
+   * @constraints k=17, rows=83666
    *
    * Requirements:
    *
@@ -314,7 +314,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Spends the caller's `note` and creates a recipient
    * note of `value` plus a change note back to the caller.
    *
-   * @constraints k=18, rows=174598
+   * @constraints k=18, rows=174606
    *
    * Requirements:
    *
@@ -389,7 +389,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Burns `value` from the caller's `note` and returns the
    * change.
    *
-   * @constraints k=17, rows=93410
+   * @constraints k=17, rows=93418
    *
    * Requirements:
    *
@@ -443,7 +443,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Spends `note`, owned by `targetPk`, with no signature from
    * its owner, and mints its whole value to `recoveryPk`. Frozen or not.
    *
-   * @constraints k=17, rows=89805
+   * @constraints k=17, rows=89813
    *
    * Requirements:
    *
@@ -503,7 +503,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Adds `account` to the allowlist, so it can receive notes.
    *
-   * @constraints k=14, rows=9899
+   * @constraints k=14, rows=9907
    *
    * Requirements:
    *
@@ -526,7 +526,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Removes `account` from the allowlist. Its notes stay
    * spendable.
    *
-   * @constraints k=14, rows=13391
+   * @constraints k=14, rows=13399
    *
    * Requirements:
    *
@@ -555,7 +555,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Freezes the note whose nullifier is `nullifier`, so its
    * owner can neither transfer nor burn it. Idempotent.
    *
-   * @constraints k=13, rows=4071
+   * @constraints k=13, rows=4079
    *
    * Requirements:
    *
@@ -576,7 +576,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Unfreezes the note whose nullifier is `nullifier`.
    * Idempotent.
    *
-   * @constraints k=13, rows=4069
+   * @constraints k=13, rows=4077
    *
    * Requirements:
    *
@@ -596,7 +596,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Registers `auditKey` as an auditor, with no records yet.
    *
-   * @constraints k=13, rows=4700
+   * @constraints k=13, rows=4708
    *
    * Requirements:
    *
@@ -617,7 +617,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Removes `auditKey` and drops its records from the state.
    *
-   * @constraints k=13, rows=4004
+   * @constraints k=13, rows=4012
    *
    * @warning Last key:
    * With no key left, no note can be created until one is added.
@@ -653,7 +653,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Hands the issuer role to `newOwner`.
    *
-   * @constraints k=13, rows=4223
+   * @constraints k=13, rows=4231
    *
    * @warning One step:
    * A wrong `newOwner` ends minting for good.
