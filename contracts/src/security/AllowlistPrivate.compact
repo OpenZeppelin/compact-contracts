@@ -7,7 +7,7 @@ pragma language_version >= 0.28.0;
  * @module AllowlistPrivate
  * @description A permit-list keyed by an account, with membership proven in
  * zero knowledge against a Merkle tree of account leaves. An observer learns
- * that some member acted, never which one.
+ * the root and that the checked account is a live leaf under it.
  *
  * This module is a membership mechanism, not a policy. It holds no access
  * control and no notion of when the list applies: the composer gates `_allow`
