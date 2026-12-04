@@ -159,8 +159,8 @@ const CAN_SHARE_KEY = (first: Operation, second: Operation): boolean =>
 /**
  * The key a registry call in `slot` acts on. Shared: the audit key for a
  * removal racing a recording call or another removal, and the first fresh key
- * when an add is involved. Not shared: the spare key for a removal and the
- * slot's own fresh key for an add.
+ * when an add is involved. Not shared: the spare key for a removal, the audit
+ * key for the second of two removals, and the slot's own fresh key for an add.
  */
 const registryKey = (
   operation: Operation,
@@ -171,7 +171,9 @@ const registryKey = (
   if (operation === '_addAuditor') {
     return sharedKey ? FRESH_KEYS[0] : FRESH_KEYS[slot];
   }
-  if (!sharedKey) return SPARE_KEY;
+  if (!sharedKey) {
+    return other === '_removeAuditor' && slot === 1 ? AUDIT_KEY : SPARE_KEY;
+  }
   return other === '_addAuditor' ? FRESH_KEYS[0] : AUDIT_KEY;
 };
 
