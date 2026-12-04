@@ -101,7 +101,7 @@ module AuthPrfPseudonym {
    * @description Authenticates the caller under `salt`. The default entry
    * point: store a salt at deploy time and pass it in.
    *
-   * @constraints k=13, rows=4002
+   * @constraints k=13, rows=4024
    *
    * @warning Shared salt:
    * Two contracts with the same salt give one secret the same account on
@@ -125,7 +125,7 @@ module AuthPrfPseudonym {
    * @description Authenticates the caller under this contract's address,
    * `kernel.self()`. Needs no ledger state and no initialization argument.
    *
-   * @constraints k=13, rows=3919
+   * @constraints k=13, rows=3941
    *
    * @warning Not for constructor-named accounts:
    * The address does not exist while the deploy transaction is built, so no
