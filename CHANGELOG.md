@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `math/Uint64`: `divRem`, `div`, `rem` and `isMultiple` verify a quotient and remainder supplied by `wit_Uint64DivRem` (`Uint64: division by zero`, `Uint64: invalid remainder`, `Uint64: invalid quotient`), `sqrt` verifies a root supplied by `wit_Uint64Sqrt` (`Uint64: sqrt overestimate`, `Uint64: sqrt underestimate`), and the pure `min` and `max` select an operand. No witness value can change a result, only fail the call. (#214)
 - Add `identifier/Identifier`: the `Identifier` type (`Either<Bytes<32>, ContractAddress>`) and the `Caller` struct an authenticator produces, with the pure accessor `unpack`, which returns an identifier's kind (`IdentifierKind`) and the 32 bytes of its active arm as an `UnpackedIdentifier`. (#1243)
 - Add the `crypto/prf` modules: `Prf.evaluate<T, K>(input, key)` hashes an input under a secret key, and `PrfPseudonym.derivePseudonym<S>(domain, salt, sk)` derives a 32-byte pseudonym from a secret under a purpose tag and a salt. (#1243)
 - Add `crypto/authentication/AuthPrfPseudonym`. `authenticate(salt)` authenticates by knowledge of a secret key (`wit_AuthPrfPseudonymSK`) and returns a `Caller`. A pure `deriveIdentifier` computes the same account off-chain. (#1243)
