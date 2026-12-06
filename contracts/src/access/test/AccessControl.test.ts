@@ -1,19 +1,12 @@
-import {
-  CompactTypeBytes,
-  CompactTypeVector,
-  convertBigintToBytes,
-  persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import { AccessControlSimulator } from './simulators/AccessControlSimulator.js';
+import {
+  AccessControlSimulator,
+  type Caller,
+} from './simulators/AccessControlSimulator.js';
 
 // Helpers
-const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {
-  const rt_type = new CompactTypeVector(1, new CompactTypeBytes(32));
-  return persistentHash(rt_type, [sk]);
-};
-
 const zeroBytes = utils.zeroUint8Array();
 
 const eitherCommitment = (commitment: Uint8Array) => {
@@ -32,18 +25,24 @@ const eitherContract = (address: string) => {
   };
 };
 
-const createTestSK = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
+const createTestAccountId = (label: string): Uint8Array => {
+  const accountId = new Uint8Array(32);
   const encoded = new TextEncoder().encode(label);
-  sk.set(encoded.slice(0, 32));
-  return sk;
+  accountId.set(encoded.slice(0, 32));
+  return accountId;
 };
 
+const callerOf = (account: Caller['identifier']): Caller => ({
+  identifier: account,
+});
+
+// The mock takes the caller as an argument, so a user is an account
+// identifier and the caller that carries it. No key is involved.
 const makeUser = (label: string) => {
-  const secretKey = createTestSK(label);
-  const accountId = buildAccountIdHash(secretKey);
+  const accountId = createTestAccountId(label);
   const either = eitherCommitment(accountId);
-  return { secretKey, accountId, either };
+  const caller = callerOf(either);
+  return { accountId, either, caller };
 };
 
 // Users
@@ -69,6 +68,26 @@ const UNINITIALIZED_ROLE = convertBigintToBytes(32, 5n, '');
 const operatorRolesList = [OPERATOR_ROLE_1, OPERATOR_ROLE_2];
 const commitmentOperators = [OP1.either, OP2.either, OP3.either];
 const allOperators = [...commitmentOperators, OP1_CONTRACT];
+
+// Zero accounts
+const zeroKeyAccounts = [
+  ['zero account', eitherCommitment(zeroBytes)],
+  [
+    'non-canonical zero account',
+    {
+      is_left: true,
+      left: zeroBytes,
+      right: { bytes: new Uint8Array(32).fill(0xff) },
+    },
+  ],
+] as const;
+const zeroAccounts = [
+  ...zeroKeyAccounts,
+  [
+    'contract-arm zero account',
+    { is_left: false, left: zeroBytes, right: { bytes: zeroBytes } },
+  ],
+] as const;
 
 let accessControl: AccessControlSimulator;
 
@@ -147,18 +166,12 @@ describe('AccessControl', () => {
     });
 
     it('should allow operator with role to call', async () => {
-      // Set secret key for OP1
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
-
-      await accessControl.assertOnlyRole(OPERATOR_ROLE_1);
+      await accessControl.assertOnlyRole(OP1.caller, OPERATOR_ROLE_1);
     });
 
     it('should fail if caller is unauthorized', async () => {
-      // Set bad secret key
-      await accessControl.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
       await expect(
-        accessControl.assertOnlyRole(OPERATOR_ROLE_1),
+        accessControl.assertOnlyRole(UNAUTHORIZED.caller, OPERATOR_ROLE_1),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
@@ -178,11 +191,10 @@ describe('AccessControl', () => {
         await accessControl.hasRole(OPERATOR_ROLE_1, contractWithSameBytes),
       ).toBe(true);
 
-      // ADMIN's witness produces left(H(sk)) which has the same bytes
-      // but is a different Either variant than the granted role
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
+      // ADMIN's account is the left variant of the same bytes, a different
+      // Either variant than the one the role was granted to
       await expect(
-        accessControl.assertOnlyRole(OPERATOR_ROLE_1),
+        accessControl.assertOnlyRole(ADMIN.caller, OPERATOR_ROLE_1),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
   });
@@ -245,22 +257,17 @@ describe('AccessControl', () => {
     });
 
     it('admin should grant role', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
     });
 
     it('admin should grant multiple roles', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       for (let i = 0; i < operatorRolesList.length; i++) {
         for (let j = 0; j < commitmentOperators.length; j++) {
           await accessControl.grantRole(
+            ADMIN.caller,
             operatorRolesList[i],
             commitmentOperators[j],
           );
@@ -275,55 +282,50 @@ describe('AccessControl', () => {
     });
 
     it('should fail if unauthorized grants role', async () => {
-      // Set unauthorized SK
-      await accessControl.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.grantRole(
+          UNAUTHORIZED.caller,
+          OPERATOR_ROLE_1,
+          OP1.either,
+        ),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
     it('should fail if operator grants role', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
-
-      // Set OP1 SK
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
 
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP2.either),
+        accessControl.grantRole(OP1.caller, OPERATOR_ROLE_1, OP2.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
     it('should fail if admin grants role to ContractAddress', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP1_CONTRACT),
+        accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1_CONTRACT),
       ).rejects.toThrow('AccessControl: unsafe role approval');
     });
 
     it('admin should not be able to grant after self-revocation', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-      await accessControl.revokeRole(DEFAULT_ADMIN_ROLE, ADMIN.either);
+      await accessControl.revokeRole(
+        ADMIN.caller,
+        DEFAULT_ADMIN_ROLE,
+        ADMIN.either,
+      );
 
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
     it('admin should not be able to grant after renouncing role', async () => {
-      // Set admin SK
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-      await accessControl.renounceRole(DEFAULT_ADMIN_ROLE, ADMIN.either);
+      await accessControl.renounceRole(
+        ADMIN.caller,
+        DEFAULT_ADMIN_ROLE,
+        ADMIN.either,
+      );
 
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
@@ -331,57 +333,62 @@ describe('AccessControl', () => {
       await accessControl._setRoleAdmin(OPERATOR_ROLE_2, OPERATOR_ROLE_1);
       await accessControl._grantRole(OPERATOR_ROLE_1, OP1.either);
 
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       // ADMIN holds DEFAULT_ADMIN_ROLE but not OPERATOR_ROLE_1
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_2, OP2.either),
+        accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_2, OP2.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
 
       // OP1 holds OPERATOR_ROLE_1 which is admin of OPERATOR_ROLE_2
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
-      await accessControl.grantRole(OPERATOR_ROLE_2, OP2.either);
+      await accessControl.grantRole(OP1.caller, OPERATOR_ROLE_2, OP2.either);
     });
 
     it('admin should re-grant a role after revoking it', async () => {
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
 
-      await accessControl.revokeRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.revokeRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         false,
       );
 
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
     });
 
     it('should be idempotent when granting an already-held role', async () => {
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
 
       // Second grant should not throw or corrupt state
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
 
       // Revoke should still work normally after double-grant
-      await accessControl.revokeRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.revokeRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         false,
       );
     });
+
+    it.each(zeroKeyAccounts)(
+      'should fail if admin grants role to the %s',
+      async (_, account) => {
+        await expect(
+          accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, account),
+        ).rejects.toThrow('AccessControl: invalid account');
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, account)).toBe(
+          false,
+        );
+      },
+    );
   });
 
   describe('revokeRole', () => {
@@ -395,10 +402,11 @@ describe('AccessControl', () => {
       'when the operator is a %s',
       (_operatorType, _operator) => {
         it('admin should revoke role', async () => {
-          // Set admin SK
-          await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
-          await accessControl.revokeRole(OPERATOR_ROLE_1, _operator);
+          await accessControl.revokeRole(
+            ADMIN.caller,
+            OPERATOR_ROLE_1,
+            _operator,
+          );
           expect(await accessControl.hasRole(OPERATOR_ROLE_1, _operator)).toBe(
             false,
           );
@@ -407,31 +415,33 @@ describe('AccessControl', () => {
     );
 
     it('should fail if unauthorized revokes role', async () => {
-      await accessControl.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
       await expect(
-        accessControl.revokeRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.revokeRole(
+          UNAUTHORIZED.caller,
+          OPERATOR_ROLE_1,
+          OP1.either,
+        ),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
     it('should fail if operator revokes role', async () => {
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
-
       await expect(
-        accessControl.revokeRole(OPERATOR_ROLE_1, OP2.either),
+        accessControl.revokeRole(OP1.caller, OPERATOR_ROLE_1, OP2.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
     it('admin should revoke multiple roles', async () => {
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       for (let i = 0; i < operatorRolesList.length; i++) {
         for (let j = 0; j < allOperators.length; j++) {
           await accessControl._unsafeGrantRole(
             operatorRolesList[i],
             allOperators[j],
           );
-          await accessControl.revokeRole(operatorRolesList[i], allOperators[j]);
+          await accessControl.revokeRole(
+            ADMIN.caller,
+            operatorRolesList[i],
+            allOperators[j],
+          );
           expect(
             await accessControl.hasRole(operatorRolesList[i], allOperators[j]),
           ).toBe(false);
@@ -440,16 +450,14 @@ describe('AccessControl', () => {
     });
 
     it('should not corrupt state when revoking a never-granted role', async () => {
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       // Revoke a role that was never granted to OP2
-      await accessControl.revokeRole(OPERATOR_ROLE_2, OP2.either);
+      await accessControl.revokeRole(ADMIN.caller, OPERATOR_ROLE_2, OP2.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_2, OP2.either)).toBe(
         false,
       );
 
       // Subsequent grant should still work
-      await accessControl.grantRole(OPERATOR_ROLE_2, OP2.either);
+      await accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_2, OP2.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_2, OP2.either)).toBe(
         true,
       );
@@ -462,9 +470,7 @@ describe('AccessControl', () => {
     });
 
     it('should allow operator to renounce own role', async () => {
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
-
-      await accessControl.renounceRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.renounceRole(OP1.caller, OPERATOR_ROLE_1, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         false,
       );
@@ -474,29 +480,28 @@ describe('AccessControl', () => {
     it('should fail when renouncing as a ContractAddress', async () => {
       await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
 
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       await expect(
-        accessControl.renounceRole(OPERATOR_ROLE_1, OP1_CONTRACT),
+        accessControl.renounceRole(ADMIN.caller, OPERATOR_ROLE_1, OP1_CONTRACT),
       ).rejects.toThrow('AccessControl: bad confirmation');
     });
 
     it('should fail when unauthorized renounces role', async () => {
-      await accessControl.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
       await expect(
-        accessControl.renounceRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.renounceRole(
+          UNAUTHORIZED.caller,
+          OPERATOR_ROLE_1,
+          OP1.either,
+        ),
       ).rejects.toThrow('AccessControl: bad confirmation');
     });
 
     it('should not fail when renouncing a role not held', async () => {
-      await accessControl.privateState.injectSecretKey(OP1.secretKey);
       // Confirm role not already held
       expect(await accessControl.hasRole(OPERATOR_ROLE_3, OP1.either)).toBe(
         false,
       );
 
-      await accessControl.renounceRole(OPERATOR_ROLE_3, OP1.either);
+      await accessControl.renounceRole(OP1.caller, OPERATOR_ROLE_3, OP1.either);
       expect(await accessControl.hasRole(OPERATOR_ROLE_3, OP1.either)).toBe(
         false,
       );
@@ -533,17 +538,22 @@ describe('AccessControl', () => {
       await accessControl._grantRole(CUSTOM_ADMIN_ROLE, CUSTOM_ADMIN.either);
       await accessControl._setRoleAdmin(OPERATOR_ROLE_1, CUSTOM_ADMIN_ROLE);
 
-      // Set custom admin SK
-      await accessControl.privateState.injectSecretKey(CUSTOM_ADMIN.secretKey);
-
       // Grant role and check it's been granted
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(
+        CUSTOM_ADMIN.caller,
+        OPERATOR_ROLE_1,
+        OP1.either,
+      );
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         true,
       );
 
       // Revoke role and check it's been revoked
-      await accessControl.revokeRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.revokeRole(
+        CUSTOM_ADMIN.caller,
+        OPERATOR_ROLE_1,
+        OP1.either,
+      );
       expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
         false,
       );
@@ -554,15 +564,12 @@ describe('AccessControl', () => {
       await accessControl._grantRole(CUSTOM_ADMIN_ROLE, CUSTOM_ADMIN.either);
       await accessControl._setRoleAdmin(OPERATOR_ROLE_1, CUSTOM_ADMIN_ROLE);
 
-      // Set init admin
-      await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
-
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.grantRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
 
       await expect(
-        accessControl.revokeRole(OPERATOR_ROLE_1, OP1.either),
+        accessControl.revokeRole(ADMIN.caller, OPERATOR_ROLE_1, OP1.either),
       ).rejects.toThrow('AccessControl: unauthorized account');
     });
 
@@ -575,20 +582,30 @@ describe('AccessControl', () => {
       await accessControl._setRoleAdmin(OPERATOR_ROLE_1, CUSTOM_ADMIN_ROLE);
 
       // CUSTOM_ADMIN can grant
-      await accessControl.privateState.injectSecretKey(CUSTOM_ADMIN.secretKey);
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP1.either);
+      await accessControl.grantRole(
+        CUSTOM_ADMIN.caller,
+        OPERATOR_ROLE_1,
+        OP1.either,
+      );
 
       // Overwrite admin role
       await accessControl._setRoleAdmin(OPERATOR_ROLE_1, NEW_ADMIN_ROLE);
 
       // CUSTOM_ADMIN should lose authority
       await expect(
-        accessControl.grantRole(OPERATOR_ROLE_1, OP2.either),
+        accessControl.grantRole(
+          CUSTOM_ADMIN.caller,
+          OPERATOR_ROLE_1,
+          OP2.either,
+        ),
       ).rejects.toThrow('AccessControl: unauthorized account');
 
       // NEW_ADMIN should gain authority
-      await accessControl.privateState.injectSecretKey(NEW_ADMIN.secretKey);
-      await accessControl.grantRole(OPERATOR_ROLE_1, OP2.either);
+      await accessControl.grantRole(
+        NEW_ADMIN.caller,
+        OPERATOR_ROLE_1,
+        OP2.either,
+      );
     });
   });
 
@@ -656,6 +673,18 @@ describe('AccessControl', () => {
         true,
       );
     });
+
+    it.each(zeroKeyAccounts)(
+      'should fail to grant role to the %s',
+      async (_, account) => {
+        await expect(
+          accessControl._grantRole(OPERATOR_ROLE_1, account),
+        ).rejects.toThrow('AccessControl: invalid account');
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, account)).toBe(
+          false,
+        );
+      },
+    );
   });
 
   describe('_unsafeGrantRole', () => {
@@ -752,6 +781,18 @@ describe('AccessControl', () => {
         await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, dirtyEither),
       ).toBe(false);
     });
+
+    it.each(zeroAccounts)(
+      'should fail to grant role to the %s',
+      async (_, account) => {
+        await expect(
+          accessControl._unsafeGrantRole(OPERATOR_ROLE_1, account),
+        ).rejects.toThrow('AccessControl: invalid account');
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, account)).toBe(
+          false,
+        );
+      },
+    );
   });
 
   describe('_revokeRole', () => {
@@ -841,29 +882,146 @@ describe('AccessControl', () => {
     });
   });
 
-  describe('privateState helpers', () => {
-    describe('getCurrentSecretKey', () => {
-      it('should return the injected secret key', async () => {
-        await accessControl.privateState.injectSecretKey(ADMIN.secretKey);
+  // Callers no authenticator produces: the zero account, a non-canonical
+  // account and a contract.
+  describe('abnormal callers', () => {
+    const DIRT = new Uint8Array(32).fill(0xff);
 
-        expect(await accessControl.privateState.getCurrentSecretKey()).toEqual(
-          ADMIN.secretKey,
+    const keyAccount = (key: Uint8Array, right: Uint8Array = zeroBytes) => ({
+      is_left: true,
+      left: key,
+      right: { bytes: right },
+    });
+
+    // Each role with the account `grantRoles` grants it to.
+    const roles = [
+      ['DEFAULT_ADMIN_ROLE', DEFAULT_ADMIN_ROLE, ADMIN.either],
+      ['an operator role', OPERATOR_ROLE_1, OP1.either],
+    ] as const;
+
+    const UNAUTHORIZED_ERROR = 'AccessControl: unauthorized account';
+
+    const grantRoles = async () => {
+      await accessControl._grantRole(DEFAULT_ADMIN_ROLE, ADMIN.either);
+      await accessControl._grantRole(OPERATOR_ROLE_1, OP1.either);
+    };
+
+    const setups = [
+      ['no role is granted', async () => {}],
+      ['other accounts hold roles', grantRoles],
+    ] as const;
+
+    describe.each(zeroAccounts)('when the caller is the %s', (_, account) => {
+      const caller = callerOf(account);
+
+      describe.each(setups)('and %s', (_, setup) => {
+        beforeEach(setup);
+
+        it.each(roles)(
+          'should reject it in assertOnlyRole for %s',
+          async (_, roleId) => {
+            await expect(
+              accessControl.assertOnlyRole(caller, roleId),
+            ).rejects.toThrow(UNAUTHORIZED_ERROR);
+          },
         );
-      });
 
-      it('should throw when the secret key is undefined', async () => {
-        const sim = await AccessControlSimulator.create({
-          privateState: { secretKey: undefined as unknown as Uint8Array },
-        });
+        it.each(roles)(
+          'should reject it in grantRole for %s',
+          async (_, roleId) => {
+            await expect(
+              accessControl.grantRole(caller, roleId, OP2.either),
+            ).rejects.toThrow(UNAUTHORIZED_ERROR);
+            expect(await accessControl.hasRole(roleId, OP2.either)).toBe(false);
+          },
+        );
 
-        await expect(sim.privateState.getCurrentSecretKey()).rejects.toThrow(
-          'Missing secret key',
+        it.each(roles)(
+          'should reject it in revokeRole for %s',
+          async (_, roleId, holder) => {
+            const held = await accessControl.hasRole(roleId, holder);
+            await expect(
+              accessControl.revokeRole(caller, roleId, holder),
+            ).rejects.toThrow(UNAUTHORIZED_ERROR);
+            expect(await accessControl.hasRole(roleId, holder)).toBe(held);
+          },
+        );
+
+        it.each(roles)(
+          'should change nothing in renounceRole for %s',
+          async (_, roleId, holder) => {
+            const held = await accessControl.hasRole(roleId, holder);
+            await accessControl.renounceRole(caller, roleId, account);
+            expect(await accessControl.hasRole(roleId, holder)).toBe(held);
+            expect(await accessControl.hasRole(roleId, account)).toBe(false);
+          },
         );
       });
     });
 
-    it('should expose an empty public ledger via getPublicState', async () => {
-      expect(await accessControl.getPublicState()).toStrictEqual({});
+    describe('when the caller account is not canonical', () => {
+      const operator = callerOf(keyAccount(OP1.accountId, DIRT));
+
+      beforeEach(grantRoles);
+
+      it('should pass assertOnlyRole as its active arm', async () => {
+        await accessControl.assertOnlyRole(operator, OPERATOR_ROLE_1);
+      });
+
+      it('should pass grantRole as its active arm', async () => {
+        await accessControl.grantRole(
+          callerOf(keyAccount(ADMIN.accountId, DIRT)),
+          OPERATOR_ROLE_1,
+          OP2.either,
+        );
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP2.either)).toBe(
+          true,
+        );
+      });
+
+      it('should reject renounceRole with the canonical account as confirmation', async () => {
+        await expect(
+          accessControl.renounceRole(operator, OPERATOR_ROLE_1, OP1.either),
+        ).rejects.toThrow('AccessControl: bad confirmation');
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
+          true,
+        );
+      });
+
+      it('should revoke the canonical account in renounceRole with its own account as confirmation', async () => {
+        await accessControl.renounceRole(
+          operator,
+          OPERATOR_ROLE_1,
+          operator.identifier,
+        );
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
+          false,
+        );
+      });
+    });
+
+    describe('when the caller is a contract', () => {
+      const contract = callerOf(OP1_CONTRACT);
+
+      beforeEach(grantRoles);
+
+      it('should reject it in assertOnlyRole before a grant', async () => {
+        await expect(
+          accessControl.assertOnlyRole(contract, OPERATOR_ROLE_1),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+      });
+
+      it('should pass assertOnlyRole for a role granted through _unsafeGrantRole', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+        await accessControl.assertOnlyRole(contract, OPERATOR_ROLE_1);
+      });
+
+      it('should reject it in assertOnlyRole for a role it was not granted', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+        await expect(
+          accessControl.assertOnlyRole(contract, DEFAULT_ADMIN_ROLE),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+      });
     });
   });
 });

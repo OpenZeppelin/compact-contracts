@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (token/FungibleToken.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/FungibleToken.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module FungibleToken
  * @description An unshielded FungibleToken library.
+ *
+ * This module derives no caller. Each circuit that acts for the caller takes a
+ * `Caller`, see `Caller` in the `Identifier` module.
  *
  * @notice One notable difference regarding this implementation and the EIP20 spec
  * consists of the token size. Uint<128> is used as the token size because Uint<256>
@@ -22,12 +25,12 @@ pragma language_version >= 0.26.0;
  * canonicalized in `balanceOf` and `allowance`. `_spendAllowance` canonicalizes
  * independently to ensure consistent lookups before delegating to `_approve`.
  *
- * @notice At the moment Midnight does not support contract-to-contract (C2C) communication, but
- * there are ongoing efforts to enable this in the future. Thus, the main circuits of this module
- * (`transfer`, `transferFrom`, `_transfer`, `_mint`) reject `ContractAddress` recipients via an
- * `isContract` guard, because a contract that receives tokens currently cannot move them back out.
- * Developers who need to experiment with contract recipients can use the `_unsafe` variants, which
- * skip the guard (the caller accepts that such tokens are stranded until C2C lands).
+ * @notice This library has not yet migrated to contract-to-contract (C2C) calls. Thus, the main
+ * circuits of this module (`transfer`, `transferFrom`, `_transfer`, `_mint`) reject
+ * `ContractAddress` recipients via an `isContract` guard, because a contract that receives tokens
+ * currently cannot move them back out. Developers who need to experiment with contract recipients
+ * can use the `_unsafe` variants, which skip the guard (the caller accepts that such tokens are
+ * stranded until the C2C migration lands).
  *
  * @dev Migration plan (safe -> C2C-capable transfers)
  *
@@ -39,9 +42,9 @@ pragma language_version >= 0.26.0;
  * which is the only kind of upgrade the CMA supports. Widening the types later would instead force
  * a ledger-layout rewrite, which the CMA cannot perform.
  *
- * When C2C lands, an already-deployed token migrates without changing its address or ledger state.
- * Below, `FN` stands for each guarded circuit (`transfer`, `transferFrom`, `_transfer`, `_mint`)
- * and `_unsafeFN` for its unsafe counterpart:
+ * When the C2C migration lands, an already-deployed token migrates without changing its address or
+ * ledger state. Below, `FN` stands for each guarded circuit (`transfer`, `transferFrom`,
+ * `_transfer`, `_mint`) and `_unsafeFN` for its unsafe counterpart:
  *
  * - Minor release: mark `_unsafeFN` deprecated (and emit a warning if possible); keep its
  *   implementation intact so existing callers continue to work.
@@ -64,6 +67,9 @@ pragma language_version >= 0.26.0;
  */
 module FungibleToken {
   import CompactStandardLibrary;
+
+  import { Caller, Identifier } from "../identifier/Identifier";
+
   import "../utils/Utils" prefix Utils_;
 
   /**
@@ -80,7 +86,7 @@ module FungibleToken {
    * @type {Map<account, balance>}
    * @type {Map<Either<Bytes<32>, ContractAddress>, Uint<128>>} _balances
    */
-  export ledger _balances: Map<Either<Bytes<32>, ContractAddress>, Uint<128>>;
+  export ledger _balances: Map<Identifier, Uint<128>>;
 
   /**
    * @description Mapping from owner accounts to spender accounts and their allowances.
@@ -90,8 +96,8 @@ module FungibleToken {
    * @type {Map<account, Map<spender, allowance>>}
    * @type {Map<Either<Bytes<32>, ContractAddress>, Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>} _allowances
    */
-  export ledger _allowances: Map<Either<Bytes<32>, ContractAddress>,
-                                 Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>;
+  export ledger _allowances: Map<Identifier,
+                                 Map<Identifier, Uint<128>>>;
 
   /**
    * @description Total tokens in circulation. `_update` raises it on a mint and
@@ -112,18 +118,6 @@ module FungibleToken {
    * construction. Purely presentational; no circuit scales by it.
    */
   export sealed ledger _decimals: Uint<8>;
-
-
-  /**
-   * @witness wit_FungibleTokenSK
-   * @description Returns the caller's secret key used in deriving the account identifier.
-   *
-   * The same key produces the same account identifier across all contracts. Users who
-   * desire cross-contract unlinkability should use different keys per contract.
-   *
-   * @returns {Bytes<32>} secretKey - A 32-byte cryptographically secure random value.
-   */
-  witness wit_FungibleTokenSK(): Bytes<32>;
 
   /**
    * @description Initializes the contract by setting the name, symbol, and decimals.
@@ -176,7 +170,7 @@ module FungibleToken {
   /**
    * @description Returns the token name.
    *
-   * @constraints k=6, rows=26
+   * @constraints k=6, rows=45
    *
    * Requirements:
    *
@@ -192,7 +186,7 @@ module FungibleToken {
   /**
    * @description Returns the symbol of the token.
    *
-   * @constraints k=6, rows=26
+   * @constraints k=6, rows=45
    *
    * Requirements:
    *
@@ -208,7 +202,7 @@ module FungibleToken {
   /**
    * @description Returns the number of decimals used to get its user representation.
    *
-   * @constraints k=6, rows=26
+   * @constraints k=6, rows=45
    *
    * Requirements:
    *
@@ -224,7 +218,7 @@ module FungibleToken {
   /**
    * @description Returns the value of tokens in existence.
    *
-   * @constraints k=6, rows=26
+   * @constraints k=6, rows=45
    *
    * Requirements:
    *
@@ -240,7 +234,7 @@ module FungibleToken {
   /**
    * @description Returns the value of tokens owned by `account`.
    *
-   * @constraints k=10, rows=668
+   * @constraints k=9, rows=282
    *
    * @dev Manually checks if `account` is a key in the map and returns 0 if it is not.
    *
@@ -251,7 +245,7 @@ module FungibleToken {
    * @param {Either<Bytes<32>, ContractAddress>} account - The account id or contract address to query.
    * @return {Uint<128>} - The account's token balance.
    */
-  export circuit balanceOf(account: Either<Bytes<32>, ContractAddress>): Uint<128> {
+  export circuit balanceOf(account: Identifier): Uint<128> {
     assertInitialized();
     const canonAcct = Utils_canonicalize<Bytes<32>, ContractAddress>(account);
 
@@ -265,10 +259,10 @@ module FungibleToken {
   /**
    * @description Moves a `value` amount of tokens from the caller's account to `to`.
    *
-   * @constraints k=13, rows=3743
+   * @constraints k=10, rows=903
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
    * Requirements:
@@ -278,29 +272,32 @@ module FungibleToken {
    * - `to` is not the zero address.
    * - The caller has a balance of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transfer, either a user or a contract.
    * @param {Uint<128>} value - The amount to transfer.
    * @return {Boolean} - As per the IERC20 spec, this MUST return true.
    */
   export circuit transfer(
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   to: Identifier,
                    value: Uint<128>
                    ): Boolean {
     assertInitialized();
     const isContractAddr = !to.is_left;
     assert(!isContractAddr, "FungibleToken: unsafe transfer");
 
-    return _unsafeTransfer(to, value);
+    return _unsafeTransfer(caller, to, value);
   }
 
   /**
    * @description Unsafe variant of `transfer` which allows transfers to contract addresses.
    *
-   * @constraints k=13, rows=3740
+   * @constraints k=10, rows=891
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
    * Requirements:
    *
@@ -308,16 +305,18 @@ module FungibleToken {
    * - `to` is not the zero address.
    * - The caller has a balance of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transfer, either a user or a contract.
    * @param {Uint<128>} value - The amount to transfer.
    * @return {Boolean} - As per the IERC20 spec, this MUST return true.
    */
   export circuit _unsafeTransfer(
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   to: Identifier,
                    value: Uint<128>
                    ): Boolean {
     assertInitialized();
-    const owner = left<Bytes<32>, ContractAddress>(_computeAccountId());
+    const owner = caller.identifier;
     _unsafeUncheckedTransfer(owner, to, value);
     return true;
   }
@@ -326,7 +325,7 @@ module FungibleToken {
    * @description Returns the remaining number of tokens that `spender` will be allowed to spend on behalf of `owner`
    * through `transferFrom`. This value changes when `approve` or `transferFrom` are called.
    *
-   * @constraints k=11, rows=1350
+   * @constraints k=10, rows=511
    *
    * @dev Manually checks if `owner` and `spender` are keys in the map and returns 0 if they are not.
    *
@@ -339,8 +338,8 @@ module FungibleToken {
    * @return {Uint<128>} - The `spender`'s allowance over `owner`'s tokens.
    */
   export circuit allowance(
-                   owner: Either<Bytes<32>, ContractAddress>,
-                   spender: Either<Bytes<32>, ContractAddress>
+                   owner: Identifier,
+                   spender: Identifier
                    ): Uint<128> {
     assertInitialized();
     const canonOwner = Utils_canonicalize<Bytes<32>, ContractAddress>(owner);
@@ -356,23 +355,25 @@ module FungibleToken {
   /**
    * @description Sets a `value` amount of tokens as allowance of `spender` over the caller's tokens.
    *
-   * @constraints k=13, rows=3066
+   * @constraints k=10, rows=589
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - `spender` is not the zero address.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} spender - The account id or ContractAddress that may spend on behalf of the caller.
    * @param {Uint<128>} value - The amount of tokens the `spender` may spend.
    * @return {Boolean} - Returns a boolean value indicating whether the operation succeeded.
    */
-  export circuit approve(spender: Either<Bytes<32>, ContractAddress>,
+  export circuit approve(caller: Caller,
+                         spender: Identifier,
                          value: Uint<128>
                          ): Boolean {
     assertInitialized();
 
-    const owner = left<Bytes<32>, ContractAddress>(_computeAccountId());
+    const owner = caller.identifier;
     _approve(owner, spender, value);
     return true;
   }
@@ -381,10 +382,10 @@ module FungibleToken {
    * @description Moves `value` tokens from `fromAddress` to `to` using the allowance mechanism.
    * `value` is the deducted from the caller's allowance.
    *
-   * @constraints k=13, rows=4906
+   * @constraints k=11, rows=1348
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
    * Requirements:
@@ -396,30 +397,33 @@ module FungibleToken {
    * - `to` is not a ContractAddress.
    * - The caller has an allowance of `fromAddress`'s tokens of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} fromAddress - The current owner of the tokens for the transfer, either a user or a contract.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transfer, either a user or a contract.
    * @param {Uint<128>} value - The amount to transfer.
    * @return {Boolean} - As per the IERC20 spec, this MUST return true.
    */
   export circuit transferFrom(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    value: Uint<128>
                    ): Boolean {
     assertInitialized();
     const isContractAddr = !to.is_left;
     assert(!isContractAddr, "FungibleToken: unsafe transfer");
-    return _unsafeTransferFrom(fromAddress, to, value);
+    return _unsafeTransferFrom(caller, fromAddress, to, value);
   }
 
   /**
    * @description Unsafe variant of `transferFrom` which allows transfers to contract addresses.
    *
-   * @constraints k=13, rows=4903
+   * @constraints k=11, rows=1336
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
    * Requirements:
    *
@@ -429,19 +433,21 @@ module FungibleToken {
    * - `to` is not the zero address.
    * - The caller has an allowance of `fromAddress`'s tokens of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} fromAddress - The current owner of the tokens for the transfer, either a user or a contract.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transfer, either a user or a contract.
    * @param {Uint<128>} value - The amount to transfer.
    * @return {Boolean} - As per the IERC20 spec, this MUST return true.
    */
   export circuit _unsafeTransferFrom(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    value: Uint<128>
                    ): Boolean {
     assertInitialized();
 
-    const spender = left<Bytes<32>, ContractAddress>(_computeAccountId());
+    const spender = caller.identifier;
     _spendAllowance(fromAddress, spender, value);
     _unsafeUncheckedTransfer(fromAddress, to, value);
     return true;
@@ -452,10 +458,10 @@ module FungibleToken {
    * This circuit is equivalent to {transfer}, and can be used to
    * e.g. implement automatic token fees, slashing mechanisms, etc.
    *
-   * @constraints k=12, rows=2125
+   * @constraints k=10, rows=871
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
    * Requirements:
@@ -472,8 +478,8 @@ module FungibleToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _transfer(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
@@ -485,11 +491,12 @@ module FungibleToken {
   /**
    * @description Unsafe variant of `transferFrom` which allows transfers to contract addresses.
    *
-   * @constraints k=12, rows=2122
+   * @constraints k=10, rows=859
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
    * Requirements:
    *
@@ -503,8 +510,8 @@ module FungibleToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _unsafeUncheckedTransfer(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
@@ -519,7 +526,7 @@ module FungibleToken {
    * (or `to`) is the zero address.
    * @dev Checks for a mint overflow in order to output a more readable error message.
    *
-   * @constraints k=11, rows=1305
+   * @constraints k=10, rows=820
    *
    * Requirements:
    *
@@ -530,8 +537,8 @@ module FungibleToken {
    * @param {Uint<128>} value - The amount of tokens moved from `fromAddress` to `to`.
    * @return {[]} - Empty tuple.
    */
-  circuit _update(fromAddress: Either<Bytes<32>, ContractAddress>,
-                  to: Either<Bytes<32>, ContractAddress>,
+  circuit _update(fromAddress: Identifier,
+                  to: Identifier,
                   value: Uint<128>
                   ): [] {
     assertInitialized();
@@ -563,10 +570,10 @@ module FungibleToken {
    * @description Creates a `value` amount of tokens and assigns them to `account`,
    * by transferring it from the zero address. Relies on the `update` mechanism.
    *
-   * @constraints k=11, rows=1328
+   * @constraints k=10, rows=570
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
    * Requirements:
@@ -579,7 +586,7 @@ module FungibleToken {
    * @param {Uint<128>} value - The amount of tokens minted.
    * @return {[]} - Empty tuple.
    */
-  export circuit _mint(account: Either<Bytes<32>, ContractAddress>, value: Uint<128>): [] {
+  export circuit _mint(account: Identifier, value: Uint<128>): [] {
     assertInitialized();
     const isContractAddr = !account.is_left;
     assert(!isContractAddr, "FungibleToken: unsafe transfer");
@@ -589,11 +596,12 @@ module FungibleToken {
   /**
    * @description Unsafe variant of `_mint` which allows transfers to contract addresses.
    *
-   * @constraints k=11, rows=1325
+   * @constraints k=10, rows=558
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
    * Requirements:
    *
@@ -605,7 +613,7 @@ module FungibleToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _unsafeMint(
-                   account: Either<Bytes<32>, ContractAddress>,
+                   account: Identifier,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
@@ -617,7 +625,7 @@ module FungibleToken {
    * @description Destroys a `value` amount of tokens from `account`, lowering the total supply.
    * Relies on the `_update` mechanism.
    *
-   * @constraints k=11, rows=1268
+   * @constraints k=10, rows=547
    *
    * Requirements:
    *
@@ -629,7 +637,7 @@ module FungibleToken {
    * @param {Uint<128>} value - The amount of tokens to burn.
    * @return {[]} - Empty tuple.
    */
-  export circuit _burn(account: Either<Bytes<32>, ContractAddress>, value: Uint<128>): [] {
+  export circuit _burn(account: Identifier, value: Uint<128>): [] {
     assertInitialized();
     assert(!Utils_isTargetZero(account), "FungibleToken: invalid sender");
     _update(account, Utils_zeroAccount(), value);
@@ -640,7 +648,7 @@ module FungibleToken {
    * This circuit is equivalent to `approve`, and can be used to
    * e.g. set automatic allowances for certain subsystems, etc.
    *
-   * @constraints k=11, rows=1407
+   * @constraints k=10, rows=557
    *
    * Requirements:
    *
@@ -654,8 +662,8 @@ module FungibleToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _approve(
-                   owner: Either<Bytes<32>, ContractAddress>,
-                   spender: Either<Bytes<32>, ContractAddress>,
+                   owner: Identifier,
+                   spender: Identifier,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
@@ -669,7 +677,7 @@ module FungibleToken {
       // If owner doesn't exist, create and insert a new sub-map directly
       _allowances.insert(
         disclose(canonOwner),
-        default<Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>
+        default<Map<Identifier, Uint<128>>>
         );
     }
     _allowances.lookup(canonOwner).insert(disclose(canonSpender), disclose(value));
@@ -679,7 +687,7 @@ module FungibleToken {
    * @description Updates `owner`'s allowance for `spender` based on spent `value`.
    * Does not update the allowance value in case of infinite allowance.
    *
-   * @constraints k=11, rows=1935
+   * @constraints k=10, rows=731
    *
    * Requirements:
    *
@@ -692,8 +700,8 @@ module FungibleToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _spendAllowance(
-                   owner: Either<Bytes<32>, ContractAddress>,
-                   spender: Either<Bytes<32>, ContractAddress>,
+                   owner: Identifier,
+                   spender: Identifier,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
@@ -712,19 +720,5 @@ module FungibleToken {
         _approve(canonOwner, canonSpender, currentAllowance - value as Uint<128>);
       }
     }
-  }
-
-  /**
-   * @description Computes the caller's account identifier from the `wit_FungibleTokenSK` witness.
-   *
-   * ## ID Derivation
-   * `accountId = persistentHash(secretKey)`
-   *
-   * The result is a 32-byte commitment that uniquely identifies the caller.
-   *
-   * @returns {Bytes<32>} accountId - The computed account identifier.
-   */
-  circuit _computeAccountId(): Bytes<32> {
-    return Utils_computeAccountId(wit_FungibleTokenSK());
   }
 }

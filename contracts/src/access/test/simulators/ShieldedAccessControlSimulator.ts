@@ -7,15 +7,22 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   ledger,
   Contract as MockShieldedAccessControl,
-} from '../../../../artifacts/MockShieldedAccessControl/contract/index.js';
+} from '../../../../artifacts/access/test/mocks/MockShieldedAccessControl/contract/index.js';
 import {
+  type IShieldedAccessControlWitnesses,
   ShieldedAccessControlPrivateState,
   ShieldedAccessControlWitnesses,
 } from '../witnesses/ShieldedAccessControlWitnesses.js';
 
 type ShieldedAccessControlLedger = ReturnType<typeof ledger>;
+
+type Witnesses = IShieldedAccessControlWitnesses<
+  ShieldedAccessControlLedger,
+  ShieldedAccessControlPrivateState
+>;
 
 /**
  * Type constructor args
@@ -28,7 +35,7 @@ type ShieldedAccessControlArgs = readonly [
 const ShieldedAccessControlSimulatorBase = createSimulator<
   ShieldedAccessControlPrivateState,
   ReturnType<typeof ledger>,
-  ReturnType<typeof ShieldedAccessControlWitnesses>,
+  Witnesses,
   MockShieldedAccessControl<ShieldedAccessControlPrivateState>,
   ShieldedAccessControlArgs
 >({
@@ -46,6 +53,10 @@ const ShieldedAccessControlSimulatorBase = createSimulator<
 
 /**
  * ShieldedAccessControlSimulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller and its blinding factor are arguments: a spec acts as any account
+ * under any blinding by passing them.
  */
 export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulatorBase {
   static async create(
@@ -53,7 +64,7 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
     isInit: boolean,
     options: SimulatorOptions<
       ShieldedAccessControlPrivateState,
-      ReturnType<typeof ShieldedAccessControlWitnesses>
+      Witnesses
     > = {},
   ): Promise<ShieldedAccessControlSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
@@ -67,16 +78,34 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
     return this.circuits.pure.DEFAULT_ADMIN_ROLE();
   }
 
-  public assertOnlyRole(role: Uint8Array): Promise<[]> {
-    return this.circuits.impure.assertOnlyRole(role);
+  public assertOnlyRole(
+    caller: Caller,
+    role: Uint8Array,
+    secretBlinding: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.assertOnlyRole(caller, role, secretBlinding);
   }
 
-  public canProveRole(role: Uint8Array): Promise<boolean> {
-    return this.circuits.impure.canProveRole(role);
+  public canProveRole(
+    caller: Caller,
+    role: Uint8Array,
+    secretBlinding: Uint8Array,
+  ): Promise<boolean> {
+    return this.circuits.impure.canProveRole(caller, role, secretBlinding);
   }
 
-  public grantRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
-    return this.circuits.impure.grantRole(role, accountId);
+  public grantRole(
+    caller: Caller,
+    role: Uint8Array,
+    accountId: Uint8Array,
+    secretBlinding: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.grantRole(
+      caller,
+      role,
+      accountId,
+      secretBlinding,
+    );
   }
 
   public _grantRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
@@ -84,14 +113,31 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
   }
 
   public renounceRole(
+    caller: Caller,
     role: Uint8Array,
     callerConfirmation: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<[]> {
-    return this.circuits.impure.renounceRole(role, callerConfirmation);
+    return this.circuits.impure.renounceRole(
+      caller,
+      role,
+      callerConfirmation,
+      secretBlinding,
+    );
   }
 
-  public revokeRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
-    return this.circuits.impure.revokeRole(role, accountId);
+  public revokeRole(
+    caller: Caller,
+    role: Uint8Array,
+    accountId: Uint8Array,
+    secretBlinding: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.revokeRole(
+      caller,
+      role,
+      accountId,
+      secretBlinding,
+    );
   }
 
   public _revokeRole(role: Uint8Array, accountId: Uint8Array): Promise<[]> {
@@ -117,39 +163,14 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
     return this.circuits.pure.computeNullifier(roleCommitment);
   }
 
-  public computeAccountId(
-    secretKey: Uint8Array,
-    instanceSalt: Uint8Array,
+  public computeAccountCommitment(
+    account: Uint8Array,
+    secretBlinding: Uint8Array,
   ): Promise<Uint8Array> {
-    return this.circuits.pure.computeAccountId(secretKey, instanceSalt);
+    return this.circuits.pure.computeAccountCommitment(account, secretBlinding);
   }
 
   public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (
-      newSK: Buffer<ArrayBufferLike>,
-    ): Promise<ShieldedAccessControlPrivateState> =>
-      this.updatePrivateState({ secretKey: newSK }),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return sk;
-    },
-
     /**
      * @description Searches the `_operatorRoles` Merkle tree for a leaf matching
      * the given role commitment using the ledger's `findPathForLeaf` method.
@@ -191,3 +212,5 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
     },
   };
 }
+
+export type { Caller };

@@ -1,19 +1,14 @@
-import {
-  CompactTypeBytes,
-  CompactTypeVector,
-  persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import type { Maybe } from '../../../artifacts/MockMultiToken/contract/index.js';
-import { MultiTokenSimulator } from './simulators/MultiTokenSimulator.js';
+import {
+  type Caller,
+  type ContractAddress,
+  type Either,
+  type Maybe,
+  MultiTokenSimulator,
+} from './simulators/MultiTokenSimulator.js';
 
 // Helpers
-const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {
-  const rt_type = new CompactTypeVector(1, new CompactTypeBytes(32));
-  return persistentHash(rt_type, [sk]);
-};
-
 const zeroBytes = utils.zeroUint8Array();
 
 const eitherAccountId = (accountId: Uint8Array) => {
@@ -32,18 +27,20 @@ const eitherContract = (address: string) => {
   };
 };
 
-const createTestSK = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
+const createTestAccountId = (label: string): Uint8Array => {
+  const accountId = new Uint8Array(32);
   const encoded = new TextEncoder().encode(label);
-  sk.set(encoded.slice(0, 32));
-  return sk;
+  accountId.set(encoded.slice(0, 32));
+  return accountId;
 };
 
+// The mock takes the caller as an argument, so a user is an account
+// identifier and the caller that carries it. No key is involved.
 const makeUser = (label: string) => {
-  const secretKey = createTestSK(label);
-  const accountId = buildAccountIdHash(secretKey);
+  const accountId = createTestAccountId(label);
   const either = eitherAccountId(accountId);
-  return { secretKey, accountId, either };
+  const caller: Caller = { identifier: either };
+  return { accountId, either, caller };
 };
 
 const nonCanonicalLeft = (accountId: Uint8Array) => ({
@@ -156,10 +153,10 @@ describe('MultiToken', () => {
     const circuitsToFail: FailingCircuits[] = [
       ['uri', [TOKEN_ID]],
       ['balanceOf', [OWNER.either, TOKEN_ID]],
-      ['setApprovalForAll', [OWNER.either, true]],
+      ['setApprovalForAll', [OWNER.caller, OWNER.either, true]],
       ['isApprovedForAll', [OWNER.either, SPENDER.either]],
-      ['transferFrom', transferArgs],
-      ['_unsafeTransferFrom', transferArgs],
+      ['transferFrom', [OWNER.caller, ...transferArgs]],
+      ['_unsafeTransferFrom', [OWNER.caller, ...transferArgs]],
       ['_transfer', transferArgs],
       ['_unsafeTransfer', transferArgs],
       ['_setURI', [URI]],
@@ -245,25 +242,22 @@ describe('MultiToken', () => {
       });
 
       it('should handle approving owner as operator', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(OWNER.either, true);
+        await token.setApprovalForAll(OWNER.caller, OWNER.either, true);
         expect(await token.isApprovedForAll(OWNER.either, OWNER.either)).toBe(
           true,
         );
       });
 
       it('should handle multiple approvals of same operator', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(SPENDER.either, true);
-        await token.setApprovalForAll(SPENDER.either, true);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
         expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
           true,
         );
       });
 
       it('should handle revoking non-existent approval', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(SPENDER.either, false);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
         expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
           false,
         );
@@ -290,24 +284,21 @@ describe('MultiToken', () => {
 
     describe('setApprovalForAll', () => {
       it('should return false when set to false', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(SPENDER.either, false);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
         expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
           false,
         );
       });
 
       it('should fail when attempting to approve zero address as an operator', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
         await expect(
-          token.setApprovalForAll(ZERO_ACCOUNT, true),
+          token.setApprovalForAll(OWNER.caller, ZERO_ACCOUNT, true),
         ).rejects.toThrow('MultiToken: invalid operator');
       });
 
       describe('when spender is approved as an operator', () => {
         beforeEach(async () => {
-          await token.privateState.injectSecretKey(OWNER.secretKey);
-          await token.setApprovalForAll(SPENDER.either, true);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
         });
 
         it('should return true when set to true', async () => {
@@ -317,17 +308,17 @@ describe('MultiToken', () => {
         });
 
         it('should unset → set → unset operator', async () => {
-          await token.setApprovalForAll(SPENDER.either, false);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
           expect(
             await token.isApprovedForAll(OWNER.either, SPENDER.either),
           ).toBe(false);
 
-          await token.setApprovalForAll(SPENDER.either, true);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
           expect(
             await token.isApprovedForAll(OWNER.either, SPENDER.either),
           ).toBe(true);
 
-          await token.setApprovalForAll(SPENDER.either, false);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
           expect(
             await token.isApprovedForAll(OWNER.either, SPENDER.either),
           ).toBe(false);
@@ -343,16 +334,16 @@ describe('MultiToken', () => {
         expect(await token.balanceOf(RECIPIENT.either, TOKEN_ID)).toEqual(0n);
       });
 
-      describe.each(callerTypes)('when the caller is the %s', (_, caller) => {
+      describe.each(callerTypes)('when the caller is the %s', (_, user) => {
         beforeEach(async () => {
-          if (caller === SPENDER) {
+          if (user === SPENDER) {
             await token._setApprovalForAll(OWNER.either, SPENDER.either, true);
           }
-          await token.privateState.injectSecretKey(caller.secretKey);
         });
 
         it('should transfer whole', async () => {
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             RECIPIENT.either,
             TOKEN_ID,
@@ -368,6 +359,7 @@ describe('MultiToken', () => {
         it('should transfer partial', async () => {
           const partialAmt = AMOUNT - 1n;
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             RECIPIENT.either,
             TOKEN_ID,
@@ -384,6 +376,7 @@ describe('MultiToken', () => {
 
         it('should allow transfer of 0 tokens', async () => {
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             RECIPIENT.either,
             TOKEN_ID,
@@ -397,6 +390,7 @@ describe('MultiToken', () => {
         it('should allow transfer of 0 tokens for an uninitialized id', async () => {
           // A zero-value update must not revert on an uninitialized id.
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             RECIPIENT.either,
             NONEXISTENT_ID,
@@ -413,6 +407,7 @@ describe('MultiToken', () => {
 
         it('should handle self-transfer', async () => {
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             OWNER.either,
             TOKEN_ID,
@@ -425,6 +420,7 @@ describe('MultiToken', () => {
           await token._mint(OWNER.either, TOKEN_ID, MAX_UINT128 - AMOUNT);
 
           await token.transferFrom(
+            user.caller,
             OWNER.either,
             RECIPIENT.either,
             TOKEN_ID,
@@ -436,11 +432,10 @@ describe('MultiToken', () => {
         });
 
         it('should handle rapid state changes', async () => {
-          await token.privateState.injectSecretKey(OWNER.secretKey);
-          await token.setApprovalForAll(SPENDER.either, true);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-          await token.privateState.injectSecretKey(SPENDER.secretKey);
           await token.transferFrom(
+            SPENDER.caller,
             OWNER.either,
             RECIPIENT.either,
             TOKEN_ID,
@@ -450,13 +445,12 @@ describe('MultiToken', () => {
             AMOUNT,
           );
 
-          await token.privateState.injectSecretKey(OWNER.secretKey);
-          await token.setApprovalForAll(SPENDER.either, false);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
           expect(
             await token.isApprovedForAll(OWNER.either, SPENDER.either),
           ).toBe(false);
 
-          await token.setApprovalForAll(SPENDER.either, true);
+          await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
           expect(
             await token.isApprovedForAll(OWNER.either, SPENDER.either),
           ).toBe(true);
@@ -465,6 +459,7 @@ describe('MultiToken', () => {
         it('should fail with insufficient balance', async () => {
           await expect(
             token.transferFrom(
+              user.caller,
               OWNER.either,
               RECIPIENT.either,
               TOKEN_ID,
@@ -476,6 +471,7 @@ describe('MultiToken', () => {
         it('should fail with nonexistent id', async () => {
           await expect(
             token.transferFrom(
+              user.caller,
               OWNER.either,
               RECIPIENT.either,
               NONEXISTENT_ID,
@@ -487,6 +483,7 @@ describe('MultiToken', () => {
         it('should fail with transfer from zero', async () => {
           await expect(
             token.transferFrom(
+              user.caller,
               ZERO_ACCOUNT,
               RECIPIENT.either,
               TOKEN_ID,
@@ -497,19 +494,32 @@ describe('MultiToken', () => {
 
         it('should fail with transfer to zero (id)', async () => {
           await expect(
-            token.transferFrom(OWNER.either, ZERO_ACCOUNT, TOKEN_ID, AMOUNT),
+            token.transferFrom(
+              user.caller,
+              OWNER.either,
+              ZERO_ACCOUNT,
+              TOKEN_ID,
+              AMOUNT,
+            ),
           ).rejects.toThrow('MultiToken: invalid receiver');
         });
 
         it('should fail with transfer to zero (contract)', async () => {
           await expect(
-            token.transferFrom(OWNER.either, ZERO_CONTRACT, TOKEN_ID, AMOUNT),
+            token.transferFrom(
+              user.caller,
+              OWNER.either,
+              ZERO_CONTRACT,
+              TOKEN_ID,
+              AMOUNT,
+            ),
           ).rejects.toThrow('MultiToken: unsafe transfer');
         });
 
         it('should fail when transferring to a contract address', async () => {
           await expect(
             token.transferFrom(
+              user.caller,
               OWNER.either,
               RECIPIENT_CONTRACT,
               TOKEN_ID,
@@ -522,13 +532,12 @@ describe('MultiToken', () => {
       it('should handle concurrent operations on same token ID', async () => {
         await token._mint(OWNER.either, TOKEN_ID, AMOUNT * 2n);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(SPENDER.either, true);
-        await token.setApprovalForAll(OTHER.either, true);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+        await token.setApprovalForAll(OWNER.caller, OTHER.either, true);
 
         // First spender transfers half
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
         await token.transferFrom(
+          SPENDER.caller,
           OWNER.either,
           RECIPIENT.either,
           TOKEN_ID,
@@ -539,8 +548,8 @@ describe('MultiToken', () => {
         );
 
         // Second spender transfers remaining
-        await token.privateState.injectSecretKey(OTHER.secretKey);
         await token.transferFrom(
+          OTHER.caller,
           OWNER.either,
           RECIPIENT.either,
           TOKEN_ID,
@@ -552,10 +561,9 @@ describe('MultiToken', () => {
       });
 
       it('should handle non-canonical fromAddress (id)', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         const nonCanonical = nonCanonicalLeft(OWNER.accountId);
         await token.transferFrom(
+          OWNER.caller,
           nonCanonical,
           RECIPIENT.either,
           TOKEN_ID,
@@ -571,10 +579,9 @@ describe('MultiToken', () => {
         await token._unsafeMint(OWNER_CONTRACT, TOKEN_ID, AMOUNT);
         await token._setApprovalForAll(OWNER_CONTRACT, OWNER.either, true);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         const nonCanonical = nonCanonicalRight(OWNER_CONTRACT.right);
         await token.transferFrom(
+          OWNER.caller,
           nonCanonical,
           RECIPIENT.either,
           TOKEN_ID,
@@ -587,13 +594,10 @@ describe('MultiToken', () => {
       });
 
       describe('when the caller is unauthorized', () => {
-        beforeEach(async () => {
-          await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-        });
-
         it('should fail when transfer whole', async () => {
           await expect(
             token.transferFrom(
+              UNAUTHORIZED.caller,
               OWNER.either,
               RECIPIENT.either,
               TOKEN_ID,
@@ -606,6 +610,7 @@ describe('MultiToken', () => {
           const partialAmt = AMOUNT - 1n;
           await expect(
             token.transferFrom(
+              UNAUTHORIZED.caller,
               OWNER.either,
               RECIPIENT.either,
               TOKEN_ID,
@@ -616,13 +621,20 @@ describe('MultiToken', () => {
 
         it('should fail when transfer zero', async () => {
           await expect(
-            token.transferFrom(OWNER.either, RECIPIENT.either, TOKEN_ID, 0n),
+            token.transferFrom(
+              UNAUTHORIZED.caller,
+              OWNER.either,
+              RECIPIENT.either,
+              TOKEN_ID,
+              0n,
+            ),
           ).rejects.toThrow('MultiToken: unauthorized operator');
         });
 
         it('should fail with insufficient balance', async () => {
           await expect(
             token.transferFrom(
+              UNAUTHORIZED.caller,
               OWNER.either,
               RECIPIENT.either,
               TOKEN_ID,
@@ -634,6 +646,7 @@ describe('MultiToken', () => {
         it('should fail with nonexistent id', async () => {
           await expect(
             token.transferFrom(
+              UNAUTHORIZED.caller,
               OWNER.either,
               RECIPIENT.either,
               NONEXISTENT_ID,
@@ -645,6 +658,7 @@ describe('MultiToken', () => {
         it('should fail with transfer from zero', async () => {
           await expect(
             token.transferFrom(
+              UNAUTHORIZED.caller,
               ZERO_ACCOUNT,
               RECIPIENT.either,
               TOKEN_ID,
@@ -660,12 +674,11 @@ describe('MultiToken', () => {
         await token._mint(OWNER.either, TOKEN_ID, AMOUNT);
       });
 
-      describe.each(callerTypes)('when the caller is the %s', (_, caller) => {
+      describe.each(callerTypes)('when the caller is the %s', (_, user) => {
         beforeEach(async () => {
-          if (caller === SPENDER) {
+          if (user === SPENDER) {
             await token._setApprovalForAll(OWNER.either, SPENDER.either, true);
           }
-          await token.privateState.injectSecretKey(caller.secretKey);
         });
 
         describe.each(recipientTypes)(
@@ -673,6 +686,7 @@ describe('MultiToken', () => {
           (_, recipient) => {
             it('should transfer whole', async () => {
               await token._unsafeTransferFrom(
+                user.caller,
                 OWNER.either,
                 recipient,
                 TOKEN_ID,
@@ -688,6 +702,7 @@ describe('MultiToken', () => {
             it('should transfer partial', async () => {
               const partialAmt = AMOUNT - 1n;
               await token._unsafeTransferFrom(
+                user.caller,
                 OWNER.either,
                 recipient,
                 TOKEN_ID,
@@ -704,6 +719,7 @@ describe('MultiToken', () => {
 
             it('should allow transfer of 0 tokens', async () => {
               await token._unsafeTransferFrom(
+                user.caller,
                 OWNER.either,
                 recipient,
                 TOKEN_ID,
@@ -718,6 +734,7 @@ describe('MultiToken', () => {
 
             it('should handle self-transfer', async () => {
               await token._unsafeTransferFrom(
+                user.caller,
                 OWNER.either,
                 OWNER.either,
                 TOKEN_ID,
@@ -732,6 +749,7 @@ describe('MultiToken', () => {
               await token._mint(OWNER.either, TOKEN_ID, MAX_UINT128 - AMOUNT);
 
               await token._unsafeTransferFrom(
+                user.caller,
                 OWNER.either,
                 recipient,
                 TOKEN_ID,
@@ -743,10 +761,10 @@ describe('MultiToken', () => {
             });
 
             it('should handle rapid state changes', async () => {
-              await token.privateState.injectSecretKey(OWNER.secretKey);
-              await token.setApprovalForAll(SPENDER.either, true);
+              await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
               await token._unsafeTransferFrom(
+                OWNER.caller,
                 OWNER.either,
                 recipient,
                 TOKEN_ID,
@@ -756,12 +774,16 @@ describe('MultiToken', () => {
                 AMOUNT,
               );
 
-              await token.setApprovalForAll(SPENDER.either, false);
+              await token.setApprovalForAll(
+                OWNER.caller,
+                SPENDER.either,
+                false,
+              );
               expect(
                 await token.isApprovedForAll(OWNER.either, SPENDER.either),
               ).toBe(false);
 
-              await token.setApprovalForAll(SPENDER.either, true);
+              await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
               expect(
                 await token.isApprovedForAll(OWNER.either, SPENDER.either),
               ).toBe(true);
@@ -770,6 +792,7 @@ describe('MultiToken', () => {
             it('should fail with insufficient balance', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  user.caller,
                   OWNER.either,
                   recipient,
                   TOKEN_ID,
@@ -781,6 +804,7 @@ describe('MultiToken', () => {
             it('should fail with nonexistent id', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  user.caller,
                   OWNER.either,
                   recipient,
                   NONEXISTENT_ID,
@@ -792,6 +816,7 @@ describe('MultiToken', () => {
             it('should fail with transfer from zero', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  user.caller,
                   ZERO_ACCOUNT,
                   recipient,
                   TOKEN_ID,
@@ -805,6 +830,7 @@ describe('MultiToken', () => {
         it('should fail with transfer to zero (id)', async () => {
           await expect(
             token._unsafeTransferFrom(
+              user.caller,
               OWNER.either,
               ZERO_ACCOUNT,
               TOKEN_ID,
@@ -816,6 +842,7 @@ describe('MultiToken', () => {
         it('should fail with transfer to zero (contract)', async () => {
           await expect(
             token._unsafeTransferFrom(
+              user.caller,
               OWNER.either,
               ZERO_CONTRACT,
               TOKEN_ID,
@@ -828,13 +855,12 @@ describe('MultiToken', () => {
       it('should handle concurrent operations on same token ID', async () => {
         await token._mint(OWNER.either, TOKEN_ID, AMOUNT * 2n);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.setApprovalForAll(SPENDER.either, true);
-        await token.setApprovalForAll(OTHER.either, true);
+        await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+        await token.setApprovalForAll(OWNER.caller, OTHER.either, true);
 
         // First spender transfers half
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
         await token._unsafeTransferFrom(
+          SPENDER.caller,
           OWNER.either,
           RECIPIENT.either,
           TOKEN_ID,
@@ -845,8 +871,8 @@ describe('MultiToken', () => {
         );
 
         // Second spender transfers remaining
-        await token.privateState.injectSecretKey(OTHER.secretKey);
         await token._unsafeTransferFrom(
+          OTHER.caller,
           OWNER.either,
           RECIPIENT.either,
           TOKEN_ID,
@@ -860,8 +886,8 @@ describe('MultiToken', () => {
       it('should handle non-canonical fromAddress (id)', async () => {
         const nonCanonical = nonCanonicalLeft(OWNER.accountId);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
         await token._unsafeTransferFrom(
+          OWNER.caller,
           nonCanonical,
           RECIPIENT.either,
           TOKEN_ID,
@@ -878,9 +904,9 @@ describe('MultiToken', () => {
         // Approve owner (id) to move OWNER_CONTRACT's token
         await token._setApprovalForAll(OWNER_CONTRACT, OWNER.either, true);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
         const nonCanonical = nonCanonicalRight(OWNER_CONTRACT.right);
         await token._unsafeTransferFrom(
+          OWNER.caller,
           nonCanonical,
           RECIPIENT.either,
           TOKEN_ID,
@@ -892,10 +918,9 @@ describe('MultiToken', () => {
       });
 
       it('should canonicalize recipient (id)', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         const nonCanonical = nonCanonicalLeft(RECIPIENT.accountId);
         await token._unsafeTransferFrom(
+          OWNER.caller,
           OWNER.either,
           nonCanonical,
           TOKEN_ID,
@@ -907,10 +932,9 @@ describe('MultiToken', () => {
       });
 
       it('should canonicalize recipient (contract address)', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         const nonCanonical = nonCanonicalRight(RECIPIENT_CONTRACT.right);
         await token._unsafeTransferFrom(
+          OWNER.caller,
           OWNER.either,
           nonCanonical,
           TOKEN_ID,
@@ -922,16 +946,13 @@ describe('MultiToken', () => {
       });
 
       describe('when the caller is unauthorized', () => {
-        beforeEach(async () => {
-          await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-        });
-
         describe.each(recipientTypes)(
           'when recipient is %s',
           (_, recipient) => {
             it('should fail when transfer whole', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   OWNER.either,
                   recipient,
                   TOKEN_ID,
@@ -944,6 +965,7 @@ describe('MultiToken', () => {
               const partialAmt = AMOUNT - 1n;
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   OWNER.either,
                   recipient,
                   TOKEN_ID,
@@ -955,6 +977,7 @@ describe('MultiToken', () => {
             it('should fail when transfer zero', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   OWNER.either,
                   recipient,
                   TOKEN_ID,
@@ -966,6 +989,7 @@ describe('MultiToken', () => {
             it('should fail with insufficient balance', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   OWNER.either,
                   recipient,
                   TOKEN_ID,
@@ -977,6 +1001,7 @@ describe('MultiToken', () => {
             it('should fail with nonexistent id', async () => {
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   OWNER.either,
                   recipient,
                   NONEXISTENT_ID,
@@ -986,12 +1011,11 @@ describe('MultiToken', () => {
             });
 
             it('should fail with transfer from zero', async () => {
-              // With witness-based identity, the caller is H(sk) which is
-              // always non-zero. Transferring from ZERO_ACCOUNT means
-              // canonFrom != caller → isApprovedForAll(zeroAccount, caller) → false
-              // → "unauthorized operator"
+              // A non-zero caller is not the zero account and holds no
+              // approval from it, so the operator check fails first.
               await expect(
                 token._unsafeTransferFrom(
+                  UNAUTHORIZED.caller,
                   ZERO_ACCOUNT,
                   recipient,
                   TOKEN_ID,
@@ -1564,27 +1588,193 @@ describe('MultiToken', () => {
       expect(ledgerState.MultiToken__balances.isEmpty()).toBe(true);
       expect(ledgerState.MultiToken__balances.size()).toBe(0n);
     });
+
+    it('should expose a minted balance via getPublicState', async () => {
+      const sim = await MultiTokenSimulator.create(initWithURI);
+      await sim._mint(OWNER.either, TOKEN_ID, AMOUNT);
+
+      const balances = (await sim.getPublicState()).MultiToken__balances;
+      expect(balances.isEmpty()).toBe(false);
+      expect(balances.size()).toBe(1n);
+      expect(balances.member(TOKEN_ID)).toBe(true);
+
+      const byAccount = balances.lookup(TOKEN_ID);
+      expect(byAccount.isEmpty()).toBe(false);
+      expect(byAccount.size()).toBe(1n);
+      expect(byAccount.member(OWNER.either)).toBe(true);
+      expect(byAccount.lookup(OWNER.either)).toBe(AMOUNT);
+      expect([...byAccount]).toStrictEqual([[OWNER.either, AMOUNT]]);
+    });
+
+    it('should expose an operator approval via getPublicState', async () => {
+      const sim = await MultiTokenSimulator.create(initWithURI);
+      await sim.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+
+      const approvals = (await sim.getPublicState())
+        .MultiToken__operatorApprovals;
+      expect(approvals.isEmpty()).toBe(false);
+      expect(approvals.size()).toBe(1n);
+      expect(approvals.member(OWNER.either)).toBe(true);
+
+      const byOperator = approvals.lookup(OWNER.either);
+      expect(byOperator.isEmpty()).toBe(false);
+      expect(byOperator.size()).toBe(1n);
+      expect(byOperator.member(SPENDER.either)).toBe(true);
+      expect(byOperator.lookup(SPENDER.either)).toBe(true);
+      expect([...byOperator]).toStrictEqual([[SPENDER.either, true]]);
+    });
+
+    it('should expose the base URI via getPublicState', async () => {
+      const sim = await MultiTokenSimulator.create(initWithURI);
+
+      expect((await sim.getPublicState()).MultiToken__uri).toBe(URI);
+    });
   });
 
-  describe('privateState helpers', () => {
-    describe('getCurrentSecretKey', () => {
-      it('should return the injected secret key', async () => {
-        const sim = await MultiTokenSimulator.create(initWithURI);
-        await sim.privateState.injectSecretKey(OWNER.secretKey);
+  // Callers no authenticator produces: zero, non-canonical and contract.
+  describe('abnormal callers', () => {
+    type Identifier = Either<Uint8Array, ContractAddress>;
 
-        expect(await sim.privateState.getCurrentSecretKey()).toEqual(
-          OWNER.secretKey,
-        );
-      });
+    const bytesOf = (byte: number) => new Uint8Array(32).fill(byte);
 
-      it('should throw when the secret key is undefined', async () => {
-        const sim = await MultiTokenSimulator.create(initWithURI, {
-          privateState: { secretKey: undefined as unknown as Uint8Array },
+    const userAccount = (
+      key: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: true,
+      left: key,
+      right: { bytes: inactive },
+    });
+
+    const contractAccount = (
+      address: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: false,
+      left: inactive,
+      right: { bytes: address },
+    });
+
+    const callerOf = (account: Identifier): Caller => ({ identifier: account });
+
+    const ALICE = userAccount(bytesOf(1));
+    const BOB = userAccount(bytesOf(2));
+    const MALLORY = userAccount(bytesOf(3));
+    const CONTRACT = contractAccount(bytesOf(7));
+
+    const NON_CANONICAL_ZERO = userAccount(zeroBytes, bytesOf(9));
+    const NON_CANONICAL_ALICE = userAccount(bytesOf(1), bytesOf(9));
+
+    const ALICE_BALANCE = 100n;
+
+    const INVALID_SENDER = 'MultiToken: invalid sender';
+    const INVALID_OWNER = 'MultiToken: invalid owner';
+    const UNAUTHORIZED_OPERATOR = 'MultiToken: unauthorized operator';
+
+    // `_unsafeTransferFrom` compares the caller's account as a whole with the
+    // canonical `fromAddress`, so a non-zero inactive arm never matches it.
+    const ZERO_CALLERS: [string, Identifier, string][] = [
+      ['the zero account', ZERO_ACCOUNT, INVALID_SENDER],
+      ['the contract-arm zero account', ZERO_CONTRACT, INVALID_SENDER],
+      [
+        'a non-canonical zero account',
+        NON_CANONICAL_ZERO,
+        UNAUTHORIZED_OPERATOR,
+      ],
+    ];
+
+    beforeEach(async () => {
+      token = await MultiTokenSimulator.create(initWithURI);
+      await token._mint(ALICE, TOKEN_ID, ALICE_BALANCE);
+    });
+
+    const expectUnchanged = async () => {
+      expect(await token.balanceOf(ALICE, TOKEN_ID)).toEqual(ALICE_BALANCE);
+      expect(await token.balanceOf(BOB, TOKEN_ID)).toEqual(0n);
+      expect(await token.balanceOf(MALLORY, TOKEN_ID)).toEqual(0n);
+    };
+
+    describe.each(ZERO_CALLERS)(
+      'when the caller is %s',
+      (_, account, fromZeroError) => {
+        const caller = callerOf(account);
+
+        it('should fail transferFrom from a holder', async () => {
+          await expect(
+            token.transferFrom(caller, ALICE, MALLORY, TOKEN_ID, 10n),
+          ).rejects.toThrow(UNAUTHORIZED_OPERATOR);
+          await expectUnchanged();
         });
 
-        await expect(sim.privateState.getCurrentSecretKey()).rejects.toThrow(
-          'Missing secret key',
+        it('should fail _unsafeTransferFrom from a holder', async () => {
+          await expect(
+            token._unsafeTransferFrom(caller, ALICE, MALLORY, TOKEN_ID, 10n),
+          ).rejects.toThrow(UNAUTHORIZED_OPERATOR);
+          await expectUnchanged();
+        });
+
+        it('should fail setApprovalForAll', async () => {
+          await expect(
+            token.setApprovalForAll(caller, MALLORY, true),
+          ).rejects.toThrow(INVALID_OWNER);
+          expect(await token.isApprovedForAll(account, MALLORY)).toBe(false);
+          await expectUnchanged();
+        });
+
+        it('should fail transferFrom from the same zero account', async () => {
+          await expect(
+            token.transferFrom(caller, account, MALLORY, TOKEN_ID, 10n),
+          ).rejects.toThrow(fromZeroError);
+          await expectUnchanged();
+        });
+
+        it('should fail _unsafeTransferFrom from the same zero account', async () => {
+          await expect(
+            token._unsafeTransferFrom(caller, account, MALLORY, TOKEN_ID, 10n),
+          ).rejects.toThrow(fromZeroError);
+          await expectUnchanged();
+        });
+      },
+    );
+
+    describe('when a holder calls with a non-zero inactive arm', () => {
+      const caller = callerOf(NON_CANONICAL_ALICE);
+
+      it('should set an operator for the holder', async () => {
+        await token.setApprovalForAll(caller, MALLORY, true);
+        expect(await token.isApprovedForAll(ALICE, MALLORY)).toBe(true);
+      });
+
+      it('should fail transferFrom of its own tokens', async () => {
+        await expect(
+          token.transferFrom(caller, ALICE, BOB, TOKEN_ID, 10n),
+        ).rejects.toThrow(UNAUTHORIZED_OPERATOR);
+        await expectUnchanged();
+      });
+
+      it('should fail _unsafeTransferFrom of its own tokens', async () => {
+        await expect(
+          token._unsafeTransferFrom(caller, ALICE, BOB, TOKEN_ID, 10n),
+        ).rejects.toThrow(UNAUTHORIZED_OPERATOR);
+        await expectUnchanged();
+      });
+    });
+
+    describe('when the caller is a contract identifier', () => {
+      beforeEach(async () => {
+        await token._unsafeMint(CONTRACT, TOKEN_ID, 50n);
+      });
+
+      it('should transfer tokens it holds', async () => {
+        await token.transferFrom(
+          callerOf(CONTRACT),
+          CONTRACT,
+          BOB,
+          TOKEN_ID,
+          20n,
         );
+        expect(await token.balanceOf(CONTRACT, TOKEN_ID)).toEqual(30n);
+        expect(await token.balanceOf(BOB, TOKEN_ID)).toEqual(20n);
       });
     });
   });

@@ -88,12 +88,6 @@ const ZERO_CIPHERTEXT_KEY: string = (() => {
  */
 export interface IConfidentialFungibleTokenWitnesses<L, P> {
   /**
-   * Returns the user's account secret key. Verified in-circuit by binding
-   * `accountId = persistentHash(SK)` to the on-chain account identifier.
-   */
-  wit_ConfidentialTokenSK(context: WitnessContext<L, P>): [P, Uint8Array];
-
-  /**
    * Returns the user's ElGamal encryption secret. Verified in-circuit by
    * `ElGamal_assertDecryptsTo`, which re-derives the pk and asserts
    * equality with the on-chain stored pk.
@@ -130,9 +124,10 @@ export interface IConfidentialFungibleTokenWitnesses<L, P> {
 /**
  * @description Private state for a ConfidentialFungibleToken wallet.
  *
- * Holds the two secrets (SK for account identity, EK for ElGamal
- * encryption) and a local cache mapping ciphertexts to their plaintext
- * values. The cache is populated by the wallet whenever:
+ * Holds the EK for ElGamal encryption and a local cache mapping ciphertexts
+ * to their plaintext values. The caller's identity is not here: a composing
+ * contract's authenticator supplies it. The cache is populated by the wallet
+ * whenever:
  *   - it constructs a ciphertext locally (sending), in which case the
  *     plaintext is known directly;
  *   - it decrypts an incoming memo (receiving), in which case the plaintext
@@ -145,9 +140,6 @@ export interface IConfidentialFungibleTokenWitnesses<L, P> {
  * explicitly.
  */
 export type ConfidentialFungibleTokenPrivateState = {
-  /** 32-byte account secret. Derives accountId. */
-  secretKey: Uint8Array;
-
   /** 32-byte ElGamal encryption secret. Derives the encryption pk. */
   encryptionKey: Uint8Array;
 
@@ -167,27 +159,24 @@ export type ConfidentialFungibleTokenPrivateState = {
  */
 export const ConfidentialFungibleTokenPrivateState = {
   /**
-   * @description Generates a fresh private state with cryptographically
-   * random SK and EK and an empty plaintext cache.
+   * @description Generates a fresh private state with a cryptographically
+   * random EK and an empty plaintext cache.
    */
   generate: (): ConfidentialFungibleTokenPrivateState => ({
-    secretKey: new Uint8Array(getRandomValues(Buffer.alloc(32))),
     encryptionKey: new Uint8Array(getRandomValues(Buffer.alloc(32))),
     plaintextCache: new Map(),
     randomnessSeed: DEFAULT_RANDOMNESS_SEED,
   }),
 
   /**
-   * @description Creates a private state with user-supplied SK and EK and
-   * an empty plaintext cache. Useful for deterministic tests. The randomness
-   * seed defaults to `DEFAULT_RANDOMNESS_SEED` unless overridden.
+   * @description Creates a private state with a user-supplied EK and an
+   * empty plaintext cache. The randomness seed defaults to
+   * `DEFAULT_RANDOMNESS_SEED` unless overridden.
    */
-  withSecrets: (
-    sk: Uint8Array,
+  withEncryptionKey: (
     ek: Uint8Array,
     randomnessSeed: Uint8Array = DEFAULT_RANDOMNESS_SEED,
   ): ConfidentialFungibleTokenPrivateState => ({
-    secretKey: sk,
     encryptionKey: ek,
     plaintextCache: new Map(),
     randomnessSeed,
@@ -197,13 +186,13 @@ export const ConfidentialFungibleTokenPrivateState = {
    * @description Records a known plaintext for a ciphertext in the cache.
    * Called by the wallet whenever it learns a ciphertext's plaintext:
    * either by constructing the ciphertext locally or by decrypting an
-   * incoming memo.
+   * incoming memo. Other fields of `state` are kept.
    */
-  cachePlaintext: (
-    state: ConfidentialFungibleTokenPrivateState,
+  cachePlaintext: <S extends ConfidentialFungibleTokenPrivateState>(
+    state: S,
     ct: Ciphertext,
     plaintext: bigint,
-  ): ConfidentialFungibleTokenPrivateState => {
+  ): S => {
     const newCache = new Map(state.plaintextCache);
     newCache.set(serializeCiphertext(ct), plaintext);
     return { ...state, plaintextCache: newCache };
@@ -239,30 +228,24 @@ export const ConfidentialFungibleTokenPrivateState = {
  *
  * In tests, throwing surfaces cache-population bugs immediately rather
  * than silently returning a wrong value.
+ *
+ * @template P - The private state type. A contract that composes the token
+ * with an authenticator passes its own, which also holds the secret key.
  */
 
 export const ConfidentialFungibleTokenWitnesses = <
   L,
->(): IConfidentialFungibleTokenWitnesses<
-  L,
-  ConfidentialFungibleTokenPrivateState
-> => ({
-  wit_ConfidentialTokenSK(
-    context: WitnessContext<L, ConfidentialFungibleTokenPrivateState>,
-  ): [ConfidentialFungibleTokenPrivateState, Uint8Array] {
-    return [context.privateState, context.privateState.secretKey];
-  },
-
-  wit_ConfidentialTokenEK(
-    context: WitnessContext<L, ConfidentialFungibleTokenPrivateState>,
-  ): [ConfidentialFungibleTokenPrivateState, Uint8Array] {
+  P extends
+    ConfidentialFungibleTokenPrivateState = ConfidentialFungibleTokenPrivateState,
+>(): IConfidentialFungibleTokenWitnesses<L, P> => ({
+  wit_ConfidentialTokenEK(context: WitnessContext<L, P>): [P, Uint8Array] {
     return [context.privateState, context.privateState.encryptionKey];
   },
 
   wit_PlaintextBalance(
-    context: WitnessContext<L, ConfidentialFungibleTokenPrivateState>,
+    context: WitnessContext<L, P>,
     ct: Ciphertext,
-  ): [ConfidentialFungibleTokenPrivateState, bigint] {
+  ): [P, bigint] {
     // encryptZero() decrypts to 0 under any consistent key; the wallet knows
     // this without caching it. The `approve` refund path reads it for a
     // freshly-created escrow slot (see `_refundPriorEscrow`).
@@ -282,9 +265,7 @@ export const ConfidentialFungibleTokenWitnesses = <
     return [context.privateState, plaintext];
   },
 
-  wit_RandomnessSeed(
-    context: WitnessContext<L, ConfidentialFungibleTokenPrivateState>,
-  ): [ConfidentialFungibleTokenPrivateState, Uint8Array] {
+  wit_RandomnessSeed(context: WitnessContext<L, P>): [P, Uint8Array] {
     return [context.privateState, context.privateState.randomnessSeed];
   },
 });

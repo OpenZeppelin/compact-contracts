@@ -1,18 +1,13 @@
-import {
-  CompactTypeBytes,
-  CompactTypeVector,
-  persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import { NonFungibleTokenSimulator } from './simulators/NonFungibleTokenSimulator.js';
+import {
+  type Caller,
+  type ContractAddress,
+  type Either,
+  NonFungibleTokenSimulator,
+} from './simulators/NonFungibleTokenSimulator.js';
 
 // Helpers
-const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {
-  const rt_type = new CompactTypeVector(1, new CompactTypeBytes(32));
-  return persistentHash(rt_type, [sk]);
-};
-
 const zeroBytes = utils.zeroUint8Array();
 
 const eitherAccountId = (accountId: Uint8Array) => {
@@ -31,18 +26,20 @@ const eitherContract = (address: string) => {
   };
 };
 
-const createTestSK = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
+const createTestAccountId = (label: string): Uint8Array => {
+  const accountId = new Uint8Array(32);
   const encoded = new TextEncoder().encode(label);
-  sk.set(encoded.slice(0, 32));
-  return sk;
+  accountId.set(encoded.slice(0, 32));
+  return accountId;
 };
 
+// The mock takes the caller as an argument, so a user is an account
+// identifier and the caller that carries it. No key is involved.
 const makeUser = (label: string) => {
-  const secretKey = createTestSK(label);
-  const accountId = buildAccountIdHash(secretKey);
+  const accountId = createTestAccountId(label);
   const either = eitherAccountId(accountId);
-  return { secretKey, accountId, either };
+  const caller: Caller = { identifier: either };
+  return { accountId, either, caller };
 };
 
 // Users
@@ -301,49 +298,41 @@ describe('NonFungibleToken', () => {
     });
 
     it('should throw if not owner', async () => {
-      await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-      await expect(token.approve(SPENDER.either, TOKENID_1)).rejects.toThrow(
-        'NonFungibleToken: invalid approver',
-      );
+      await expect(
+        token.approve(UNAUTHORIZED.caller, SPENDER.either, TOKENID_1),
+      ).rejects.toThrow('NonFungibleToken: invalid approver');
     });
 
     it('should approve spender', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should allow operator to approve', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.approve(OTHER.either, TOKENID_1);
+      await token.approve(SPENDER.caller, OTHER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(OTHER.either);
     });
 
     it('spender approved for only TOKENID_1 should not be able to approve', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await expect(token.approve(OTHER.either, TOKENID_1)).rejects.toThrow(
-        'NonFungibleToken: invalid approver',
-      );
+      await expect(
+        token.approve(SPENDER.caller, OTHER.either, TOKENID_1),
+      ).rejects.toThrow('NonFungibleToken: invalid approver');
     });
 
     it('should approve same address multiple times', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should approve after token transfer', async () => {
       await token._transfer(OWNER.either, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.approve(OTHER.either, TOKENID_1);
+      await token.approve(SPENDER.caller, OTHER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(OTHER.either);
     });
 
@@ -351,8 +340,7 @@ describe('NonFungibleToken', () => {
       await token._burn(TOKENID_1);
       await token._mint(OWNER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(SPENDER.either);
     });
 
@@ -360,14 +348,12 @@ describe('NonFungibleToken', () => {
       const longTokenId = BigInt('18446744073709551615');
       await token._mint(OWNER.either, longTokenId);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, longTokenId);
+      await token.approve(OWNER.caller, SPENDER.either, longTokenId);
       expect(await token.getApproved(longTokenId)).toEqual(SPENDER.either);
     });
 
     it('should normalize right-variant zero approval', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(ZERO_CONTRACT, TOKENID_1);
+      await token.approve(OWNER.caller, ZERO_CONTRACT, TOKENID_1);
 
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
     });
@@ -392,8 +378,7 @@ describe('NonFungibleToken', () => {
     });
 
     it('should get current approved spender', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(OWNER.either, TOKENID_1);
+      await token.approve(OWNER.caller, OWNER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(OWNER.either);
     });
 
@@ -405,18 +390,16 @@ describe('NonFungibleToken', () => {
   describe('setApprovalForAll', () => {
     it('should not approve zero address', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await expect(token.setApprovalForAll(ZERO_ACCOUNT, true)).rejects.toThrow(
-        'NonFungibleToken: invalid operator',
-      );
+      await expect(
+        token.setApprovalForAll(OWNER.caller, ZERO_ACCOUNT, true),
+      ).rejects.toThrow('NonFungibleToken: invalid operator');
     });
 
     it('should set operator', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -427,46 +410,46 @@ describe('NonFungibleToken', () => {
       await token._mint(OWNER.either, TOKENID_2);
       await token._mint(OWNER.either, TOKENID_3);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1);
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
 
-      await token.approve(OTHER.either, TOKENID_2);
+      await token.approve(SPENDER.caller, OTHER.either, TOKENID_2);
       expect(await token.getApproved(TOKENID_2)).toEqual(OTHER.either);
 
-      await token.approve(SPENDER.either, TOKENID_3);
+      await token.approve(SPENDER.caller, SPENDER.either, TOKENID_3);
       expect(await token.getApproved(TOKENID_3)).toEqual(SPENDER.either);
     });
 
     it('should revoke approval for all', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
 
-      await token.setApprovalForAll(SPENDER.either, false);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         false,
       );
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await expect(token.approve(SPENDER.either, TOKENID_1)).rejects.toThrow(
-        'NonFungibleToken: invalid approver',
-      );
+      await expect(
+        token.approve(SPENDER.caller, SPENDER.either, TOKENID_1),
+      ).rejects.toThrow('NonFungibleToken: invalid approver');
     });
 
     it('should set approval for all to same address multiple times', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await token.setApprovalForAll(SPENDER.either, true);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -476,8 +459,7 @@ describe('NonFungibleToken', () => {
       await token._mint(OWNER.either, TOKENID_1);
       await token._transfer(OWNER.either, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.setApprovalForAll(OTHER.either, true);
+      await token.setApprovalForAll(SPENDER.caller, OTHER.either, true);
       expect(await token.isApprovedForAll(SPENDER.either, OTHER.either)).toBe(
         true,
       );
@@ -485,10 +467,9 @@ describe('NonFungibleToken', () => {
 
     it('should set approval for all with multiple operators', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await token.setApprovalForAll(SPENDER.either, true);
-      await token.setApprovalForAll(OTHER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, OTHER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -500,9 +481,8 @@ describe('NonFungibleToken', () => {
     it('should set approval for all with very long token IDs', async () => {
       const longTokenId = BigInt('18446744073709551615');
       await token._mint(OWNER.either, longTokenId);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
 
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -518,8 +498,7 @@ describe('NonFungibleToken', () => {
 
     it('should return true if approval set', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -527,8 +506,7 @@ describe('NonFungibleToken', () => {
 
     it('should return correct result with non-canonical owner lookup', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
       const nonCanonical = {
         is_left: true,
@@ -543,8 +521,7 @@ describe('NonFungibleToken', () => {
 
     it('should return correct result with non-canonical operator lookup', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
       const nonCanonical = {
         is_left: true,
@@ -564,61 +541,86 @@ describe('NonFungibleToken', () => {
     });
 
     it('should not transfer to ContractAddress', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, SOME_CONTRACT, TOKENID_1),
+        token.transferFrom(
+          OWNER.caller,
+          OWNER.either,
+          SOME_CONTRACT,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: unsafe transfer');
     });
 
     it('should not transfer to zero address', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, ZERO_ACCOUNT, TOKENID_1),
+        token.transferFrom(OWNER.caller, OWNER.either, ZERO_ACCOUNT, TOKENID_1),
       ).rejects.toThrow('NonFungibleToken: invalid receiver');
     });
 
     it('should not transfer from zero address', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token.transferFrom(ZERO_ACCOUNT, SPENDER.either, TOKENID_1),
+        token.transferFrom(
+          OWNER.caller,
+          ZERO_ACCOUNT,
+          SPENDER.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: incorrect owner');
     });
 
     it('should not transfer from unauthorized', async () => {
-      await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, UNAUTHORIZED.either, TOKENID_1),
+        token.transferFrom(
+          UNAUTHORIZED.caller,
+          OWNER.either,
+          UNAUTHORIZED.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: insufficient approval');
     });
 
     it('should not transfer token that has not been minted', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, SPENDER.either, NON_EXISTENT_TOKEN),
+        token.transferFrom(
+          OWNER.caller,
+          OWNER.either,
+          SPENDER.either,
+          NON_EXISTENT_TOKEN,
+        ),
       ).rejects.toThrow('NonFungibleToken: nonexistent token');
     });
 
     it('should transfer token without approvers or operators', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.transferFrom(OWNER.either, RECIPIENT.either, TOKENID_1);
+      await token.transferFrom(
+        OWNER.caller,
+        OWNER.either,
+        RECIPIENT.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(RECIPIENT.either);
     });
 
     it('should transfer token via approved operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1);
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should transfer token via approvedForAll operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1);
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
     });
 
@@ -626,8 +628,12 @@ describe('NonFungibleToken', () => {
       await token._approve(SPENDER.either, TOKENID_1, OWNER.either);
       await token._setApprovalForAll(OWNER.either, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.transferFrom(OWNER.either, OWNER.either, TOKENID_1);
+      await token.transferFrom(
+        OWNER.caller,
+        OWNER.either,
+        OWNER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(OWNER.either);
       expect(await token.balanceOf(OWNER.either)).toEqual(1n);
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
@@ -637,24 +643,30 @@ describe('NonFungibleToken', () => {
     });
 
     it('should not transfer after approval revocation', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
-      await token.approve(ZERO_ACCOUNT, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, ZERO_ACCOUNT, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1),
+        token.transferFrom(
+          SPENDER.caller,
+          OWNER.either,
+          SPENDER.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: insufficient approval');
     });
 
     it('should not transfer after approval for all revocation', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
-      await token.setApprovalForAll(SPENDER.either, false);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, false);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
       await expect(
-        token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1),
+        token.transferFrom(
+          SPENDER.caller,
+          OWNER.either,
+          SPENDER.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: insufficient approval');
     });
 
@@ -662,15 +674,28 @@ describe('NonFungibleToken', () => {
       await token._mint(OWNER.either, TOKENID_2);
       await token._mint(OWNER.either, TOKENID_3);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
-      await token.approve(SPENDER.either, TOKENID_2);
-      await token.approve(SPENDER.either, TOKENID_3);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_2);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_3);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_1);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_2);
-      await token.transferFrom(OWNER.either, SPENDER.either, TOKENID_3);
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_2,
+      );
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_3,
+      );
 
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
       expect(await token.ownerOf(TOKENID_2)).toEqual(SPENDER.either);
@@ -681,39 +706,54 @@ describe('NonFungibleToken', () => {
       const longTokenId = BigInt('18446744073709551615');
       await token._mint(OWNER.either, longTokenId);
 
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, longTokenId);
+      await token.approve(OWNER.caller, SPENDER.either, longTokenId);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token.transferFrom(OWNER.either, SPENDER.either, longTokenId);
+      await token.transferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        longTokenId,
+      );
       expect(await token.ownerOf(longTokenId)).toEqual(SPENDER.either);
     });
 
     it('should revoke approval after transferFrom', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       await token._setApprovalForAll(OWNER.either, SPENDER.either, true);
 
-      await token.transferFrom(OWNER.either, OTHER.either, TOKENID_1);
+      await token.transferFrom(
+        OWNER.caller,
+        OWNER.either,
+        OTHER.either,
+        TOKENID_1,
+      );
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
       expect(
         await token._isAuthorized(OTHER.either, SPENDER.either, TOKENID_1),
       ).toBe(false);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
       await expect(
-        token.approve(UNAUTHORIZED.either, TOKENID_1),
+        token.approve(SPENDER.caller, UNAUTHORIZED.either, TOKENID_1),
       ).rejects.toThrow('NonFungibleToken: invalid approver');
       await expect(
-        token.transferFrom(OTHER.either, UNAUTHORIZED.either, TOKENID_1),
+        token.transferFrom(
+          SPENDER.caller,
+          OTHER.either,
+          UNAUTHORIZED.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: insufficient approval');
     });
 
     it('should store canonical zero after clearing approval via transfer', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token.transferFrom(OWNER.either, RECIPIENT.either, TOKENID_1);
+      await token.transferFrom(
+        OWNER.caller,
+        OWNER.either,
+        RECIPIENT.either,
+        TOKENID_1,
+      );
 
       // _update calls _approve(zeroAccount(), tokenId, zeroAccount()) internally,
       // which should store the left-variant zero
@@ -762,8 +802,7 @@ describe('NonFungibleToken', () => {
 
     it('should approve if auth is approved for all', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
       await token._approve(SPENDER.either, TOKENID_1, SPENDER.either);
       expect(await token.getApproved(TOKENID_1)).toEqual(SPENDER.either);
@@ -897,9 +936,13 @@ describe('NonFungibleToken', () => {
       // The stale approval satisfies `_isAuthorized`, so `_checkAuthorized`
       // passes on the zero owner. The transfer must die at the previous-owner
       // assert in `_unsafeTransferFrom` instead.
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
       await expect(
-        token.transferFrom(ZERO_ACCOUNT, SPENDER.either, NON_EXISTENT_TOKEN),
+        token.transferFrom(
+          SPENDER.caller,
+          ZERO_ACCOUNT,
+          SPENDER.either,
+          NON_EXISTENT_TOKEN,
+        ),
       ).rejects.toThrow('NonFungibleToken: nonexistent token');
 
       expect(await token._ownerOf(NON_EXISTENT_TOKEN)).toEqual(ZERO_ACCOUNT);
@@ -923,15 +966,13 @@ describe('NonFungibleToken', () => {
 
     it('should not throw if approved', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       await token._checkAuthorized(OWNER.either, SPENDER.either, TOKENID_1);
     });
 
     it('should not throw if approvedForAll', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       await token._checkAuthorized(OWNER.either, SPENDER.either, TOKENID_1);
     });
   });
@@ -942,16 +983,14 @@ describe('NonFungibleToken', () => {
     });
 
     it('should return true if spender is authorized', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(
         await token._isAuthorized(OWNER.either, SPENDER.either, TOKENID_1),
       ).toBe(true);
     });
 
     it('should return true if spender is authorized for all', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(
         await token._isAuthorized(OWNER.either, SPENDER.either, TOKENID_1),
       ).toBe(true);
@@ -988,8 +1027,7 @@ describe('NonFungibleToken', () => {
     });
 
     it('should return approved address', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(await token._getApproved(TOKENID_1)).toEqual(SPENDER.either);
     });
 
@@ -1009,8 +1047,7 @@ describe('NonFungibleToken', () => {
 
     it('should revoke operator approval', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
       expect(await token.isApprovedForAll(OWNER.either, SPENDER.either)).toBe(
         true,
       );
@@ -1161,8 +1198,7 @@ describe('NonFungibleToken', () => {
     });
 
     it('should clear approval when token is burned', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(SPENDER.either);
 
       await token._burn(TOKENID_1);
@@ -1193,8 +1229,7 @@ describe('NonFungibleToken', () => {
     });
 
     it('should burn after approval', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       await token._burn(TOKENID_1);
       expect(await token._ownerOf(TOKENID_1)).toEqual(ZERO_ACCOUNT);
       expect(await token._getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
@@ -1253,8 +1288,7 @@ describe('NonFungibleToken', () => {
 
     it('should revoke approval after _transfer', async () => {
       await token._mint(OWNER.either, TOKENID_1);
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       await token._transfer(OWNER.either, OTHER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
     });
@@ -1358,8 +1392,7 @@ describe('NonFungibleToken', () => {
     });
 
     it('should revoke approval after _unsafeTransfer', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
       await token._unsafeTransfer(OWNER.either, OTHER.either, TOKENID_1);
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
     });
@@ -1394,42 +1427,62 @@ describe('NonFungibleToken', () => {
     });
 
     it('should transfer to ContractAddress', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token._unsafeTransferFrom(OWNER.either, SOME_CONTRACT, TOKENID_1);
+      await token._unsafeTransferFrom(
+        OWNER.caller,
+        OWNER.either,
+        SOME_CONTRACT,
+        TOKENID_1,
+      );
     });
 
     it('should not transfer to zero address (accountId)', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token._unsafeTransferFrom(OWNER.either, ZERO_ACCOUNT, TOKENID_1),
+        token._unsafeTransferFrom(
+          OWNER.caller,
+          OWNER.either,
+          ZERO_ACCOUNT,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: invalid receiver');
     });
 
     it('should not transfer to zero address (contract)', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token._unsafeTransferFrom(OWNER.either, ZERO_CONTRACT, TOKENID_1),
+        token._unsafeTransferFrom(
+          OWNER.caller,
+          OWNER.either,
+          ZERO_CONTRACT,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: invalid receiver');
     });
 
     it('should not transfer from zero address', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
-        token._unsafeTransferFrom(ZERO_ACCOUNT, SPENDER.either, TOKENID_1),
+        token._unsafeTransferFrom(
+          OWNER.caller,
+          ZERO_ACCOUNT,
+          SPENDER.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: incorrect owner');
     });
 
     it('unapproved operator should not transfer', async () => {
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
       await expect(
-        token._unsafeTransferFrom(OWNER.either, UNAUTHORIZED.either, TOKENID_1),
+        token._unsafeTransferFrom(
+          SPENDER.caller,
+          OWNER.either,
+          UNAUTHORIZED.either,
+          TOKENID_1,
+        ),
       ).rejects.toThrow('NonFungibleToken: insufficient approval');
     });
 
     it('should not transfer token that has not been minted', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
       await expect(
         token._unsafeTransferFrom(
+          OWNER.caller,
           OWNER.either,
           SPENDER.either,
           NON_EXISTENT_TOKEN,
@@ -1438,74 +1491,237 @@ describe('NonFungibleToken', () => {
     });
 
     it('should transfer token to spender via approved operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token._unsafeTransferFrom(OWNER.either, SPENDER.either, TOKENID_1);
+      await token._unsafeTransferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should transfer token to ContractAddress via approved operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token._unsafeTransferFrom(OWNER.either, SOME_CONTRACT, TOKENID_1);
+      await token._unsafeTransferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SOME_CONTRACT,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SOME_CONTRACT);
     });
 
     it('should transfer token to spender via approvedForAll operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token._unsafeTransferFrom(OWNER.either, SPENDER.either, TOKENID_1);
+      await token._unsafeTransferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should transfer token to ContractAddress via approvedForAll operator', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.setApprovalForAll(SPENDER.either, true);
+      await token.setApprovalForAll(OWNER.caller, SPENDER.either, true);
 
-      await token.privateState.injectSecretKey(SPENDER.secretKey);
-      await token._unsafeTransferFrom(OWNER.either, SOME_CONTRACT, TOKENID_1);
+      await token._unsafeTransferFrom(
+        SPENDER.caller,
+        OWNER.either,
+        SOME_CONTRACT,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SOME_CONTRACT);
     });
 
     it('should revoke approval after _unsafeTransferFrom', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-      await token.approve(SPENDER.either, TOKENID_1);
+      await token.approve(OWNER.caller, SPENDER.either, TOKENID_1);
 
-      await token._unsafeTransferFrom(OWNER.either, OTHER.either, TOKENID_1);
+      await token._unsafeTransferFrom(
+        OWNER.caller,
+        OWNER.either,
+        OTHER.either,
+        TOKENID_1,
+      );
       expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
     });
 
     it('should handle non-canonical fromAddress', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-
       const nonCanonical = {
         is_left: true,
         left: OWNER.accountId,
         right: utils.encodeToAddress('JUNK_DATA'),
       };
 
-      await token._unsafeTransferFrom(nonCanonical, SPENDER.either, TOKENID_1);
+      await token._unsafeTransferFrom(
+        OWNER.caller,
+        nonCanonical,
+        SPENDER.either,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SPENDER.either);
     });
 
     it('should canonicalize contract address recipient', async () => {
-      await token.privateState.injectSecretKey(OWNER.secretKey);
-
       const nonCanonical = {
         is_left: false,
         left: new Uint8Array(32).fill(1),
         right: SOME_CONTRACT.right,
       };
 
-      await token._unsafeTransferFrom(OWNER.either, nonCanonical, TOKENID_1);
+      await token._unsafeTransferFrom(
+        OWNER.caller,
+        OWNER.either,
+        nonCanonical,
+        TOKENID_1,
+      );
       expect(await token.ownerOf(TOKENID_1)).toEqual(SOME_CONTRACT);
       expect(await token.balanceOf(SOME_CONTRACT)).toEqual(1n);
+    });
+  });
+
+  // Callers no authenticator produces: zero, non-canonical and contract.
+  describe('abnormal callers', () => {
+    type Identifier = Either<Uint8Array, ContractAddress>;
+
+    const bytesOf = (byte: number) => new Uint8Array(32).fill(byte);
+
+    const userAccount = (
+      key: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: true,
+      left: key,
+      right: { bytes: inactive },
+    });
+
+    const contractAccount = (
+      address: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: false,
+      left: inactive,
+      right: { bytes: address },
+    });
+
+    const callerOf = (account: Identifier): Caller => ({ identifier: account });
+
+    const ALICE = userAccount(bytesOf(1));
+    const BOB = userAccount(bytesOf(2));
+    const MALLORY = userAccount(bytesOf(3));
+    const CONTRACT = contractAccount(bytesOf(7));
+
+    const NON_CANONICAL_ZERO = userAccount(zeroBytes, bytesOf(9));
+    const NON_CANONICAL_ALICE = userAccount(bytesOf(1), bytesOf(9));
+
+    const ZERO_CALLERS: [string, Identifier][] = [
+      ['the zero account', ZERO_ACCOUNT],
+      ['the contract-arm zero account', ZERO_CONTRACT],
+      ['a non-canonical zero account', NON_CANONICAL_ZERO],
+    ];
+
+    const INVALID_CALLER = 'NonFungibleToken: invalid caller';
+    const INVALID_OWNER = 'NonFungibleToken: invalid owner';
+    const INSUFFICIENT_APPROVAL = 'NonFungibleToken: insufficient approval';
+
+    beforeEach(async () => {
+      token = await NonFungibleTokenSimulator.create(NAME, SYMBOL, INIT);
+      await token._mint(ALICE, TOKENID_1);
+    });
+
+    const expectUnchanged = async () => {
+      expect(await token.ownerOf(TOKENID_1)).toEqual(ALICE);
+      expect(await token.getApproved(TOKENID_1)).toEqual(ZERO_ACCOUNT);
+      expect(await token.balanceOf(ALICE)).toEqual(1n);
+      expect(await token.balanceOf(MALLORY)).toEqual(0n);
+    };
+
+    describe.each(ZERO_CALLERS)('when the caller is %s', (_, account) => {
+      const caller = callerOf(account);
+
+      it('should fail approve', async () => {
+        await expect(token.approve(caller, MALLORY, TOKENID_1)).rejects.toThrow(
+          INVALID_CALLER,
+        );
+        await expectUnchanged();
+      });
+
+      it('should fail transferFrom', async () => {
+        await expect(
+          token.transferFrom(caller, ALICE, MALLORY, TOKENID_1),
+        ).rejects.toThrow(INVALID_CALLER);
+        await expectUnchanged();
+      });
+
+      it('should fail _unsafeTransferFrom', async () => {
+        await expect(
+          token._unsafeTransferFrom(caller, ALICE, MALLORY, TOKENID_1),
+        ).rejects.toThrow(INVALID_CALLER);
+        await expectUnchanged();
+      });
+
+      it('should fail setApprovalForAll', async () => {
+        await expect(
+          token.setApprovalForAll(caller, MALLORY, true),
+        ).rejects.toThrow(INVALID_OWNER);
+        expect(await token.isApprovedForAll(account, MALLORY)).toBe(false);
+        await expectUnchanged();
+      });
+    });
+
+    describe('when the owner calls with a non-zero inactive arm', () => {
+      const caller = callerOf(NON_CANONICAL_ALICE);
+
+      it('should approve as the owner', async () => {
+        await token.approve(caller, BOB, TOKENID_1);
+        expect(await token.getApproved(TOKENID_1)).toEqual(BOB);
+      });
+
+      it('should set an operator for the owner', async () => {
+        await token.setApprovalForAll(caller, BOB, true);
+        expect(await token.isApprovedForAll(ALICE, BOB)).toBe(true);
+      });
+
+      it('should transfer the token with transferFrom', async () => {
+        await token.transferFrom(caller, ALICE, BOB, TOKENID_1);
+        expect(await token.ownerOf(TOKENID_1)).toEqual(BOB);
+        expect(await token.balanceOf(ALICE)).toEqual(0n);
+        expect(await token.balanceOf(BOB)).toEqual(1n);
+      });
+
+      it('should transfer the token with _unsafeTransferFrom', async () => {
+        await token._unsafeTransferFrom(caller, ALICE, BOB, TOKENID_1);
+        expect(await token.ownerOf(TOKENID_1)).toEqual(BOB);
+        expect(await token.balanceOf(ALICE)).toEqual(0n);
+        expect(await token.balanceOf(BOB)).toEqual(1n);
+      });
+    });
+
+    describe('when the caller is a contract identifier', () => {
+      const caller = callerOf(CONTRACT);
+
+      beforeEach(async () => {
+        await token._unsafeMint(CONTRACT, TOKENID_2);
+      });
+
+      it('should transfer a token it owns', async () => {
+        await token.transferFrom(caller, CONTRACT, BOB, TOKENID_2);
+        expect(await token.ownerOf(TOKENID_2)).toEqual(BOB);
+        expect(await token.balanceOf(CONTRACT)).toEqual(0n);
+        expect(await token.balanceOf(BOB)).toEqual(1n);
+      });
+
+      it("should fail to transfer another account's token", async () => {
+        await expect(
+          token.transferFrom(caller, ALICE, BOB, TOKENID_1),
+        ).rejects.toThrow(INSUFFICIENT_APPROVAL);
+        expect(await token.ownerOf(TOKENID_1)).toEqual(ALICE);
+        expect(await token.balanceOf(BOB)).toEqual(0n);
+      });
     });
   });
 });
@@ -1522,11 +1738,11 @@ const circuitsToFail: FailingCircuits[] = [
   ['balanceOf', [OWNER.either]],
   ['ownerOf', [TOKENID_1]],
   ['tokenURI', [TOKENID_1]],
-  ['approve', [OWNER.either, TOKENID_1]],
+  ['approve', [OWNER.caller, OWNER.either, TOKENID_1]],
   ['getApproved', [TOKENID_1]],
-  ['setApprovalForAll', [SPENDER.either, true]],
+  ['setApprovalForAll', [OWNER.caller, SPENDER.either, true]],
   ['isApprovedForAll', [OWNER.either, SPENDER.either]],
-  ['transferFrom', [OWNER.either, RECIPIENT.either, TOKENID_1]],
+  ['transferFrom', [OWNER.caller, OWNER.either, RECIPIENT.either, TOKENID_1]],
   ['_requireOwned', [TOKENID_1]],
   ['_ownerOf', [TOKENID_1]],
   ['_approve', [OWNER.either, TOKENID_1, SPENDER.either]],
@@ -1539,7 +1755,10 @@ const circuitsToFail: FailingCircuits[] = [
   ['_burn', [TOKENID_1]],
   ['_transfer', [OWNER.either, RECIPIENT.either, TOKENID_1]],
   ['_setTokenURI', [TOKENID_1, EMPTY_URI]],
-  ['_unsafeTransferFrom', [OWNER.either, RECIPIENT.either, TOKENID_1]],
+  [
+    '_unsafeTransferFrom',
+    [OWNER.caller, OWNER.either, RECIPIENT.either, TOKENID_1],
+  ],
   ['_unsafeTransfer', [OWNER.either, RECIPIENT.either, TOKENID_1]],
   ['_unsafeMint', [OWNER.either, TOKENID_1]],
 ];
@@ -1571,26 +1790,5 @@ describe('NonFungibleTokenSimulator wiring', () => {
     const sim = await NonFungibleTokenSimulator.create(NAME, SYMBOL, INIT);
 
     expect(await sim.getPublicState()).toStrictEqual({});
-  });
-
-  describe('privateState getCurrentSecretKey', () => {
-    it('should return the injected secret key', async () => {
-      const sim = await NonFungibleTokenSimulator.create(NAME, SYMBOL, INIT);
-      await sim.privateState.injectSecretKey(OWNER.secretKey);
-
-      expect(await sim.privateState.getCurrentSecretKey()).toEqual(
-        OWNER.secretKey,
-      );
-    });
-
-    it('should throw when the secret key is undefined', async () => {
-      const sim = await NonFungibleTokenSimulator.create(NAME, SYMBOL, INIT, {
-        privateState: { secretKey: undefined as unknown as Uint8Array },
-      });
-
-      await expect(sim.privateState.getCurrentSecretKey()).rejects.toThrow(
-        'Missing secret key',
-      );
-    });
   });
 });

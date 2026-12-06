@@ -3,15 +3,18 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   type ContractAddress,
   type Either,
   ledger,
   Contract as MockOwnable,
-} from '../../../../artifacts/MockOwnable/contract/index.js';
-import {
-  OwnablePrivateState,
-  OwnableWitnesses,
-} from '../witnesses/OwnableWitnesses.js';
+} from '../../../../artifacts/access/test/mocks/MockOwnable/contract/index.js';
+
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type OwnablePrivateState = Record<string, never>;
+export const OwnablePrivateState: OwnablePrivateState = {};
+export const OwnableWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -30,7 +33,7 @@ const OwnableSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockOwnable<OwnablePrivateState>(witnesses),
-  defaultPrivateState: () => OwnablePrivateState.generate(),
+  defaultPrivateState: () => OwnablePrivateState,
   contractArgs: (initialOwner, isInit) => [initialOwner, isInit],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => OwnableWitnesses(),
@@ -39,6 +42,9 @@ const OwnableSimulatorBase = createSimulator<
 
 /**
  * Ownable Simulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller is an argument: a spec acts as any account by passing it.
  */
 export class OwnableSimulator extends OwnableSimulatorBase {
   static async create(
@@ -55,6 +61,7 @@ export class OwnableSimulator extends OwnableSimulatorBase {
       options,
     ) as Promise<OwnableSimulator>;
   }
+
   /**
    * @description Returns the current contract owner.
    * @returns The contract owner.
@@ -65,39 +72,45 @@ export class OwnableSimulator extends OwnableSimulatorBase {
 
   /**
    * @description Transfers ownership of the contract to `newOwner`.
+   * @param caller - The caller to act as.
    * @param newOwner - The new owner.
    */
   public transferOwnership(
+    caller: Caller,
     newOwner: Either<Uint8Array, ContractAddress>,
   ): Promise<[]> {
-    return this.circuits.impure.transferOwnership(newOwner);
+    return this.circuits.impure.transferOwnership(caller, newOwner);
   }
 
   /**
    * @description Unsafe variant of `transferOwnership`.
+   * @param caller - The caller to act as.
    * @param newOwner - The new owner.
    */
   public _unsafeTransferOwnership(
+    caller: Caller,
     newOwner: Either<Uint8Array, ContractAddress>,
   ): Promise<[]> {
-    return this.circuits.impure._unsafeTransferOwnership(newOwner);
+    return this.circuits.impure._unsafeTransferOwnership(caller, newOwner);
   }
 
   /**
    * @description Leaves the contract without an owner.
    * It will not be possible to call `assertOnlyOnwer` circuits anymore.
    * Can only be called by the current owner.
+   * @param caller - The caller to act as.
    */
-  public renounceOwnership(): Promise<[]> {
-    return this.circuits.impure.renounceOwnership();
+  public renounceOwnership(caller: Caller): Promise<[]> {
+    return this.circuits.impure.renounceOwnership(caller);
   }
 
   /**
-   * @description Throws if called by any account other than the owner.
+   * @description Throws if `caller` is not the owner.
    * Use this to restrict access of specific circuits to the owner.
+   * @param caller - The caller to act as.
    */
-  public assertOnlyOwner(): Promise<[]> {
-    return this.circuits.impure.assertOnlyOwner();
+  public assertOnlyOwner(caller: Caller): Promise<[]> {
+    return this.circuits.impure.assertOnlyOwner(caller);
   }
 
   /**
@@ -120,29 +133,6 @@ export class OwnableSimulator extends OwnableSimulatorBase {
   ): Promise<[]> {
     return this.circuits.impure._unsafeUncheckedTransferOwnership(newOwner);
   }
-
-  public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (newSK: Uint8Array): Promise<OwnablePrivateState> =>
-      this.updatePrivateState(OwnablePrivateState.withSecretKey(newSK)),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return Uint8Array.from(sk);
-    },
-  };
 }
+
+export type { Caller, ContractAddress, Either };

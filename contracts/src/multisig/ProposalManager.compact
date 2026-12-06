@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (multisig/ProposalManager.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (multisig/ProposalManager.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module ProposalManager
@@ -74,7 +74,7 @@ module ProposalManager {
    * @notice `_proposals` is exported ledger state and readable without a proof.
    * An off-chain reader takes `status` as stored and, when it is `Active`,
    * compares `expiry` with the current block time. A state-reading accessor
-   * will be revisited once contract-to-contract interactions are available.
+   * will be revisited once this library migrates to contract-to-contract calls.
    */
   export struct Proposal {
     to: Recipient,
@@ -240,7 +240,7 @@ module ProposalManager {
    * - Proposal `status` must be `Active`.
    * - Proposal must not have expired.
    *
-   * @constraints k=7, rows=103
+   * @constraints k=7, rows=111
    *
    * @param {Uint<64>} id - The proposal ID.
    *
@@ -297,7 +297,7 @@ module ProposalManager {
    * - `amount` must be greater than 0.
    * - `expiry` must be in the future.
    *
-   * @constraints k=10, rows=883
+   * @constraints k=9, rows=401
    *
    * @param {Recipient} to - The recipient (constructed via helper circuits).
    * @param {Bytes<32>} color - The token color.
@@ -449,7 +449,7 @@ module ProposalManager {
    * current block time decide between `Active` and `Expired`. Returns
    * `Inactive` for an id that was never created rather than failing.
    *
-   * @constraints k=9, rows=252
+   * @constraints k=8, rows=136
    *
    * @param {Uint<64>} id - The proposal ID.
    *

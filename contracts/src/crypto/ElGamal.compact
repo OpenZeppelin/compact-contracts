@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (crypto/ElGamal.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (crypto/ElGamal.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module ElGamal
@@ -72,8 +72,9 @@ pragma language_version >= 0.26.0;
  * masking (the plaintext is exposed), and the identity is a valid subgroup
  * point so the runtime subgroup guarantee does NOT catch it. The identity is
  * the affine point `(0, 1)`, constructed as `ecMulGenerator(0)` throughout, and
- * point equality compares affine coordinates. `encryptPoint` therefore asserts
- * `pk != identity`, and every encryption path routes through it, so
+ * point equality compares affine coordinates. `encryptPoint`
+ * therefore takes its mask from `crypto/Ecdh`'s `deriveShared`, which rejects
+ * an identity `pk`, and every encryption path routes through it, so
  * confidentiality is protected regardless of the importer. An importing
  * module MAY additionally reject an identity `pk` where keys enter the system
  * (e.g. at registration) to fail fast with a clear error rather than at first
@@ -92,10 +93,10 @@ pragma language_version >= 0.26.0;
  * transition. A holder of the `ek` CAN prove a ciphertext opens under their key
  * (`assertDecryptsTo`); `assertKeyPair` only binds `ek` to `pk`.
  *
- * @dev Randomness. `encryptPoint` asserts `r != 0` — like `pk = identity`,
- * `r = 0` zeros the mask (`r*pk = O`), yielding the non-hiding `(O, m)`; it is
- * the unique mask-zeroing randomness, so the two asserts together guarantee a
- * non-trivial mask. The remaining obligations the circuit CANNOT enforce:
+ * @dev Randomness. `r = 0` zeros the mask (`r*pk = O`), yielding the
+ * non-hiding `(O, m)`; `deriveShared` rejects it as a zero ephemeral, so
+ * together with the identity-`pk` guard the mask is always non-trivial. The
+ * remaining obligations the circuit CANNOT enforce:
  * every `r` MUST be a valid Jubjub scalar (`< ℓ`, the subgroup order; larger
  * values fault `ecMul`), and MUST be fresh and secret. Reusing an `r` under the
  * same `pk` leaks the difference of the two plaintexts (`c1` collides, so
@@ -108,9 +109,26 @@ pragma language_version >= 0.26.0;
  * enumerate that among its own disclosures. A zero reached by homomorphic
  * subtraction is randomized only when the inputs' randomizers differ: `sub(ct,
  * ct)` cancels both components and yields `(O, O)` again.
+ *
+ * @dev ZKIR v3 key generation. The `zkir-v3` binary shipped with toolchain
+ * 0.36.0 enables its Jubjub gadget only for a circuit whose inputs include a
+ * `JubjubScalar` or a `JubjubPoint`: a circuit argument, a witness value or a
+ * ledger read. An exported circuit that only produces points or scalars from
+ * bytes, through `secretToScalar`, `derivePk`, `expandRandomness` or
+ * `encryptZero`, has no such input and fails key generation with
+ * `ZkStdLibArch must enable jubjub`
+ * ([LFDT-Minokawa/compact#616](https://github.com/LFDT-Minokawa/compact/issues/616)).
+ * For key setup, take the derived key as an argument and check it with
+ * `assertKeyPair` rather than deriving and storing it;
+ * `ConfidentialFungibleToken.registerWithKey` is the worked example. An
+ * otherwise unused `JubjubScalar` argument or witness value also suffices.
+ * Nothing in this module can change the outcome: the inputs that matter are
+ * the exported circuit's, not this module's.
  */
 module ElGamal {
   import CompactStandardLibrary;
+
+  import "./Ecdh" prefix Ecdh_;
 
   // ---------------------------------------------------------------------------
   // Types
@@ -136,7 +154,7 @@ module ElGamal {
    *
    * @dev Domain separation here is load-bearing, not cosmetic. This output is
    * the private key protecting every ciphertext held under an account. Public
-   * account identifiers derived from `Utils.computeAccountId`, for example,
+   * account identifiers derived without a domain tag, for example,
    * are computed as `persistentHash([secretKey])`, and that identifier
    * is stored in the clear as a ledger map key. Untagged, this circuit
    * would compute that same hash, so a secret used in both roles would
@@ -153,6 +171,12 @@ module ElGamal {
    * tag means reproducing this output through `expandRandomness` would require
    * passing the domain constant as the *seed*. Do not normalise the orderings.
    *
+   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
+   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
+   * argument, witness value or ledger read, fails key generation with
+   * `ZkStdLibArch must enable jubjub`. See the module header and
+   * `ConfidentialFungibleToken.registerWithKey`.
+   *
    * @param secret - The 32-byte secret to map.
    * @return A valid Jubjub scalar.
    */
@@ -168,6 +192,12 @@ module ElGamal {
    * @description Derives the ElGamal public key `pk = g^secretToScalar(ek)`
    * from a secret `ek`.
    *
+   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
+   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
+   * argument, witness value or ledger read, fails key generation with
+   * `ZkStdLibArch must enable jubjub`. See the module header and
+   * `ConfidentialFungibleToken.registerWithKey`.
+   *
    * @param ek - The 32-byte encryption secret.
    * @return The corresponding public key point.
    */
@@ -181,6 +211,12 @@ module ElGamal {
    * distinct randomness values within one circuit invocation. Distinct tags
    * always produce distinct outputs (collision resistance of the hash); the
    * caller is responsible for using distinct tags.
+   *
+   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
+   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
+   * argument, witness value or ledger read, fails key generation with
+   * `ZkStdLibArch must enable jubjub`. See the module header and
+   * `ConfidentialFungibleToken.registerWithKey`.
    *
    * @param seed - The seed to expand.
    * @param tag - A 32-byte tag distinguishing this expansion from its siblings.
@@ -206,6 +242,12 @@ module ElGamal {
    * encryption. It is publicly recognizable, so a slot holding `encryptZero` is
    * distinguishable as zero by construction (never written, or reset to it).
    * Rerandomize (or credit with fresh `r`) before treating it as private.
+   *
+   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
+   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
+   * argument, witness value or ledger read, fails key generation with
+   * `ZkStdLibArch must enable jubjub`. See the module header and
+   * `ConfidentialFungibleToken.registerWithKey`.
    */
   export pure circuit encryptZero(): Ciphertext {
     const id = ecMulGenerator(0 as JubjubScalar);
@@ -237,12 +279,10 @@ module ElGamal {
    * @return The ciphertext `(g^r, pk^r * m)`.
    */
   export pure circuit encryptPoint(pk: JubjubPoint, m: JubjubPoint, r: JubjubScalar): Ciphertext {
-    assert(pk != ecMulGenerator(0 as JubjubScalar), "ElGamal: identity pk");
-    assert(r != 0 as JubjubScalar, "ElGamal: zero randomness");
-    const c1 = ecMulGenerator(r);
-    const mask = ecMul(pk, r);
-    const c2 = ecAdd(mask, m);
-    return Ciphertext { c1: c1, c2: c2 };
+    // The weak-input guards come from `deriveShared`, not repeated here.
+    const shared = Ecdh_deriveShared(pk, r);
+    const c2 = ecAdd(shared.sShared, m);
+    return Ciphertext { c1: shared.ephemeralPk, c2: c2 };
   }
 
   /**

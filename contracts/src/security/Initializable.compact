@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (security/Initializable.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (security/Initializable.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module Initializable
@@ -49,7 +49,7 @@ module Initializable {
   /**
    * @description Asserts that the contract has been initialized, throwing an error if not.
    *
-   * @constraints k=6, rows=25
+   * @constraints k=6, rows=35
    *
    * Requirements:
    *
@@ -64,7 +64,7 @@ module Initializable {
   /**
    * @description Asserts that the contract has not been initialized, throwing an error if it has.
    *
-   * @constraints k=6, rows=28
+   * @constraints k=6, rows=37
    *
    * Requirements:
    *

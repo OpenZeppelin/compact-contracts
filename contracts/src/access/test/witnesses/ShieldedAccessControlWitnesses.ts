@@ -3,7 +3,6 @@
 // off-chain tests. Not shipped as a consumable artifact. Production
 // consumers must author and audit their own witnesses.
 
-import { getRandomValues } from 'node:crypto';
 import type {
   MerkleTreePath,
   WitnessContext,
@@ -15,14 +14,6 @@ import type {
  * @template P - The private state type.
  */
 export interface IShieldedAccessControlWitnesses<L, P> {
-  /**
-   * Returns the user's secret key from the private state.
-   * The same key is used across all roles within a contract instance.
-   * @param context - The witness context containing the private state.
-   * @returns A tuple of the private state and the secret key as a Uint8Array.
-   */
-  wit_secretKey(context: WitnessContext<L, P>): [P, Uint8Array];
-
   /**
    * Returns a Merkle tree path for a given role commitment.
    * @param context - The witness context containing the private state and ledger.
@@ -36,43 +27,21 @@ export interface IShieldedAccessControlWitnesses<L, P> {
 }
 
 /**
- * @description Represents the private state of a Shielded AccessControl contract.
- * Contains a single secret key used to derive the user's account identifier.
- * The same key is used across all roles within a contract instance.
+ * @description The private state of a Shielded AccessControl contract. The
+ * module's one witness reads the public ledger, so the module keeps none. A
+ * contract that composes it with an authenticator supplies its own.
  */
-export type ShieldedAccessControlPrivateState = {
-  /** @description A 32-byte secret key used to derive the shielded account identifier. */
-  secretKey: Uint8Array;
-};
+export type ShieldedAccessControlPrivateState = Record<string, never>;
 
 /**
  * @description Utility object for managing the private state of a Shielded AccessControl contract.
  */
 export const ShieldedAccessControlPrivateState = {
   /**
-   * @description Generates a new private state with a cryptographically random secret key.
+   * @description Generates a new, empty private state.
    * @returns A fresh ShieldedAccessControlPrivateState instance.
    */
-  generate: (): ShieldedAccessControlPrivateState => ({
-    secretKey: new Uint8Array(getRandomValues(Buffer.alloc(32))),
-  }),
-
-  /**
-   * @description Creates a new private state with a user-defined secret key.
-   * Useful for deterministic key generation in testing or advanced use cases.
-   *
-   * @param sk - The 32-byte secret key to use.
-   * @returns A fresh ShieldedAccessControlPrivateState instance with the provided key.
-   *
-   * @example
-   * ```typescript
-   * const deterministicKey = myDeterministicScheme(...);
-   * const privateState = ShieldedAccessControlPrivateState.withSecretKey(deterministicKey);
-   * ```
-   */
-  withSecretKey: (sk: Uint8Array): ShieldedAccessControlPrivateState => ({
-    secretKey: sk,
-  }),
+  generate: (): ShieldedAccessControlPrivateState => ({}),
 
   /**
    * @description Returns the Merkle tree path for a given role commitment, or a default
@@ -104,21 +73,19 @@ export const ShieldedAccessControlPrivateState = {
 
 /**
  * @description Factory function creating witness implementations for Shielded AccessControl operations.
- * @returns An object implementing the Witnesses interface for ShieldedAccessControlPrivateState.
+ * @template L - The ledger type.
+ * @template P - The private state type. The witness passes it through
+ * untouched, so a composing contract can use its own.
+ * @returns An object implementing the Witnesses interface.
  */
 export const ShieldedAccessControlWitnesses = <
   L,
->(): IShieldedAccessControlWitnesses<L, ShieldedAccessControlPrivateState> => ({
-  wit_secretKey(
-    context: WitnessContext<L, ShieldedAccessControlPrivateState>,
-  ): [ShieldedAccessControlPrivateState, Uint8Array] {
-    return [context.privateState, context.privateState.secretKey];
-  },
-
+  P = ShieldedAccessControlPrivateState,
+>(): IShieldedAccessControlWitnesses<L, P> => ({
   wit_getRoleCommitmentPath(
-    context: WitnessContext<L, ShieldedAccessControlPrivateState>,
+    context: WitnessContext<L, P>,
     roleCommitment: Uint8Array,
-  ): [ShieldedAccessControlPrivateState, MerkleTreePath<Uint8Array>] {
+  ): [P, MerkleTreePath<Uint8Array>] {
     return [
       context.privateState,
       ShieldedAccessControlPrivateState.getRoleCommitmentPath<L>(

@@ -1,0 +1,49 @@
+// TEST-ONLY. Wraps each ConfidentialNoteFungibleToken circuit 1:1, at depth 32
+// with `Field` owner keys. The building blocks are ungated, so re-exporting them
+// is a permissionless mint and spend. DO NOT deploy this mock.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
+
+export { Core_Note }
+
+export { Core__commitments, Core__nullifiers, Core__issuedNonces };
+
+export circuit _mint(recipientPk: Field, value: Uint<128>, secretSeed: Bytes<32>): Core_Note {
+  return Core__mint(recipientPk, value, secretSeed);
+}
+
+export circuit _mintNote(note: Core_Note, ownerPk: Field): [] {
+  return Core__mintNote(note, ownerPk);
+}
+
+export circuit _burn(
+                 spenderPk: Field,
+                 value: Uint<128>,
+                 note: Core_Note,
+                 path: Vector<32, MerkleTreePathEntry>,
+                 secretSeed: Bytes<32>
+                 ): Core_Note {
+  return Core__burn(spenderPk, value, note, path, secretSeed);
+}
+
+export circuit _consumeNote(
+                 note: Core_Note,
+                 ownerPk: Field,
+                 path: Vector<32, MerkleTreePathEntry>
+                 ): [] {
+  return Core__consumeNote(note, ownerPk, path);
+}
+
+export circuit _transfer(
+                 spenderPk: Field,
+                 recipientPk: Field,
+                 value: Uint<128>,
+                 note: Core_Note,
+                 path: Vector<32, MerkleTreePathEntry>,
+                 secretSeed: Bytes<32>
+                 ): [Core_Note, Core_Note] {
+  return Core__transfer(spenderPk, recipientPk, value, note, path, secretSeed);
+}

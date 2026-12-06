@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (access/Ownable.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (access/Ownable.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module Ownable
@@ -10,16 +10,8 @@ pragma language_version >= 0.26.0;
  * that can be granted exclusive access to specific circuits.
  * This approach is perfectly reasonable for contracts that have a single administrative user.
  *
- * Authorization is based on a witness-derived identity scheme. The owner proves knowledge
- * of a secret key by injecting it via the `wit_OwnableSK` witness. The module computes
- * an account identifier as `persistentHash(secretKey)` which is a commitment that hides the key
- * while providing a stable, pseudonymous on-chain identity.
- *
- * Because the account identifier is `H(secretKey)` with no per-deployment salt or domain
- * separator, the same secret key produces the same identity across all contracts. This is
- * intentional. It provides a linkable pseudonymous identity analogous to Solidity's
- * `msg.sender`. Users who desire cross-contract unlinkability can use different secret keys
- * per contract at the wallet layer.
+ * This module derives no caller. Every authenticating circuit takes a
+ * `Caller`, see `Caller` in the `Identifier` module.
  *
  * The initial owner must be set by using the `initialize` circuit during construction.
  * This can later be changed with `transferOwnership`.
@@ -28,18 +20,17 @@ pragma language_version >= 0.26.0;
  * through the main transfer circuits (`transferOwnership` and `_transferOwnership`).
  * In other words, ownership transfers to contract addresses are disallowed through these
  * circuits.
- * This is because Compact currently does not support contract-to-contract calls which means
- * if a contract is granted ownership, the owner contract cannot directly call the protected
- * circuit.
+ * This is because this library has not yet migrated to contract-to-contract calls, which means
+ * a contract granted ownership cannot directly call the protected circuit.
  *
  * @notice This module does offer experimental circuits that allow ownership to be granted
  * to contract addresses (`_unsafeTransferOwnership` and `_unsafeUncheckedTransferOwnership`).
  * Note that the circuit names are very explicit ("unsafe") with these experimental circuits.
- * Until contract-to-contract calls are supported, there is no direct way for a contract
+ * Until this library migrates to contract-to-contract calls, there is no direct way for a contract
  * to authenticate as an owner.
  *
- * @notice The unsafe circuits are planned to become deprecated once contract-to-contract calls
- * are supported.
+ * @notice The unsafe circuits are planned to become deprecated once this library migrates to
+ * contract-to-contract calls.
  *
  * @dev Migration plan (safe -> C2C-capable ownership transfers)
  *
@@ -51,8 +42,8 @@ pragma language_version >= 0.26.0;
  * which is the only kind of upgrade the CMA supports. Widening the type later would instead force
  * a ledger-layout rewrite, which the CMA cannot perform.
  *
- * When C2C lands, an already-deployed contract migrates without changing its address or ledger
- * state:
+ * When the C2C migration lands, an already-deployed contract migrates without changing its address
+ * or ledger state:
  *
  * - Minor release: mark `_unsafeTransferOwnership` (and `_unsafeUncheckedTransferOwnership`)
  *   deprecated (and emit a warning if possible); keep their implementation intact so existing
@@ -74,17 +65,17 @@ pragma language_version >= 0.26.0;
  * ownership changes flow.
  *
  * @dev Security Considerations:
- * - The `secretKey` must be kept private. Loss of the key prevents the owner
- *   from proving ownership. Key exposure allows impersonation.
- * - It is strongly recommended to use cryptographically secure random values for the secret key
- *   (e.g., `crypto.getRandomValues()`). Weak or predictable keys can be brute-forced.
- * - The `secretKey` is provided via the `wit_OwnableSK` witness. As with all witnesses,
- *   the contract must not assume that the witness implementation matches the developer's code.
- *   Any DApp may provide any implementation. The ZK proof system constrains what values
- *   can produce valid proofs.
+ * - Credential requirements, and the effect of a lost or leaked credential, are documented
+ *   in the authenticator the contract composes.
+ * - The owner check trusts the `caller` it is given. Produce it with an authenticator
+ *   inside the composing circuit. An exported circuit that accepts a caller lets the
+ *   transaction sender choose who passes the check.
  */
 module Ownable {
   import CompactStandardLibrary;
+
+  import { Caller, Identifier } from "../identifier/Identifier";
+
   import "../utils/Utils" prefix Utils_;
 
   /**
@@ -95,23 +86,13 @@ module Ownable {
   export ledger _isInitialized: Boolean;
 
   /**
-   * @description The current owner, canonicalized on write. A `left` holds an
-   * account identifier, stored as supplied and never checked against the secret
-   * key it should derive from; a `right` holds a contract address. The zero
+   * @description The current owner, canonicalized on write. A `left` holds a
+   * public key, stored as supplied: nothing checks that the contract's
+   * authenticator can produce it. A `right` holds a contract address. The zero
    * value means ownership has been renounced.
+   * @type {Either<Bytes<32>, ContractAddress>} _owner
    */
-  export ledger _owner: Either<Bytes<32>, ContractAddress>;
-
-  /**
-   * @witness wit_OwnableSK
-   * @description Returns the caller's secret key used in deriving the account identifier.
-   *
-   * The same key produces the same account identifier across all contracts. Users who
-   * desire cross-contract unlinkability should use different keys per contract.
-   *
-   * @returns {Bytes<32>} secretKey - A 32-byte cryptographically secure random value.
-   */
-  witness wit_OwnableSK(): Bytes<32>;
+  export ledger _owner: Identifier;
 
   /**
    * @description Initializes the contract by setting the `initialOwner`.
@@ -126,7 +107,7 @@ module Ownable {
    * @param {Either<Bytes<32>, ContractAddress>} initialOwner - The initial owner of the contract.
    * @returns {[]} Empty tuple.
    */
-  export circuit initialize(initialOwner: Either<Bytes<32>, ContractAddress>): [] {
+  export circuit initialize(initialOwner: Identifier): [] {
     assertNotInitialized();
     _isInitialized = true;
     assert(!Utils_isTargetZero(initialOwner), "Ownable: invalid initial owner");
@@ -162,7 +143,7 @@ module Ownable {
   /**
    * @description Returns the current contract owner.
    *
-   * @constraints k=7, rows=74
+   * @constraints k=7, rows=99
    *
    * Requirements:
    *
@@ -170,7 +151,7 @@ module Ownable {
    *
    * @returns {Either<Bytes<32>, ContractAddress>} - The contract owner.
    */
-  export circuit owner(): Either<Bytes<32>, ContractAddress> {
+  export circuit owner(): Identifier {
     assertInitialized();
     return _owner;
   }
@@ -178,51 +159,59 @@ module Ownable {
   /**
    * @description Transfers ownership of the contract to `newOwner`.
    *
-   * @notice Ownership transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact.
+   * @notice Ownership transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls.
    * This restriction prevents permanently disabling access to a circuit.
    *
-   * @constraints k=13, rows=2947
+   * @constraints k=10, rows=557
    *
    * Requirements:
    *
    * - Contract is initialized.
-   * - The caller is the current contract owner.
+   * - `caller` is the current contract owner.
    * - `newOwner` is not a ContractAddress.
    * - `newOwner` is not the zero address.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} newOwner - The new owner.
    * @returns {[]} Empty tuple.
    */
-  export circuit transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  export circuit transferOwnership(
+                   caller: Caller,
+                   newOwner: Identifier
+                   ): [] {
     assertInitialized();
     const isContractAddr = !newOwner.is_left;
     assert(!isContractAddr, "Ownable: unsafe ownership transfer");
-    _unsafeTransferOwnership(newOwner);
+    _unsafeTransferOwnership(caller, newOwner);
   }
 
   /**
    * @description Unsafe variant of `transferOwnership`.
    *
-   * @warning Ownership transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported.
+   * @warning Ownership transfers to contract addresses are considered unsafe because this library
+   * has not yet migrated to contract-to-contract calls.
    * Ownership privileges sent to a contract address may become uncallable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
-   * @constraints k=13, rows=2944
+   * @constraints k=10, rows=545
    *
    * Requirements:
    *
    * - Contract is initialized.
-   * - The caller is the current contract owner.
+   * - `caller` is the current contract owner.
    * - `newOwner` is not the zero address.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} newOwner - The new owner.
    * @returns {[]} Empty tuple.
    */
-  export circuit _unsafeTransferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  export circuit _unsafeTransferOwnership(
+                   caller: Caller,
+                   newOwner: Identifier
+                   ): [] {
     assertInitialized();
-    assertOnlyOwner();
+    assertOnlyOwner(caller);
     assert(!Utils_isTargetZero(newOwner), "Ownable: invalid new owner");
     _unsafeUncheckedTransferOwnership(newOwner);
   }
@@ -232,21 +221,22 @@ module Ownable {
    * It will not be possible to call `assertOnlyOwner` circuits anymore.
    * Can only be called by the current owner.
    *
-   * @constraints k=13, rows=2353
+   * @constraints k=9, rows=328
    *
    * Requirements:
    *
    * - Contract is initialized.
-   * - The caller is the current contract owner.
+   * - `caller` is the current contract owner.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @returns {[]} Empty tuple.
    */
-  export circuit renounceOwnership(): [] {
+  export circuit renounceOwnership(caller: Caller): [] {
     assertInitialized();
-    assertOnlyOwner();
+    assertOnlyOwner(caller);
 
     // We use `left` here because `assertOnlyOwner` would return a misleading
-    // error msg (c2c is not currently supported)
+    // error msg (this library has not yet migrated to c2c)
     const zero = Either<Bytes<32>, ContractAddress> {
       is_left: true, left: default<Bytes<32>>, right: default<ContractAddress>
     };
@@ -254,25 +244,27 @@ module Ownable {
   }
 
   /**
-   * @description Throws if called by any account other than the owner.
+   * @description Throws if `caller` is not the owner. The zero account never
+   * passes: it marks renounced ownership.
    * Use this to restrict access of specific circuits to the owner.
    *
-   * In the case of an external (non-contract) caller, the caller’s identity is
-   * derived from the `wit_OwnableSK` witness as `persistentHash(secretKey)`.
-   *
-   * @constraints k=13, rows=2349
+   * @constraints k=9, rows=289
    *
    * Requirements:
    *
    * - Contract is initialized.
-   * - The caller is the current contract owner.
+   * - `caller`'s account is the current contract owner.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @returns {[]} Empty tuple.
    */
-  export circuit assertOnlyOwner(): [] {
+  export circuit assertOnlyOwner(caller: Caller): [] {
     assertInitialized();
     if (_owner.is_left) {
-      assert(_computeAccountId() == _owner.left, "Ownable: caller is not the owner");
+      assert(
+        caller.identifier == _owner && !Utils_isTargetZero(caller.identifier),
+        "Ownable: caller is not the owner"
+      );
     } else {
       assert(false, "Ownable: contract address owner authentication is not yet supported");
     }
@@ -282,11 +274,11 @@ module Ownable {
    * @description Transfers ownership of the contract to `newOwner` without
    * enforcing permission checks on the caller.
    *
-   * @notice Ownership transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact.
+   * @notice Ownership transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls.
    * This restriction prevents circuits from being inadvertently locked in contracts.
    *
-   * @constraints k=10, rows=598
+   * @constraints k=8, rows=246
    *
    * Requirements:
    *
@@ -296,7 +288,7 @@ module Ownable {
    * @param {Either<Bytes<32>, ContractAddress>} newOwner - The new owner.
    * @returns {[]} Empty tuple.
    */
-  export circuit _transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  export circuit _transferOwnership(newOwner: Identifier): [] {
     assertInitialized();
     const isContractAddr = !newOwner.is_left;
     assert(!isContractAddr, "Ownable: unsafe ownership transfer");
@@ -306,12 +298,12 @@ module Ownable {
   /**
    * @description Unsafe variant of `_transferOwnership`.
    *
-   * @warning Ownership transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported.
+   * @warning Ownership transfers to contract addresses are considered unsafe because this library
+   * has not yet migrated to contract-to-contract calls.
    * Ownership privileges sent to a contract address may become uncallable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
-   * @constraints k=10, rows=595
+   * @constraints k=8, rows=234
    *
    * Requirements:
    *
@@ -321,24 +313,10 @@ module Ownable {
    * @returns {[]} Empty tuple.
    */
   export circuit _unsafeUncheckedTransferOwnership(
-                   newOwner: Either<Bytes<32>, ContractAddress>
+                   newOwner: Identifier
                    ): [] {
     assertInitialized();
     const canonAcct = Utils_canonicalize<Bytes<32>, ContractAddress>(newOwner);
     _owner = disclose(canonAcct);
-  }
-
-  /**
-   * @description Computes the caller's account identifier from the `wit_OwnableSK` witness.
-   *
-   * ## ID Derivation
-   * `accountId = persistentHash(secretKey)`
-   *
-   * The result is a 32-byte commitment that uniquely identifies the caller.
-   *
-   * @returns {Bytes<32>} accountId - The computed account identifier.
-   */
-  circuit _computeAccountId(): Bytes<32> {
-    return Utils_computeAccountId(wit_OwnableSK());
   }
 }

@@ -1,18 +1,13 @@
-import {
-  CompactTypeBytes,
-  CompactTypeVector,
-  persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
-import { FungibleTokenSimulator } from './simulators/FungibleTokenSimulator.js';
+import {
+  type Caller,
+  type ContractAddress,
+  type Either,
+  FungibleTokenSimulator,
+} from './simulators/FungibleTokenSimulator.js';
 
 // Helpers
-const buildAccountIdHash = (sk: Uint8Array): Uint8Array => {
-  const rt_type = new CompactTypeVector(1, new CompactTypeBytes(32));
-  return persistentHash(rt_type, [sk]);
-};
-
 const zeroBytes = utils.zeroUint8Array();
 
 const eitherAccountId = (accountId: Uint8Array) => {
@@ -31,18 +26,20 @@ const eitherContract = (address: string) => {
   };
 };
 
-const createTestSK = (label: string): Uint8Array => {
-  const sk = new Uint8Array(32);
+const createTestAccountId = (label: string): Uint8Array => {
+  const accountId = new Uint8Array(32);
   const encoded = new TextEncoder().encode(label);
-  sk.set(encoded.slice(0, 32));
-  return sk;
+  accountId.set(encoded.slice(0, 32));
+  return accountId;
 };
 
+// The mock takes the caller as an argument, so a user is an account
+// identifier and the caller that carries it. No key is involved.
 const makeUser = (label: string) => {
-  const secretKey = createTestSK(label);
-  const accountId = buildAccountIdHash(secretKey);
+  const accountId = createTestAccountId(label);
   const either = eitherAccountId(accountId);
-  return { secretKey, accountId, either };
+  const caller: Caller = { identifier: either };
+  return { accountId, either, caller };
 };
 
 // Users
@@ -132,11 +129,17 @@ describe('FungibleToken', () => {
       ['totalSupply', []],
       ['balanceOf', [OWNER.either]],
       ['allowance', [OWNER.either, SPENDER.either]],
-      ['transfer', [RECIPIENT.either, AMOUNT]],
-      ['_unsafeTransfer', [RECIPIENT.either, AMOUNT]],
-      ['transferFrom', [OWNER.either, RECIPIENT.either, AMOUNT]],
-      ['_unsafeTransferFrom', [OWNER.either, RECIPIENT.either, AMOUNT]],
-      ['approve', [OWNER.either, AMOUNT]],
+      ['transfer', [OWNER.caller, RECIPIENT.either, AMOUNT]],
+      ['_unsafeTransfer', [OWNER.caller, RECIPIENT.either, AMOUNT]],
+      [
+        'transferFrom',
+        [SPENDER.caller, OWNER.either, RECIPIENT.either, AMOUNT],
+      ],
+      [
+        '_unsafeTransferFrom',
+        [SPENDER.caller, OWNER.either, RECIPIENT.either, AMOUNT],
+      ],
+      ['approve', [OWNER.caller, OWNER.either, AMOUNT]],
       ['_approve', [OWNER.either, SPENDER.either, AMOUNT]],
       ['_spendAllowance', [OWNER.either, SPENDER.either, AMOUNT]],
       ['_transfer', [OWNER.either, RECIPIENT.either, AMOUNT]],
@@ -278,10 +281,12 @@ describe('FungibleToken', () => {
       });
 
       it('should transfer partial', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         const partialAmt = AMOUNT - 1n;
-        const txSuccess = await token.transfer(RECIPIENT.either, partialAmt);
+        const txSuccess = await token.transfer(
+          OWNER.caller,
+          RECIPIENT.either,
+          partialAmt,
+        );
 
         expect(txSuccess).toBe(true);
         expect(await token.balanceOf(OWNER.either)).toEqual(1n);
@@ -289,9 +294,11 @@ describe('FungibleToken', () => {
       });
 
       it('should transfer full', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        const txSuccess = await token.transfer(RECIPIENT.either, AMOUNT);
+        const txSuccess = await token.transfer(
+          OWNER.caller,
+          RECIPIENT.either,
+          AMOUNT,
+        );
 
         expect(txSuccess).toBe(true);
         expect(await token.balanceOf(OWNER.either)).toEqual(0n);
@@ -299,16 +306,14 @@ describe('FungibleToken', () => {
       });
 
       it('should fail with insufficient balance', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
         await expect(
-          token.transfer(RECIPIENT.either, AMOUNT + 1n),
+          token.transfer(OWNER.caller, RECIPIENT.either, AMOUNT + 1n),
         ).rejects.toThrow('FungibleToken: insufficient balance');
       });
 
       it('should fail with transfer from zero identity', async () => {
-        // Inject a key that produces zero accountId — infeasible in practice,
-        // but we can test the zero check by using _unsafeUncheckedTransfer directly
+        // Checks the sender guard directly. Zero callers of `transfer` are
+        // covered under abnormal callers.
         await expect(
           token._unsafeUncheckedTransfer(
             ZERO_ACCOUNT,
@@ -319,17 +324,17 @@ describe('FungibleToken', () => {
       });
 
       it('should fail with transfer to zero', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await expect(token.transfer(ZERO_ACCOUNT, AMOUNT)).rejects.toThrow(
-          'FungibleToken: invalid receiver',
-        );
+        await expect(
+          token.transfer(OWNER.caller, ZERO_ACCOUNT, AMOUNT),
+        ).rejects.toThrow('FungibleToken: invalid receiver');
       });
 
       it('should allow transfer of 0 tokens', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        const txSuccess = await token.transfer(RECIPIENT.either, 0n);
+        const txSuccess = await token.transfer(
+          OWNER.caller,
+          RECIPIENT.either,
+          0n,
+        );
 
         expect(txSuccess).toBe(true);
         expect(await token.balanceOf(OWNER.either)).toEqual(AMOUNT);
@@ -337,19 +342,15 @@ describe('FungibleToken', () => {
       });
 
       it('should handle transfer with empty _balances', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
-        await expect(token.transfer(RECIPIENT.either, 1n)).rejects.toThrow(
-          'FungibleToken: insufficient balance',
-        );
+        await expect(
+          token.transfer(SPENDER.caller, RECIPIENT.either, 1n),
+        ).rejects.toThrow('FungibleToken: insufficient balance');
       });
 
       it('should fail when transferring to a contract', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await expect(token.transfer(OWNER_CONTRACT, AMOUNT)).rejects.toThrow(
-          'FungibleToken: unsafe transfer',
-        );
+        await expect(
+          token.transfer(OWNER.caller, OWNER_CONTRACT, AMOUNT),
+        ).rejects.toThrow('FungibleToken: unsafe transfer');
       });
     });
 
@@ -368,10 +369,9 @@ describe('FungibleToken', () => {
           });
 
           it('should transfer partial', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-
             const partialAmt = AMOUNT - 1n;
             const txSuccess = await token._unsafeTransfer(
+              OWNER.caller,
               recipient,
               partialAmt,
             );
@@ -382,9 +382,11 @@ describe('FungibleToken', () => {
           });
 
           it('should transfer full', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-
-            const txSuccess = await token._unsafeTransfer(recipient, AMOUNT);
+            const txSuccess = await token._unsafeTransfer(
+              OWNER.caller,
+              recipient,
+              AMOUNT,
+            );
 
             expect(txSuccess).toBe(true);
             expect(await token.balanceOf(OWNER.either)).toEqual(0n);
@@ -392,17 +394,17 @@ describe('FungibleToken', () => {
           });
 
           it('should fail with insufficient balance', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-
             await expect(
-              token._unsafeTransfer(recipient, AMOUNT + 1n),
+              token._unsafeTransfer(OWNER.caller, recipient, AMOUNT + 1n),
             ).rejects.toThrow('FungibleToken: insufficient balance');
           });
 
           it('should allow transfer of 0 tokens', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-
-            const txSuccess = await token._unsafeTransfer(recipient, 0n);
+            const txSuccess = await token._unsafeTransfer(
+              OWNER.caller,
+              recipient,
+              0n,
+            );
 
             expect(txSuccess).toBe(true);
             expect(await token.balanceOf(OWNER.either)).toEqual(AMOUNT);
@@ -410,30 +412,26 @@ describe('FungibleToken', () => {
           });
 
           it('should handle transfer with empty _balances', async () => {
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
-
-            await expect(token._unsafeTransfer(recipient, 1n)).rejects.toThrow(
-              'FungibleToken: insufficient balance',
-            );
+            await expect(
+              token._unsafeTransfer(SPENDER.caller, recipient, 1n),
+            ).rejects.toThrow('FungibleToken: insufficient balance');
           });
         },
       );
 
       it('should fail with transfer to zero (accountId)', async () => {
         await token._mint(OWNER.either, AMOUNT);
-        await token.privateState.injectSecretKey(OWNER.secretKey);
 
         await expect(
-          token._unsafeTransfer(ZERO_ACCOUNT, AMOUNT),
+          token._unsafeTransfer(OWNER.caller, ZERO_ACCOUNT, AMOUNT),
         ).rejects.toThrow('FungibleToken: invalid receiver');
       });
 
       it('should fail with transfer to zero (contract)', async () => {
         await token._mint(OWNER.either, AMOUNT);
-        await token.privateState.injectSecretKey(OWNER.secretKey);
 
         await expect(
-          token._unsafeTransfer(ZERO_CONTRACT, AMOUNT),
+          token._unsafeTransfer(OWNER.caller, ZERO_CONTRACT, AMOUNT),
         ).rejects.toThrow('FungibleToken: invalid receiver');
       });
     });
@@ -444,23 +442,19 @@ describe('FungibleToken', () => {
       });
 
       it('should approve and update allowance', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await token.approve(SPENDER.either, AMOUNT);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT);
         expect(await token.allowance(OWNER.either, SPENDER.either)).toEqual(
           AMOUNT,
         );
       });
 
       it('should approve and update allowance for multiple spenders', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await token.approve(SPENDER.either, AMOUNT);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT);
         expect(await token.allowance(OWNER.either, SPENDER.either)).toEqual(
           AMOUNT,
         );
 
-        await token.approve(OTHER.either, AMOUNT);
+        await token.approve(OWNER.caller, OTHER.either, AMOUNT);
         expect(await token.allowance(OWNER.either, OTHER.either)).toEqual(
           AMOUNT,
         );
@@ -471,32 +465,36 @@ describe('FungibleToken', () => {
       });
 
       it('should fail when approve to zero', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await expect(token.approve(ZERO_ACCOUNT, AMOUNT)).rejects.toThrow(
-          'FungibleToken: invalid spender',
-        );
+        await expect(
+          token.approve(OWNER.caller, ZERO_ACCOUNT, AMOUNT),
+        ).rejects.toThrow('FungibleToken: invalid spender');
       });
 
       it('should transfer exact allowance and fail subsequent transfer', async () => {
         await token._mint(OWNER.either, AMOUNT);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.approve(SPENDER.either, AMOUNT);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT);
 
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-        await token.transferFrom(OWNER.either, RECIPIENT.either, AMOUNT);
+        await token.transferFrom(
+          SPENDER.caller,
+          OWNER.either,
+          RECIPIENT.either,
+          AMOUNT,
+        );
         expect(await token.allowance(OWNER.either, SPENDER.either)).toEqual(0n);
 
         await expect(
-          token.transferFrom(OWNER.either, RECIPIENT.either, 1n),
+          token.transferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            RECIPIENT.either,
+            1n,
+          ),
         ).rejects.toThrow('FungibleToken: insufficient allowance');
       });
 
       it('should allow approve of 0 tokens', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-
-        await token.approve(SPENDER.either, 0n);
+        await token.approve(OWNER.caller, SPENDER.either, 0n);
         expect(await token.allowance(OWNER.either, SPENDER.either)).toEqual(0n);
       });
 
@@ -507,8 +505,7 @@ describe('FungibleToken', () => {
 
     describe('transferFrom', () => {
       beforeEach(async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.approve(SPENDER.either, AMOUNT);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT);
         await token._mint(OWNER.either, AMOUNT);
       });
 
@@ -517,10 +514,9 @@ describe('FungibleToken', () => {
       });
 
       it('should transferFrom spender (partial)', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         const partialAmt = AMOUNT - 1n;
         const txSuccess = await token.transferFrom(
+          SPENDER.caller,
           OWNER.either,
           RECIPIENT.either,
           partialAmt,
@@ -533,9 +529,8 @@ describe('FungibleToken', () => {
       });
 
       it('should transferFrom spender (full)', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         const txSuccess = await token.transferFrom(
+          SPENDER.caller,
           OWNER.either,
           RECIPIENT.either,
           AMOUNT,
@@ -548,11 +543,10 @@ describe('FungibleToken', () => {
       });
 
       it('should transferFrom and not consume infinite allowance', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.approve(SPENDER.either, MAX_UINT128);
+        await token.approve(OWNER.caller, SPENDER.either, MAX_UINT128);
 
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
         const txSuccess = await token.transferFrom(
+          SPENDER.caller,
           OWNER.either,
           RECIPIENT.either,
           AMOUNT,
@@ -567,37 +561,46 @@ describe('FungibleToken', () => {
       });
 
       it('should fail when transfer amount exceeds allowance', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         await expect(
-          token.transferFrom(OWNER.either, RECIPIENT.either, AMOUNT + 1n),
+          token.transferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            RECIPIENT.either,
+            AMOUNT + 1n,
+          ),
         ).rejects.toThrow('FungibleToken: insufficient allowance');
       });
 
       it('should fail when transfer amount exceeds balance', async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.approve(SPENDER.either, AMOUNT + 1n);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT + 1n);
 
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
         await expect(
-          token.transferFrom(OWNER.either, RECIPIENT.either, AMOUNT + 1n),
+          token.transferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            RECIPIENT.either,
+            AMOUNT + 1n,
+          ),
         ).rejects.toThrow('FungibleToken: insufficient balance');
       });
 
       it('should fail when spender does not have allowance', async () => {
-        await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
         await expect(
-          token.transferFrom(OWNER.either, RECIPIENT.either, AMOUNT),
+          token.transferFrom(
+            UNAUTHORIZED.caller,
+            OWNER.either,
+            RECIPIENT.either,
+            AMOUNT,
+          ),
         ).rejects.toThrow('FungibleToken: insufficient allowance');
       });
 
       it('should allow zero-value transferFrom without a pre-existing allowance', async () => {
         // A missing allowance entry is treated as zero, and a zero-value spend
         // is a no-op, so this must not revert.
-        await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
 
         const txSuccess = await token.transferFrom(
+          UNAUTHORIZED.caller,
           OWNER.either,
           RECIPIENT.either,
           0n,
@@ -614,26 +617,31 @@ describe('FungibleToken', () => {
       });
 
       it('should fail to transferFrom to the zero address', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         await expect(
-          token.transferFrom(OWNER.either, ZERO_ACCOUNT, AMOUNT),
+          token.transferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            ZERO_ACCOUNT,
+            AMOUNT,
+          ),
         ).rejects.toThrow('FungibleToken: invalid receiver');
       });
 
       it('should fail when transferring to a contract', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         await expect(
-          token.transferFrom(OWNER.either, OWNER_CONTRACT, AMOUNT),
+          token.transferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            OWNER_CONTRACT,
+            AMOUNT,
+          ),
         ).rejects.toThrow('FungibleToken: unsafe transfer');
       });
     });
 
     describe('_unsafeTransferFrom', () => {
       beforeEach(async () => {
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.approve(SPENDER.either, AMOUNT);
+        await token.approve(OWNER.caller, SPENDER.either, AMOUNT);
         await token._mint(OWNER.either, AMOUNT);
       });
 
@@ -645,10 +653,9 @@ describe('FungibleToken', () => {
         'when the recipient is a %s',
         (_, recipient) => {
           it('should transferFrom spender (partial)', async () => {
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
-
             const partialAmt = AMOUNT - 1n;
             const txSuccess = await token._unsafeTransferFrom(
+              SPENDER.caller,
               OWNER.either,
               recipient,
               partialAmt,
@@ -663,9 +670,8 @@ describe('FungibleToken', () => {
           });
 
           it('should transferFrom spender (full)', async () => {
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
-
             const txSuccess = await token._unsafeTransferFrom(
+              SPENDER.caller,
               OWNER.either,
               recipient,
               AMOUNT,
@@ -680,11 +686,10 @@ describe('FungibleToken', () => {
           });
 
           it('should transferFrom and not consume infinite allowance', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-            await token.approve(SPENDER.either, MAX_UINT128);
+            await token.approve(OWNER.caller, SPENDER.either, MAX_UINT128);
 
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
             const txSuccess = await token._unsafeTransferFrom(
+              SPENDER.caller,
               OWNER.either,
               recipient,
               AMOUNT,
@@ -699,46 +704,61 @@ describe('FungibleToken', () => {
           });
 
           it('should fail when transfer amount exceeds allowance', async () => {
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
-
             await expect(
-              token._unsafeTransferFrom(OWNER.either, recipient, AMOUNT + 1n),
+              token._unsafeTransferFrom(
+                SPENDER.caller,
+                OWNER.either,
+                recipient,
+                AMOUNT + 1n,
+              ),
             ).rejects.toThrow('FungibleToken: insufficient allowance');
           });
 
           it('should fail when transfer amount exceeds balance', async () => {
-            await token.privateState.injectSecretKey(OWNER.secretKey);
-            await token.approve(SPENDER.either, AMOUNT + 1n);
+            await token.approve(OWNER.caller, SPENDER.either, AMOUNT + 1n);
 
-            await token.privateState.injectSecretKey(SPENDER.secretKey);
             await expect(
-              token._unsafeTransferFrom(OWNER.either, recipient, AMOUNT + 1n),
+              token._unsafeTransferFrom(
+                SPENDER.caller,
+                OWNER.either,
+                recipient,
+                AMOUNT + 1n,
+              ),
             ).rejects.toThrow('FungibleToken: insufficient balance');
           });
 
           it('should fail when spender does not have allowance', async () => {
-            await token.privateState.injectSecretKey(UNAUTHORIZED.secretKey);
-
             await expect(
-              token._unsafeTransferFrom(OWNER.either, recipient, AMOUNT),
+              token._unsafeTransferFrom(
+                UNAUTHORIZED.caller,
+                OWNER.either,
+                recipient,
+                AMOUNT,
+              ),
             ).rejects.toThrow('FungibleToken: insufficient allowance');
           });
         },
       );
 
       it('should fail to transfer to the zero address (accountId)', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         await expect(
-          token._unsafeTransferFrom(OWNER.either, ZERO_ACCOUNT, AMOUNT),
+          token._unsafeTransferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            ZERO_ACCOUNT,
+            AMOUNT,
+          ),
         ).rejects.toThrow('FungibleToken: invalid receiver');
       });
 
       it('should fail to transfer to the zero address (contract)', async () => {
-        await token.privateState.injectSecretKey(SPENDER.secretKey);
-
         await expect(
-          token._unsafeTransferFrom(OWNER.either, ZERO_CONTRACT, AMOUNT),
+          token._unsafeTransferFrom(
+            SPENDER.caller,
+            OWNER.either,
+            ZERO_CONTRACT,
+            AMOUNT,
+          ),
         ).rejects.toThrow('FungibleToken: invalid receiver');
       });
     });
@@ -1214,8 +1234,7 @@ describe('FungibleToken', () => {
         expect(await token.totalSupply()).toEqual(AMOUNT);
         expect(await token.balanceOf(OWNER.either)).toEqual(AMOUNT);
 
-        await token.privateState.injectSecretKey(OWNER.secretKey);
-        await token.transfer(RECIPIENT.either, AMOUNT - 1n);
+        await token.transfer(OWNER.caller, RECIPIENT.either, AMOUNT - 1n);
         expect(await token.balanceOf(OWNER.either)).toEqual(1n);
         expect(await token.balanceOf(RECIPIENT.either)).toEqual(AMOUNT - 1n);
 
@@ -1239,36 +1258,193 @@ describe('FungibleToken', () => {
     });
   });
 
-  describe('privateState helpers', () => {
-    describe('getCurrentSecretKey', () => {
-      it('should return the injected secret key', async () => {
-        const sim = await FungibleTokenSimulator.create(
-          NAME,
-          SYMBOL,
-          DECIMALS,
-          INIT,
-        );
-        await sim.privateState.injectSecretKey(OWNER.secretKey);
+  // Callers no authenticator produces: zero, non-canonical and contract.
+  describe('abnormal callers', () => {
+    type Identifier = Either<Uint8Array, ContractAddress>;
 
-        expect(await sim.privateState.getCurrentSecretKey()).toEqual(
-          OWNER.secretKey,
+    const bytesOf = (byte: number) => new Uint8Array(32).fill(byte);
+
+    const userAccount = (
+      key: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: true,
+      left: key,
+      right: { bytes: inactive },
+    });
+
+    const contractAccount = (
+      address: Uint8Array,
+      inactive = zeroBytes,
+    ): Identifier => ({
+      is_left: false,
+      left: inactive,
+      right: { bytes: address },
+    });
+
+    const callerOf = (account: Identifier): Caller => ({ identifier: account });
+
+    const ALICE = userAccount(bytesOf(1));
+    const BOB = userAccount(bytesOf(2));
+    const MALLORY = userAccount(bytesOf(3));
+    const CONTRACT = contractAccount(bytesOf(7));
+
+    const NON_CANONICAL_ZERO = userAccount(zeroBytes, bytesOf(9));
+    const NON_CANONICAL_ALICE = userAccount(bytesOf(1), bytesOf(9));
+    const NON_CANONICAL_BOB = userAccount(bytesOf(2), bytesOf(9));
+
+    const ZERO_CALLERS: [string, Identifier][] = [
+      ['the zero account', ZERO_ACCOUNT],
+      ['the contract-arm zero account', ZERO_CONTRACT],
+      ['a non-canonical zero account', NON_CANONICAL_ZERO],
+    ];
+
+    const SUPPLY = 100n;
+
+    const INVALID_SENDER = 'FungibleToken: invalid sender';
+    const INVALID_OWNER = 'FungibleToken: invalid owner';
+    const INSUFFICIENT_ALLOWANCE = 'FungibleToken: insufficient allowance';
+
+    beforeEach(async () => {
+      token = await FungibleTokenSimulator.create(NAME, SYMBOL, DECIMALS, INIT);
+      await token._mint(ALICE, SUPPLY);
+    });
+
+    const expectUnchanged = async () => {
+      expect(await token.balanceOf(ALICE)).toEqual(SUPPLY);
+      expect(await token.balanceOf(MALLORY)).toEqual(0n);
+      expect(await token.balanceOf(ZERO_ACCOUNT)).toEqual(0n);
+      expect(await token.totalSupply()).toEqual(SUPPLY);
+    };
+
+    describe.each(ZERO_CALLERS)('when the caller is %s', (_, account) => {
+      const caller = callerOf(account);
+
+      it('should fail transfer', async () => {
+        await expect(token.transfer(caller, MALLORY, 10n)).rejects.toThrow(
+          INVALID_SENDER,
         );
+        await expectUnchanged();
       });
 
-      it('should throw when the secret key is undefined', async () => {
-        const sim = await FungibleTokenSimulator.create(
-          NAME,
-          SYMBOL,
-          DECIMALS,
-          INIT,
-          {
-            privateState: { secretKey: undefined as unknown as Uint8Array },
-          },
-        );
+      it('should fail _unsafeTransfer', async () => {
+        await expect(
+          token._unsafeTransfer(caller, MALLORY, 10n),
+        ).rejects.toThrow(INVALID_SENDER);
+        await expectUnchanged();
+      });
 
-        await expect(sim.privateState.getCurrentSecretKey()).rejects.toThrow(
-          'Missing secret key',
+      it('should fail approve', async () => {
+        await expect(token.approve(caller, MALLORY, 10n)).rejects.toThrow(
+          INVALID_OWNER,
         );
+        expect(await token.allowance(account, MALLORY)).toEqual(0n);
+        await expectUnchanged();
+      });
+
+      it('should fail transferFrom of a positive value from a holder', async () => {
+        await expect(
+          token.transferFrom(caller, ALICE, MALLORY, 10n),
+        ).rejects.toThrow(INSUFFICIENT_ALLOWANCE);
+        await expectUnchanged();
+      });
+
+      it('should fail _unsafeTransferFrom of a positive value from a holder', async () => {
+        await expect(
+          token._unsafeTransferFrom(caller, ALICE, MALLORY, 10n),
+        ).rejects.toThrow(INSUFFICIENT_ALLOWANCE);
+        await expectUnchanged();
+      });
+
+      describe('when `fromAddress` is the same zero account', () => {
+        it('should fail transferFrom of a positive value', async () => {
+          await expect(
+            token.transferFrom(caller, account, MALLORY, 10n),
+          ).rejects.toThrow(INSUFFICIENT_ALLOWANCE);
+          await expectUnchanged();
+        });
+
+        it('should fail _unsafeTransferFrom of a positive value', async () => {
+          await expect(
+            token._unsafeTransferFrom(caller, account, MALLORY, 10n),
+          ).rejects.toThrow(INSUFFICIENT_ALLOWANCE);
+          await expectUnchanged();
+        });
+
+        it('should fail transferFrom of 0', async () => {
+          await expect(
+            token.transferFrom(caller, account, MALLORY, 0n),
+          ).rejects.toThrow(INVALID_SENDER);
+          await expectUnchanged();
+        });
+
+        it('should fail _unsafeTransferFrom of 0', async () => {
+          await expect(
+            token._unsafeTransferFrom(caller, account, MALLORY, 0n),
+          ).rejects.toThrow(INVALID_SENDER);
+          await expectUnchanged();
+        });
+      });
+    });
+
+    describe('when transferFrom moves 0 from a holder', () => {
+      it.each(ZERO_CALLERS)(
+        'should pass for %s and change nothing',
+        async (_, account) => {
+          expect(
+            await token.transferFrom(callerOf(account), ALICE, MALLORY, 0n),
+          ).toBe(true);
+          expect(await token.allowance(ALICE, account)).toEqual(0n);
+          await expectUnchanged();
+        },
+      );
+
+      it('should pass for a caller without an allowance and change nothing', async () => {
+        expect(
+          await token.transferFrom(callerOf(MALLORY), ALICE, MALLORY, 0n),
+        ).toBe(true);
+        expect(await token.allowance(ALICE, MALLORY)).toEqual(0n);
+        await expectUnchanged();
+      });
+    });
+
+    describe('when an account calls with a non-zero inactive arm', () => {
+      it('should transfer the balance of its active arm', async () => {
+        await token.transfer(callerOf(NON_CANONICAL_ALICE), BOB, 10n);
+        expect(await token.balanceOf(ALICE)).toEqual(SUPPLY - 10n);
+        expect(await token.balanceOf(BOB)).toEqual(10n);
+        expect(await token.totalSupply()).toEqual(SUPPLY);
+      });
+
+      it('should approve for its active arm', async () => {
+        await token.approve(callerOf(NON_CANONICAL_ALICE), BOB, 10n);
+        expect(await token.allowance(ALICE, BOB)).toEqual(10n);
+      });
+
+      it('should spend an allowance granted to its active arm', async () => {
+        await token.approve(callerOf(ALICE), BOB, 10n);
+        await token.transferFrom(
+          callerOf(NON_CANONICAL_BOB),
+          ALICE,
+          MALLORY,
+          10n,
+        );
+        expect(await token.allowance(ALICE, BOB)).toEqual(0n);
+        expect(await token.balanceOf(ALICE)).toEqual(SUPPLY - 10n);
+        expect(await token.balanceOf(MALLORY)).toEqual(10n);
+      });
+    });
+
+    describe('when the caller is a contract identifier', () => {
+      beforeEach(async () => {
+        await token._unsafeMint(CONTRACT, 50n);
+      });
+
+      it('should transfer a balance it holds', async () => {
+        await token.transfer(callerOf(CONTRACT), BOB, 20n);
+        expect(await token.balanceOf(CONTRACT)).toEqual(30n);
+        expect(await token.balanceOf(BOB)).toEqual(20n);
+        expect(await token.totalSupply()).toEqual(SUPPLY + 50n);
       });
     });
   });

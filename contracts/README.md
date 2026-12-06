@@ -36,8 +36,9 @@ Each module's `test/mocks/` directory (and each preset's `presets/test/mocks/`) 
 **These contracts exist solely to expose internal state and circuits for testing purposes. They must never be used in production.**
 
 Mock contracts typically:
+
 - Expose internal or protected circuits publicly for direct testing
-- Skip access control or safety checks to isolate specific behaviors
+- Take the caller as a circuit argument, so anyone can act as any account
 - Introduce additional state that makes testing easier but is unsafe in deployment
 
 **Using a Mock contract in production would undermine the security guarantees the corresponding production contract is designed to provide.**

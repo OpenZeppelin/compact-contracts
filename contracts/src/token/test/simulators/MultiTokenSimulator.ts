@@ -3,16 +3,19 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   type ContractAddress,
   type Either,
   ledger,
   type Maybe,
   Contract as MockMultiToken,
-} from '../../../../artifacts/MockMultiToken/contract/index.js';
-import {
-  MultiTokenPrivateState,
-  MultiTokenWitnesses,
-} from '../witnesses/MultiTokenWitnesses.js';
+} from '../../../../artifacts/token/test/mocks/MockMultiToken/contract/index.js';
+
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type MultiTokenPrivateState = Record<string, never>;
+export const MultiTokenPrivateState: MultiTokenPrivateState = {};
+export const MultiTokenWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -28,7 +31,7 @@ const MultiTokenSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockMultiToken<MultiTokenPrivateState>(witnesses),
-  defaultPrivateState: () => MultiTokenPrivateState.generate(),
+  defaultPrivateState: () => MultiTokenPrivateState,
   contractArgs: (_uri) => [_uri],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => MultiTokenWitnesses(),
@@ -37,6 +40,9 @@ const MultiTokenSimulatorBase = createSimulator<
 
 /**
  * MultiToken Simulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller is an argument: a spec acts as any account by passing it.
  */
 export class MultiTokenSimulator extends MultiTokenSimulatorBase {
   static async create(
@@ -83,15 +89,17 @@ export class MultiTokenSimulator extends MultiTokenSimulatorBase {
 
   /**
    * @description Enables or disables approval for `operator` to manage all of the caller's assets.
+   * @param caller The caller to act as.
    * @param operator The Uint8Array or ContractAddress whose approval is set for the caller's assets.
    * @param approved The boolean value determining if the operator may or may not handle the
    * caller's assets.
    */
   public setApprovalForAll(
+    caller: Caller,
     operator: Either<Uint8Array, ContractAddress>,
     approved: boolean,
   ): Promise<[]> {
-    return this.circuits.impure.setApprovalForAll(operator, approved);
+    return this.circuits.impure.setApprovalForAll(caller, operator, approved);
   }
 
   /**
@@ -110,35 +118,51 @@ export class MultiTokenSimulator extends MultiTokenSimulatorBase {
   /**
    * @description Transfers ownership of `value` amount of `id` tokens from `fromAddress` to `to`.
    * The caller must be `fromAddress` or approved to transfer on their behalf.
+   * @param caller The caller to act as.
    * @param fromAddress The owner from which the transfer originates.
    * @param to The recipient of the transferred assets.
    * @param id The unique identifier of the asset type.
    * @param value The quantity of `id` tokens to transfer.
    */
   public transferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     id: bigint,
     value: bigint,
   ): Promise<[]> {
-    return this.circuits.impure.transferFrom(fromAddress, to, id, value);
+    return this.circuits.impure.transferFrom(
+      caller,
+      fromAddress,
+      to,
+      id,
+      value,
+    );
   }
 
   /**
    * @description Unsafe variant of `transferFrom` which allows transfers to contract addresses.
    * The caller must be `fromAddress` or approved to transfer on their behalf.
+   * @param caller The caller to act as.
    * @param fromAddress The owner from which the transfer originates.
    * @param to The recipient of the transferred assets.
    * @param id The unique identifier of the asset type.
    * @param value The quantity of `id` tokens to transfer.
    */
   public _unsafeTransferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     id: bigint,
     value: bigint,
   ): Promise<[]> {
-    return this.circuits.impure._unsafeTransferFrom(fromAddress, to, id, value);
+    return this.circuits.impure._unsafeTransferFrom(
+      caller,
+      fromAddress,
+      to,
+      id,
+      value,
+    );
   }
 
   /**
@@ -242,29 +266,6 @@ export class MultiTokenSimulator extends MultiTokenSimulatorBase {
   ): Promise<[]> {
     return this.circuits.impure._setApprovalForAll(owner, operator, approved);
   }
-
-  public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (newSK: Uint8Array): Promise<MultiTokenPrivateState> =>
-      this.updatePrivateState(MultiTokenPrivateState.withSecretKey(newSK)),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return Uint8Array.from(sk);
-    },
-  };
 }
+
+export type { Caller, ContractAddress, Either, Maybe };

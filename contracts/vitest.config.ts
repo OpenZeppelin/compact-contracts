@@ -7,7 +7,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
  *   - `unit-live`    — the same specs against the local stack (`make env-up`),
  *                      via the live backend registered in `live.setup`. Driven
  *                      by `MIDNIGHT_BACKEND=live` (set by the `test:live` script).
- *   - `integration`  — composed-contract specs (`test/integration/specs`).
+ *   - `integration`  — composed-contract specs (`test/integration/specs`) and fixture helper tests.
  *   - `integration-live` — the same specs against the local stack, through the
  *                      same harness as `unit-live`. Only the blocks a spec marks
  *                      `runIf(isLiveBackend())` run; see `test:live integration`.
@@ -83,32 +83,45 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
-      include: [
-        'src/**/witnesses/**/*.ts',
-        'src/**/test/simulators/**/*.ts',
-        // compactc-generated JS for every compiled contract.
-        'artifacts/*/contract/index.js',
-      ],
+      // compactc-generated JS, reported as the `.compact` sources it maps to.
+      include: ['artifacts/**/contract/index.js', 'src/**/*.compact'],
       exclude: [
         ...(configDefaults.coverage?.exclude ?? []),
         'src/archive/**',
-        'src/**/test/**/*.test.ts',
+        // Mocks, simulators and witnesses.
+        'src/**/test/**',
       ],
-      // Only TS sources are gated (95 % perFile). `.compact` coverage
-      // is surfaced in the report for visibility but not gated:
-      // compactc source maps are too noisy for thresholds to be
-      // meaningful — pragmas count as uncovered functions, doc
-      // comments and ledger declarations count as uncovered statements
-      // / branches, and some files surface uncovered "line numbers"
-      // past EOF. Tracking upstream:
-      // https://github.com/LFDT-Minokawa/compact/issues/465
+      // Applies `exclude` to the remapped sources too, dropping mock rows.
+      excludeAfterRemap: true,
+      // Lines, statements and branches are gated per file. Functions are not:
+      // each module's own artifact, which no test loads, maps its constructor
+      // onto the pragma line. Every glob key is checked on its own, so the
+      // general key skips the files that carry an exception.
       thresholds: {
-        perFile: true,
-        '**/*.ts': {
+        '!(src/multisig/ShieldedTreasury.compact|src/token/ConfidentialFungibleToken.compact|src/token/MultiToken.compact)':
+          {
+            perFile: true,
+            lines: 95,
+            statements: 95,
+            branches: 95,
+          },
+        // The uncovered arm is the compiler-generated `insertCoin` guard.
+        'src/multisig/ShieldedTreasury.compact': {
           lines: 95,
-          branches: 95,
-          functions: 95,
+          statements: 92,
+          branches: 57,
+        },
+        // The uncovered branches are generated `ledger()` readers, mapped onto
+        // the ledger declarations.
+        'src/token/ConfidentialFungibleToken.compact': {
+          lines: 95,
           statements: 95,
+          branches: 76,
+        },
+        'src/token/MultiToken.compact': {
+          lines: 95,
+          statements: 95,
+          branches: 88,
         },
       },
     },
@@ -145,7 +158,11 @@ export default defineConfig({
         test: {
           ...NODE,
           name: 'integration',
-          include: ['test/integration/specs/**/*.spec.ts'],
+          // Fixture witness helpers are tested beside the contracts that declare them.
+          include: [
+            'test/integration/specs/**/*.spec.ts',
+            'test/integration/fixtures/**/*.test.ts',
+          ],
         },
       },
       {

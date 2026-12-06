@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
 
 // WARNING: FOR TESTING PURPOSES ONLY.
-// This contract exposes internal circuits and bypasses safety checks that the
-// corresponding production contract relies on. DO NOT deploy or use this
+// This contract exposes internal circuits and takes the caller as a circuit
+// argument, so anyone can act as any account. DO NOT deploy or use this
 // contract in any production application.
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
+import { Caller } from "../../../identifier/Identifier";
+
 import "../../Ownable" prefix Ownable_;
 
-export { ContractAddress, Either, Maybe };
+export { Caller, ContractAddress, Either };
 
 /**
  * @description `isInit` is a param for testing.
@@ -30,20 +32,20 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
   return Ownable_owner();
 }
 
-export circuit transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
-  return Ownable_transferOwnership(newOwner);
+export circuit transferOwnership(caller: Caller, newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  return Ownable_transferOwnership(caller, newOwner);
 }
 
-export circuit _unsafeTransferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
-  return Ownable__unsafeTransferOwnership(newOwner);
+export circuit _unsafeTransferOwnership(caller: Caller, newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  return Ownable__unsafeTransferOwnership(caller, newOwner);
 }
 
-export circuit renounceOwnership(): [] {
-  return Ownable_renounceOwnership();
+export circuit renounceOwnership(caller: Caller): [] {
+  return Ownable_renounceOwnership(caller);
 }
 
-export circuit assertOnlyOwner(): [] {
-  return Ownable_assertOnlyOwner();
+export circuit assertOnlyOwner(caller: Caller): [] {
+  return Ownable_assertOnlyOwner(caller);
 }
 
 export circuit _transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
@@ -53,4 +55,3 @@ export circuit _transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>):
 export circuit _unsafeUncheckedTransferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
   return Ownable__unsafeUncheckedTransferOwnership(newOwner);
 }
-

@@ -1,4 +1,4 @@
-[![Generic badge](https://img.shields.io/badge/Compact%20Compiler-0.34.0-1abc9c.svg)](https://docs.midnight.network/relnotes/compact/)
+[![Generic badge](https://img.shields.io/badge/Compact%20Compiler-0.36.0-1abc9c.svg)](https://docs.midnight.network/relnotes/compact/)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 This project is built on the Midnight Network.
@@ -6,7 +6,6 @@ This project is built on the Midnight Network.
 # OpenZeppelin Contracts for Compact
 
 **A library for secure smart contract development** written in Compact for [Midnight](https://midnight.network/).
-
 
 > ## ⚠️ WARNING! ⚠️
 >
@@ -16,7 +15,7 @@ This project is built on the Midnight Network.
 
 > ## ⚠️ Witnesses Are Test-Only Material ⚠️
 >
-> Every TypeScript witness in this repo lives under `contracts/src/<module>/test/witnesses/` and exists **solely to drive the Compact circuits during off-chain tests**. They are not part of the published package and are not maintained as a public API.
+> Every TypeScript witness in this repo lives under `contracts/src/<module>/test/witnesses/` or `contracts/test/integration/fixtures/` and exists **solely to drive the Compact circuits during off-chain tests**. They are not part of the published package and are not maintained as a public API.
 >
 > **Witness implementations are security-critical.** A witness controls the private state a circuit reads from — a buggy or malicious witness can leak secrets, produce invalid proofs, or undermine the guarantees of the contract it pairs with. Consumers of this library **must author and audit their own witnesses** for production use; the ones shipped here are reference test doubles only.
 >
@@ -37,8 +36,7 @@ Follow Midnight's [Compact Developer Tools installation guide](https://docs.midn
 ```bash
 $ compact compile --version
 
-Compactc version: 0.34.0
-0.34.0
+0.36.0 (b5d9e4dfc 2026-11-03)
 ```
 
 ### Installation
@@ -64,15 +62,21 @@ Import the modules through `./node_modules/@openzeppelin/compact-contracts/...`.
 ```typescript
 // MyContract.compact
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
+
 import "./node_modules/@openzeppelin/compact-contracts/access/Ownable"
   prefix Ownable_;
+import "./node_modules/@openzeppelin/compact-contracts/crypto/authentication/AuthPrfPseudonym"
+  prefix AuthPrfPseudonym_;
 import "./node_modules/@openzeppelin/compact-contracts/security/Pausable"
   prefix Pausable_;
 import "./node_modules/@openzeppelin/compact-contracts/token/FungibleToken"
   prefix FungibleToken_;
+
+// The salt every caller account on this deployment is derived under.
+export sealed ledger _callerSalt: Bytes<32>;
 
 constructor(
   _name: Opaque<"string">,
@@ -81,7 +85,9 @@ constructor(
   _recipient: Either<Bytes<32>, ContractAddress>,
   _amount: Uint<128>,
   _initOwner: Either<Bytes<32>, ContractAddress>,
+  _salt: Bytes<32>,
 ) {
+  _callerSalt = disclose(_salt);
   Ownable_initialize(_initOwner);
   FungibleToken_initialize(_name, _symbol, _decimals);
   FungibleToken__mint(_recipient, _amount);
@@ -121,7 +127,8 @@ export circuit transfer(
   value: Uint<128>,
 ): Boolean {
   Pausable_assertNotPaused();
-  return FungibleToken_transfer(to, value);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  return FungibleToken_transfer(caller, to, value);
 }
 
 export circuit transferFrom(
@@ -130,12 +137,14 @@ export circuit transferFrom(
   value: Uint<128>
 ): Boolean {
   Pausable_assertNotPaused();
-  return FungibleToken_transferFrom(fromAddress, to, value);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  return FungibleToken_transferFrom(caller, fromAddress, to, value);
 }
 
 export circuit approve(spender: Either<Bytes<32>, ContractAddress>, value: Uint<128>): Boolean {
   Pausable_assertNotPaused();
-  return FungibleToken_approve(spender, value);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  return FungibleToken_approve(caller, spender, value);
 }
 
 /** IOwnable */
@@ -145,22 +154,26 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
 }
 
 export circuit transferOwnership(newOwner: Either<Bytes<32>, ContractAddress>): [] {
-  return Ownable_transferOwnership(newOwner);
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  return Ownable_transferOwnership(caller, newOwner);
 }
 
 export circuit renounceOwnership(): [] {
-  return Ownable_renounceOwnership();
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  return Ownable_renounceOwnership(caller);
 }
 
 /** IPausable */
 
 export circuit pause(): [] {
-  Ownable_assertOnlyOwner();
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  Ownable_assertOnlyOwner(caller);
   Pausable__pause();
 }
 
 export circuit unpause(): [] {
-  Ownable_assertOnlyOwner();
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt);
+  Ownable_assertOnlyOwner(caller);
   Pausable__unpause();
 }
 ```
@@ -172,32 +185,30 @@ Compile the contract.
 ```bash
 % compact compile MyContract.compact artifacts/MyContract
 Compiling 14 circuits:
-  circuit "allowance" (k=11, rows=1352)
-  circuit "approve" (k=13, rows=3080)
-  circuit "balanceOf" (k=10, rows=673)
-  circuit "decimals" (k=6, rows=28)
-  circuit "name" (k=6, rows=28)
-  circuit "owner" (k=7, rows=76)
-  circuit "pause" (k=13, rows=2365)
-  circuit "renounceOwnership" (k=13, rows=2364)
-  circuit "symbol" (k=6, rows=28)
-  circuit "totalSupply" (k=6, rows=28)
-  circuit "transfer" (k=13, rows=3990)
-  circuit "transferFrom" (k=13, rows=4977)
-  circuit "transferOwnership" (k=13, rows=2959)
-  circuit "unpause" (k=13, rows=2362)
+  circuit "allowance" (k=10, rows=511)
+  circuit "approve" (k=13, rows=4238)
+  circuit "balanceOf" (k=9, rows=282)
+  circuit "decimals" (k=6, rows=45)
+  circuit "name" (k=6, rows=45)
+  circuit "owner" (k=7, rows=99)
+  circuit "pause" (k=13, rows=3974)
+  circuit "renounceOwnership" (k=13, rows=3989)
+  circuit "symbol" (k=6, rows=45)
+  circuit "totalSupply" (k=6, rows=45)
+  circuit "transfer" (k=13, rows=4524)
+  circuit "transferFrom" (k=13, rows=4998)
+  circuit "transferOwnership" (k=13, rows=4197)
+  circuit "unpause" (k=13, rows=3972)
 Overall progress [====================] 14/14
 ```
 
-ZKIR v3: the library targets ZKIR v2, the compiler 0.34.0 default.
-Pass `--feature-zkir-v3` only when the contract reaches a module that needs it:
-the secp256k1-based `crypto/Ecdsa` and `multisig/Secp256k1EcdsaMultisig`,
-or the `keccak256`-based `crypto/Eip712`.
-`multisig/presets/ShieldedMultiSigV2`, `multisig/presets/NativeShieldedTokenIssuer`
-and the `multisig/examples/` contracts reach both.
-`utils/EvmAbi` needs no `keccak256` of its own and compiles on either backend.
-Compiling the other modules under v3 currently hits upstream blockers,
-listed under [Known issues](CHANGELOG.md#known-issues).
+ZKIR v3: compiler 0.36.0 emits ZKIR v3 only, and `--feature-zkir-v3` is gone.
+Every `@constraints` annotation in the library is a ZKIR v3 measurement.
+Key generation for a circuit that produces Jubjub points without taking a Jubjub
+scalar or point as an input still fails upstream; see [Known issues](CHANGELOG.md#known-issues).
+
+`@constraints` on a circuit that takes a `Caller` excludes authentication. A
+deployed circuit adds the cost of each `authenticate` call it makes.
 
 ## Development
 
@@ -233,6 +244,8 @@ yarn compile
 yarn test
 ```
 
+Integration and live suites are described in [TESTING.md](TESTING.md).
+
 ### Check/apply Biome formatter
 
 ```bash
@@ -247,6 +260,7 @@ yarn lint:fix
 ```bash
 yarn compile:access
 yarn compile:archive
+yarn compile:math
 ...
 ```
 

@@ -28,7 +28,7 @@ import type {
 } from '#test-utils/concurrency/types.js';
 import { encodeShieldedCoinInfo } from '#test-utils/fixtures/nativeShieldedToken.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
-import { Contract as MockShieldedTreasury } from '../../../artifacts/MockShieldedTreasury/contract/index.js';
+import { Contract as MockShieldedTreasury } from '../../../artifacts/multisig/test/mocks/MockShieldedTreasury/contract/index.js';
 import { EmptyPrivateState, emptyWitnesses } from './EmptyWitnesses.js';
 
 // The depositor is anyone; the executor is whoever the consumer authorizes to

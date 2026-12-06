@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 
 // WARNING: FOR TESTING PURPOSES ONLY.
-// This contract exposes internal circuits and bypasses safety checks that the
-// corresponding production contract relies on. DO NOT deploy or use this
+// This contract exposes internal circuits and takes the caller as a circuit
+// argument, so anyone can act as any account. DO NOT deploy or use this
 // contract in any production application.
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
+
+import { Caller } from "../../../identifier/Identifier";
+
 import "../../MultiToken" prefix MultiToken_;
 
-export { ContractAddress, Either, Maybe };
+export { Caller, ContractAddress, Either, Maybe };
 export { MultiToken__balances, MultiToken__operatorApprovals, MultiToken__uri };
 
 /**
@@ -39,8 +42,12 @@ export circuit balanceOf(account: Either<Bytes<32>, ContractAddress>, id: Uint<1
   return MultiToken_balanceOf(account, id);
 }
 
-export circuit setApprovalForAll(operator: Either<Bytes<32>, ContractAddress>, approved: Boolean): [] {
-  return MultiToken_setApprovalForAll(operator, approved);
+export circuit setApprovalForAll(
+  caller: Caller,
+  operator: Either<Bytes<32>, ContractAddress>,
+  approved: Boolean
+): [] {
+  return MultiToken_setApprovalForAll(caller, operator, approved);
 }
 
 export circuit isApprovedForAll(
@@ -51,21 +58,23 @@ export circuit isApprovedForAll(
 }
 
 export circuit transferFrom(
+  caller: Caller,
   fromAddress: Either<Bytes<32>, ContractAddress>,
   to: Either<Bytes<32>, ContractAddress>,
   id: Uint<128>,
   value: Uint<128>
 ): [] {
-  return MultiToken_transferFrom(fromAddress, to, id, value);
+  return MultiToken_transferFrom(caller, fromAddress, to, id, value);
 }
 
 export circuit _unsafeTransferFrom(
+  caller: Caller,
   fromAddress: Either<Bytes<32>, ContractAddress>,
   to: Either<Bytes<32>, ContractAddress>,
   id: Uint<128>,
   value: Uint<128>
 ): [] {
-  return MultiToken__unsafeTransferFrom(fromAddress, to, id, value);
+  return MultiToken__unsafeTransferFrom(caller, fromAddress, to, id, value);
 }
 
 export circuit _transfer(
@@ -109,4 +118,3 @@ export circuit _setApprovalForAll(
 ): [] {
   return MultiToken__setApprovalForAll(owner, operator, approved);
 }
-

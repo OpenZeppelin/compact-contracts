@@ -2,16 +2,22 @@ import {
   createSimulator,
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
+import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
   Contract as ComposedEscrowBypass,
   ledger,
-} from '../../../artifacts/ComposedEscrowBypass/contract/index.js';
+} from '../../../artifacts/integration/ComposedEscrowBypass/contract/index.js';
 import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,
   DEFAULT_RANDOMNESS_SEED,
 } from '../../../src/token/test/witnesses/ConfidentialFungibleTokenWitnesses.js';
 import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './AuthPrfPseudonymWitnesses.js';
+import {
+  type ComposedCftPrivateState,
   makeUser,
   type TestUser,
   TOKEN_DECIMALS,
@@ -22,8 +28,8 @@ import {
 /**
  * Integration fixture for `test/integration/_mocks/ComposedEscrowBypass`: the
  * production token module plus a composing-contract entry point that writes
- * the exported `_escrow` map directly. Reuses the base token's witnesses and
- * private state verbatim.
+ * the exported `_escrow` map directly. Authenticates through
+ * `AuthPrfPseudonym` like the public-supply fixture and reuses its test users.
  */
 type ComposedEscrowBypassArgs = readonly [
   name: string,
@@ -31,19 +37,33 @@ type ComposedEscrowBypassArgs = readonly [
   decimals: bigint,
 ];
 
+const generatePrivateState = (): ComposedCftPrivateState => ({
+  ...AuthPrfPseudonymPrivateState.generate(),
+  ...ConfidentialFungibleTokenPrivateState.generate(),
+});
+
+const composedWitnesses = <L>() => ({
+  ...AuthPrfPseudonymWitnesses<L, ComposedCftPrivateState>(),
+  ...ConfidentialFungibleTokenWitnesses<L, ComposedCftPrivateState>(),
+});
+
+type ComposedWitnesses = ReturnType<
+  typeof composedWitnesses<ReturnType<typeof ledger>>
+>;
+
 const Base = createSimulator<
-  ConfidentialFungibleTokenPrivateState,
+  ComposedCftPrivateState,
   ReturnType<typeof ledger>,
-  ReturnType<typeof ConfidentialFungibleTokenWitnesses>,
-  ComposedEscrowBypass<ConfidentialFungibleTokenPrivateState>,
+  ComposedWitnesses,
+  ComposedEscrowBypass<ComposedCftPrivateState>,
   ComposedEscrowBypassArgs
 >({
   contractFactory: (witnesses) =>
-    new ComposedEscrowBypass<ConfidentialFungibleTokenPrivateState>(witnesses),
-  defaultPrivateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+    new ComposedEscrowBypass<ComposedCftPrivateState>(witnesses),
+  defaultPrivateState: () => generatePrivateState(),
   contractArgs: (name, symbol, decimals) => [name, symbol, decimals],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ConfidentialFungibleTokenWitnesses(),
+  witnessesFactory: () => composedWitnesses(),
   artifactName: 'ComposedEscrowBypass',
 });
 
@@ -52,10 +72,7 @@ export class ComposedEscrowBypassSimulator extends Base {
     name: string,
     symbol: string,
     decimals: bigint,
-    options: SimulatorOptions<
-      ConfidentialFungibleTokenPrivateState,
-      ReturnType<typeof ConfidentialFungibleTokenWitnesses>
-    > = {},
+    options: SimulatorOptions<ComposedCftPrivateState, ComposedWitnesses> = {},
   ): Promise<ComposedEscrowBypassSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
     return super.create(
@@ -64,8 +81,10 @@ export class ComposedEscrowBypassSimulator extends Base {
     ) as Promise<ComposedEscrowBypassSimulator>;
   }
 
-  public register(): Promise<Uint8Array> {
-    return this.circuits.impure.register();
+  /** @description Registers the active identity with the key derived from its EK. */
+  public async register(): Promise<Uint8Array> {
+    const ek = (await this.getPrivateState()).encryptionKey;
+    return this.circuits.impure.registerWithKey(deriveEncryptionPk(ek));
   }
 
   public transferFrom(
@@ -92,7 +111,7 @@ export class ComposedEscrowBypassSimulator extends Base {
     switchIdentity: (
       newSK: Uint8Array,
       newEK: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    ): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState((current) => ({
         secretKey: newSK,
         encryptionKey: newEK,

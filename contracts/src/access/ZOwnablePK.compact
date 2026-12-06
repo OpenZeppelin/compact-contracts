@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (access/ZOwnablePK.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (access/ZOwnablePK.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module ZOwnablePK
@@ -14,9 +14,15 @@ pragma language_version >= 0.26.0;
  * derived from the owner's public key and a secret nonce.
  * For the strongest security guarantees, use an Air-Gapped Public Key.
  *
+ * @notice Caller identity:
+ * This module takes no `Caller`. It identifies the
+ * owner by `ownPublicKey()` and `wit_secretNonce`. A contract composing it
+ * with a module that takes a caller parameter holds two unrelated
+ * identities, and must bind them itself if they are meant to be one party.
+ *
  * @notice This module explicitly supports commitments derived from public keys;
- * however, it may be possible to use contract addresses when contract-to-contract
- * calls become available. This will be revisited when it's known if/how witnesses
+ * however, it may be possible to use contract addresses once this library migrates to
+ * contract-to-contract calls. This will be revisited when it's known if/how witnesses
  * are used from a contract address context.
  *
  * @dev Features:
@@ -157,7 +163,7 @@ module ZOwnablePK {
    * @description Returns the current commitment representing the contract owner.
    * The full commitment is: `SHA256(SHA256(pk, nonce), instanceSalt, counter, domain)`.
    *
-   * @constraints k=6, rows=48
+   * @constraints k=7, rows=68
    *
    * Requirements:
    *
@@ -174,7 +180,7 @@ module ZOwnablePK {
    * @description Transfers ownership to `newOwnerId`.
    * `newOwnerId` must be precalculated and given to the current owner off chain.
    *
-   * @constraints k=15, rows=17023
+   * @constraints k=14, rows=15690
    *
    * Requirements:
    *
@@ -198,7 +204,7 @@ module ZOwnablePK {
    * It will not be possible to call `assertOnlyOwner` circuits anymore.
    * Can only be called by the current owner.
    *
-   * @constraints k=14, rows=10579
+   * @constraints k=14, rows=9767
    *
    * Requirements:
    *
@@ -219,7 +225,7 @@ module ZOwnablePK {
    * the stored owner commitment.
    * Use this to only allow the owner to call specific circuits.
    *
-   * @constraints k=14, rows=10577
+   * @constraints k=14, rows=9744
    *
    * Requirements:
    *
@@ -264,7 +270,7 @@ module ZOwnablePK {
    * - `domain`: Domain separator `"ZOwnablePK:shield:"` (padded to 32 bytes) to prevent
    * hash collisions when extending the module or using similar commitment schemes.
    *
-   * @constraints k=13, rows=6544
+   * @constraints k=13, rows=5951
    *
    * Requirements:
    *
@@ -327,7 +333,7 @@ module ZOwnablePK {
    * @description Transfers ownership to owner id `newOwnerId` without
    * enforcing permission checks on the caller.
    *
-   * @constraints k=13, rows=6460
+   * @constraints k=13, rows=5951
    *
    * Requirements:
    *

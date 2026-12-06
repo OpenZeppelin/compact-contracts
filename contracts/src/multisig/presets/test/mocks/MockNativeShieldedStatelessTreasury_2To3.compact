@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes internal circuits and bypasses safety checks that the
+// corresponding production contract relies on. DO NOT deploy or use this
+// contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../NativeShieldedStatelessTreasury"<2> prefix NativeShieldedStatelessTreasury_;
+
+export { ZswapCoinPublicKey, ContractAddress, Either, Maybe };
+export { ShieldedCoinInfo, QualifiedShieldedCoinInfo, ShieldedSendResult };
+
+import { _nonce, _domainSeparator } from "../../NativeShieldedStatelessTreasury"<2>;
+export { _nonce, _domainSeparator };
+
+/**
+ * @description `isInit` is a param for testing.
+ *
+ * If `isInit` is false, the constructor will not initialize the contract,
+ * leaving the signer registry empty so the pre-initialization guards can be
+ * exercised.
+*/
+constructor(
+  instanceSalt: Bytes<32>,
+  signerCommitments: Vector<3, Bytes<32>>,
+  isInit: Boolean
+) {
+  if (disclose(isInit)) {
+    NativeShieldedStatelessTreasury_initialize<3>(instanceSalt, signerCommitments);
+  }
+}
+
+export pure circuit _calculateSignerId(
+  pk: Secp256k1Point,
+  salt: Bytes<32>
+): Bytes<32> {
+  return NativeShieldedStatelessTreasury__calculateSignerId(pk, salt);
+}
+
+export circuit deposit(coin: ShieldedCoinInfo): [] {
+  return NativeShieldedStatelessTreasury_deposit(coin);
+}
+
+export circuit execute(
+  to: NativeShieldedStatelessTreasury_Recipient,
+  amount: Uint<128>,
+  coin: QualifiedShieldedCoinInfo,
+  pubkeys: Vector<2, Secp256k1Point>,
+  signatures: Vector<2, Secp256k1EcdsaSignature>
+): ShieldedSendResult {
+  return NativeShieldedStatelessTreasury_execute(to, amount, coin, pubkeys, signatures);
+}
+
+export circuit getNonce(): Uint<64> {
+  return NativeShieldedStatelessTreasury_getNonce();
+}
+
+export circuit getSignerCount(): Uint<8> {
+  return NativeShieldedStatelessTreasury_getSignerCount();
+}
+
+export circuit getThreshold(): Uint<8> {
+  return NativeShieldedStatelessTreasury_getThreshold();
+}
+
+export circuit isSigner(commitment: Bytes<32>): Boolean {
+  return NativeShieldedStatelessTreasury_isSigner(commitment);
+}

@@ -3,15 +3,18 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   type ContractAddress,
   type Either,
   ledger,
   Contract as MockAccessControl,
-} from '../../../../artifacts/MockAccessControl/contract/index.js';
-import {
-  AccessControlPrivateState,
-  AccessControlWitnesses,
-} from '../witnesses/AccessControlWitnesses.js';
+} from '../../../../artifacts/access/test/mocks/MockAccessControl/contract/index.js';
+
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type AccessControlPrivateState = Record<string, never>;
+export const AccessControlPrivateState: AccessControlPrivateState = {};
+export const AccessControlWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -27,7 +30,7 @@ const AccessControlSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockAccessControl<AccessControlPrivateState>(witnesses),
-  defaultPrivateState: () => AccessControlPrivateState.generate(),
+  defaultPrivateState: () => AccessControlPrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => AccessControlWitnesses(),
@@ -36,6 +39,9 @@ const AccessControlSimulatorBase = createSimulator<
 
 /**
  * AccessControl Simulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller is an argument: a spec acts as any account by passing it.
  */
 export class AccessControlSimulator extends AccessControlSimulatorBase {
   static async create(
@@ -70,11 +76,12 @@ export class AccessControlSimulator extends AccessControlSimulatorBase {
   }
 
   /**
-   * @description Retrieves an account's permission for `roleId`.
+   * @description Throws if `caller` does not hold `roleId`.
+   * @param caller - The caller to act as.
    * @param roleId - The role identifier.
    */
-  public assertOnlyRole(roleId: Uint8Array): Promise<[]> {
-    return this.circuits.impure.assertOnlyRole(roleId);
+  public assertOnlyRole(caller: Caller, roleId: Uint8Array): Promise<[]> {
+    return this.circuits.impure.assertOnlyRole(caller, roleId);
   }
 
   /**
@@ -100,38 +107,48 @@ export class AccessControlSimulator extends AccessControlSimulatorBase {
 
   /**
    * @description Grants an account permissions to use `roleId`.
+   * @param caller - The caller to act as.
    * @param roleId - The role identifier.
    * @param account - An Either wrapping a Bytes<32> identity commitment (left) or a ContractAddress (right).
    */
   public grantRole(
+    caller: Caller,
     roleId: Uint8Array,
     account: Either<Uint8Array, ContractAddress>,
   ): Promise<[]> {
-    return this.circuits.impure.grantRole(roleId, account);
+    return this.circuits.impure.grantRole(caller, roleId, account);
   }
 
   /**
    * @description Revokes an account's permission to use `roleId`.
+   * @param caller - The caller to act as.
    * @param roleId - The role identifier.
    * @param account - An Either wrapping a Bytes<32> identity commitment (left) or a ContractAddress (right).
    */
   public revokeRole(
+    caller: Caller,
     roleId: Uint8Array,
     account: Either<Uint8Array, ContractAddress>,
   ): Promise<[]> {
-    return this.circuits.impure.revokeRole(roleId, account);
+    return this.circuits.impure.revokeRole(caller, roleId, account);
   }
 
   /**
    * @description Revokes `roleId` from the calling account.
+   * @param caller - The caller to act as.
    * @param roleId - The role identifier.
-   * @param account - An Either wrapping a Bytes<32> identity commitment (left) or a ContractAddress (right).
+   * @param callerConfirmation - The caller's own account, as confirmation.
    */
   public renounceRole(
+    caller: Caller,
     roleId: Uint8Array,
-    account: Either<Uint8Array, ContractAddress>,
+    callerConfirmation: Either<Uint8Array, ContractAddress>,
   ): Promise<[]> {
-    return this.circuits.impure.renounceRole(roleId, account);
+    return this.circuits.impure.renounceRole(
+      caller,
+      roleId,
+      callerConfirmation,
+    );
   }
 
   /**
@@ -179,29 +196,6 @@ export class AccessControlSimulator extends AccessControlSimulatorBase {
   ): Promise<boolean> {
     return this.circuits.impure._revokeRole(roleId, account);
   }
-
-  public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (newSK: Uint8Array): Promise<AccessControlPrivateState> =>
-      this.updatePrivateState(AccessControlPrivateState.withSecretKey(newSK)),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return sk;
-    },
-  };
 }
+
+export type { Caller, ContractAddress, Either };

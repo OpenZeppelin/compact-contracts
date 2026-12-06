@@ -21,7 +21,7 @@ import type {
   ConcurrencyHarness,
 } from '#test-utils/concurrency/types.js';
 import * as utils from '#test-utils/fixtures/address.js';
-import { Contract as MockUnshieldedTreasury } from '../../../artifacts/MockUnshieldedTreasury/contract/index.js';
+import { Contract as MockUnshieldedTreasury } from '../../../artifacts/multisig/test/mocks/MockUnshieldedTreasury/contract/index.js';
 import { EmptyPrivateState, emptyWitnesses } from './EmptyWitnesses.js';
 
 // The depositor is anyone; the executor is whoever the consumer authorizes to

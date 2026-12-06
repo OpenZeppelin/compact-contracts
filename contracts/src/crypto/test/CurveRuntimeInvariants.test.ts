@@ -165,7 +165,7 @@ describe('JubjubPoint subgroup enforcement (runtime invariant)', () => {
   });
 
   // -------------------------------------------------------------------------
-  // The identity guards in ElGamal and EcdhMask compare against
+  // The identity guards in Ecdh (behind ElGamal and EcdhMask) compare against
   // `ecMulGenerator(0)`; the token's `allowance` placeholder is built the same
   // way. Pin that this equals the affine identity `(0, 1)` in both the circuit
   // and the runtime, so the two spellings cannot drift apart silently.

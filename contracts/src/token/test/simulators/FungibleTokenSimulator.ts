@@ -3,15 +3,18 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   type ContractAddress,
   type Either,
   ledger,
   Contract as MockFungibleToken,
-} from '../../../../artifacts/MockFungibleToken/contract/index.js';
-import {
-  FungibleTokenPrivateState,
-  FungibleTokenWitnesses,
-} from '../witnesses/FungibleTokenWitnesses.js';
+} from '../../../../artifacts/token/test/mocks/MockFungibleToken/contract/index.js';
+
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type FungibleTokenPrivateState = Record<string, never>;
+export const FungibleTokenPrivateState: FungibleTokenPrivateState = {};
+export const FungibleTokenWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -32,7 +35,7 @@ const FungibleTokenSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockFungibleToken<FungibleTokenPrivateState>(witnesses),
-  defaultPrivateState: () => FungibleTokenPrivateState.generate(),
+  defaultPrivateState: () => FungibleTokenPrivateState,
   contractArgs: (name, symbol, decimals, init) => [
     name,
     symbol,
@@ -46,6 +49,9 @@ const FungibleTokenSimulatorBase = createSimulator<
 
 /**
  * FungibleToken Simulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller is an argument: a spec acts as any account by passing it.
  */
 export class FungibleTokenSimulator extends FungibleTokenSimulatorBase {
   static async create(
@@ -64,6 +70,7 @@ export class FungibleTokenSimulator extends FungibleTokenSimulatorBase {
       options,
     ) as Promise<FungibleTokenSimulator>;
   }
+
   /**
    * @description Returns the token name.
    * @returns The token name.
@@ -123,72 +130,87 @@ export class FungibleTokenSimulator extends FungibleTokenSimulatorBase {
 
   /**
    * @description Moves a `value` amount of tokens from the caller's account to `to`.
+   * @param caller The caller to act as.
    * @param to The recipient of the transfer, either a user or a contract.
    * @param value The amount to transfer.
    * @returns As per the IERC20 spec, this MUST return true.
    */
   public transfer(
+    caller: Caller,
     to: Either<Uint8Array, ContractAddress>,
     value: bigint,
   ): Promise<boolean> {
-    return this.circuits.impure.transfer(to, value);
+    return this.circuits.impure.transfer(caller, to, value);
   }
 
   /**
    * @description Unsafe variant of `transfer` which allows transfers to contract addresses.
+   * @param caller The caller to act as.
    * @param to The recipient of the transfer, either a user or a contract.
    * @param value The amount to transfer.
    * @returns As per the IERC20 spec, this MUST return true.
    */
   public _unsafeTransfer(
+    caller: Caller,
     to: Either<Uint8Array, ContractAddress>,
     value: bigint,
   ): Promise<boolean> {
-    return this.circuits.impure._unsafeTransfer(to, value);
+    return this.circuits.impure._unsafeTransfer(caller, to, value);
   }
 
   /**
    * @description Moves `value` tokens from `from` to `to` using the allowance mechanism.
    * `value` is the deducted from the caller's allowance.
+   * @param caller The caller to act as.
    * @param fromAddress The current owner of the tokens for the transfer, either a user or a contract.
    * @param to The recipient of the transfer, either a user or a contract.
    * @param value The amount to transfer.
    * @returns As per the IERC20 spec, this MUST return true.
    */
   public transferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     value: bigint,
   ): Promise<boolean> {
-    return this.circuits.impure.transferFrom(fromAddress, to, value);
+    return this.circuits.impure.transferFrom(caller, fromAddress, to, value);
   }
 
   /**
    * @description Unsafe variant of `transferFrom` which allows transfers to contract addresses.
+   * @param caller The caller to act as.
    * @param fromAddress The current owner of the tokens for the transfer, either a user or a contract.
    * @param to The recipient of the transfer, either a user or a contract.
    * @param value The amount to transfer.
    * @returns As per the IERC20 spec, this MUST return true.
    */
   public _unsafeTransferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     value: bigint,
   ): Promise<boolean> {
-    return this.circuits.impure._unsafeTransferFrom(fromAddress, to, value);
+    return this.circuits.impure._unsafeTransferFrom(
+      caller,
+      fromAddress,
+      to,
+      value,
+    );
   }
 
   /**
    * @description Sets a `value` amount of tokens as allowance of `spender` over the caller's tokens.
+   * @param caller The caller to act as.
    * @param spender The Zswap key or ContractAddress that may spend on behalf of the caller.
    * @param value The amount of tokens the `spender` may spend.
    * @returns Returns a boolean value indicating whether the operation succeeded.
    */
   public approve(
+    caller: Caller,
     spender: Either<Uint8Array, ContractAddress>,
     value: bigint,
   ): Promise<boolean> {
-    return this.circuits.impure.approve(spender, value);
+    return this.circuits.impure.approve(caller, spender, value);
   }
 
   ///
@@ -297,29 +319,6 @@ export class FungibleTokenSimulator extends FungibleTokenSimulatorBase {
   ): Promise<[]> {
     return this.circuits.impure._spendAllowance(owner, spender, value);
   }
-
-  public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (newSK: Uint8Array): Promise<FungibleTokenPrivateState> =>
-      this.updatePrivateState(FungibleTokenPrivateState.withSecretKey(newSK)),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return Uint8Array.from(sk);
-    },
-  };
 }
+
+export type { Caller, ContractAddress, Either };

@@ -7,10 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add `identifier/Identifier`: the `Identifier` type (`Either<Bytes<32>, ContractAddress>`) and the `Caller` struct an authenticator produces, with the pure accessor `unpack`, which returns an identifier's kind (`IdentifierKind`) and the 32 bytes of its active arm as an `UnpackedIdentifier`. (#1243)
+- Add the `crypto/prf` modules: `Prf.evaluate<T, K>(input, key)` hashes an input under a secret key, and `PrfPseudonym.derivePseudonym<S>(domain, salt, secretKey)` derives a 32-byte pseudonym from a secret under a purpose tag and a salt. (#1243)
+- Add `crypto/authentication/AuthPrfPseudonym`. `authenticate(salt, secretKey)` authenticates by knowledge of a secret key and returns a `Caller`. A pure `deriveIdentifier(salt, secretKey)` computes the same account off-chain. The module declares no witness: the contract takes the key as a circuit argument or reads it from a witness it declares. (#1243, #1244)
+- Add `identifier/extensions/IdentifierCommitment`: the pure `commit(domain, publicKey, secretBlinding)` returns an `IdentifierCommitment` (`Bytes<32>`), a hiding commitment to an account's key, `persistentCommit` over `{domain, publicKey}` with `secretBlinding`. (#1243)
+- Add `crypto/prf/PrfExpand`: `expand<T>(domain, slot, context, secretSeed)` derives independent values from one seed. (#1244)
+- Add `crypto/commitment/HashCommitment`: `commit<M>(domain, message, randomness)` commits to a message under a mandatory purpose tag. (#1244)
+- Add the `CustodialConfidentialNoteFungibleToken<#depth>` preset and its example: the issuer, the `Ownable` owner, mints notes, and holders transfer and burn their own. Callers authenticate through `AuthPrfPseudonym` under two salts, one for the issuer and one for note ownership. `mint`, `transfer` and `burn` take `secretKey` and `secretSeed` as their last parameters, and `transferOwnership` takes `secretKey`. The example reads them from `wit_SecretKey` and `wit_Seed`. (#1244)
+
+### Changed (breaking)
+
+- `ConfidentialFungibleToken.clearMemos` returns the caller's account id, so a composing contract can gate on it like the other caller-authenticating circuits (#1105)
+- `NativeShieldedStatelessTreasury` takes `Recipient` and `RecipientKind` from `multisig/RecipientTypes` instead of `ProposalManager`, dropping the unused `_nextProposalId` and `_proposals` from its state, so ledger slot indices change and fresh deploys only. Implementing contracts name `execute`'s recipient `NativeShieldedStatelessTreasury_Recipient` rather than `NativeShieldedStatelessTreasury_Proposal_Recipient` (#1197)
+- Upgrade the Compact toolchain and Midnight dependencies:
+  - compiler `0.34.0` → `0.36.0` (language `0.28.0`, ZKIR v3 only)
+  - `@midnight-ntwrk/compact-runtime` `0.19.0` → `0.21.0`
+  - `@openzeppelin/compact-simulator` `^0.4.1` → `^0.5.0`
+  - `@openzeppelin/compact-cli` `^0.1.1` → `^0.2.0`
+  - `@openzeppelin/compact-deployer` `^0.3.1` → `^0.4.0`
+    Every module now declares `pragma language_version >= 0.28.0`, the language of compiler 0.36.0, so an older compiler rejects it with a version error. Artifacts built with an older compiler fail the runtime version check and must be rebuilt, and `--feature-zkir-v3` is now a compiler error. A contract already deployed with ZKIR v2 verifier keys cannot be called with the rebuilt artifacts until its keys are rotated through the CMA (`VerifierKeyRemove` and `VerifierKeyInsert` per circuit) or it is redeployed; a contract that makes cross-contract calls must also have its old keys removed, since proofs under them do not bind the callee circuit (#1229)
+- CFT: replace `register()` with `registerWithKey(pk: JubjubPoint)`, which takes the caller's encryption public key and checks it against the key derived from `wit_ConfidentialTokenEK` with `ElGamal.assertKeyPair` (`ElGamal: ek/pk mismatch`). Callers derive `pk` off-chain, either through a re-exported pure `ElGamal_derivePk` via the generated `pureCircuits` or by mirroring `ElGamal.derivePk` in the client (#1228)
+- `Secp256k1EcdsaMultisig.initialize` rejects a zero `instanceSalt` as `Secp256k1EcdsaMultisig: invalid salt`. Signer commitments are derived from the public key and the salt, so a zero salt gives deployments that share a signer the same commitment, and the salt no longer separates them. (#1255)
+- `Ecdsa.secp256k1EcdsaVerifyLowS` fails with `Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key` when the key is the identity point, where it used to return `false`. The standard library asserts this since toolchain 0.35.0. (#1229)
+- `Ownable`, `AccessControl`, `ShieldedAccessControl`, `FungibleToken`, `NonFungibleToken`, `MultiToken` and `ConfidentialFungibleToken` take the caller as an argument. Each circuit that acts for the caller has a `Caller` first parameter, which the contract produces with an authenticator such as `AuthPrfPseudonym.authenticate(salt, secretKey)` and passes to each module, so composed modules act for one identity. In `ShieldedAccessControl` every circuit that takes a caller also takes a `secretBlinding` (`Bytes<32>`) as its last parameter, `AccountIdentifier` is replaced by `IdentifierCommitment` from `identifier/extensions/IdentifierCommitment`, a hiding commitment to the caller's account under that blinding, and a pure `computeAccountCommitment(account, secretBlinding)` computes it off-chain. The authenticator derives the account id under a tag and a salt, so every stored id changes: fresh deploys only. `ShieldedAccessControl` and `ConfidentialFungibleToken` reject a contract caller with `ShieldedAccessControl: contract caller` and `ConfidentialFungibleToken: contract caller`. `Ownable.assertOnlyOwner` rejects the zero account, so no caller passes once ownership is renounced. `NonFungibleToken.approve`, `transferFrom` and `_unsafeTransferFrom` reject a zero caller with `NonFungibleToken: invalid caller`. `AccessControl` no longer grants a role to the zero account (`AccessControl: invalid account`). `ShieldedAccessControl.computeAccountCommitment`, and with it every circuit that proves a role, rejects a zero account with `ShieldedAccessControl: zero account` and a zero blinding with `ShieldedAccessControl: zero blinding`. `ConfidentialFungibleToken.registerWithKey` rejects a zero caller with `ConfidentialFungibleToken: invalid caller`. A circuit authenticating through `AuthPrfPseudonym` costs about 1,900 rows more than the in-module hash did (none more in `ShieldedAccessControl`), and a circuit driving several modules pays it per `authenticate` call, not per module. The account commitment adds about 3,850 rows to each `ShieldedAccessControl` circuit that takes a caller: with authentication, `assertOnlyRole` is 19,721 rows and `renounceRole` 17,346 (both k=15, up from k=14), `grantRole` 31,209 and `revokeRole` 29,274 (both still k=15) (#1243)
+- `Allowlist` and `Blocklist` key their sets by account: every circuit takes an `Either<Bytes<32>, ContractAddress>` in place of a `Bytes<32>`, canonicalized on read and write, so a contract address can be listed. A 32-byte id is passed as `left<Bytes<32>, ContractAddress>(id)`. Ledger layout changes, so fresh deploys only. `Allowlist._allow` rejects the zero account with `Allowlist: invalid account` (#1243)
+- `ConfidentialNoteFungibleToken<#depth, T>` is note machinery only: the owner key type `T` is an import generic, and the module holds no identity, no setup and no witness. `initialize`, `derivePk`, `_spenderPk` and `_inputNote` are removed, with `_isInitialized`, `_instanceSalt` and the four witnesses. The gated `transfer` and `burn` and the caller-built-note `_transfer` and `_burn` give way to `_transfer(spenderPk, recipientPk, value, note, path, secretSeed)` and `_burn(spenderPk, value, note, path, secretSeed)`, and `_consumeNote` is `_consumeNote(note, ownerPk, path)`: a spend takes its input note and Merkle path as arguments, and a wrong note, key or path fails with `ConfidentialNoteFungibleToken: input root not recognized`. `Note`, `commitOf`, `nullifierOf` and `issuedTagOf` move to the new `token/utils/ConfidentialNoteFungibleTokenUtils`. `_mint`, `_burn` and `_transfer` expand their default nonces from the `secretSeed` argument through `PrfExpand`, and a zero seed fails with `ConfidentialNoteFungibleToken: zero seed`. The note commitment is a `HashCommitment`, so every commitment changes, while nullifiers and issued tags do not. Ledger layout changes, so fresh deploys only (#1244)
+- `ConfidentialNoteFungibleTokenDelivery._deliver(encPk, value, nonce, slot, secretSeed)` expands its ephemeral from `secretSeed` through `PrfExpand`, bound to the nonce, the key and the value, in place of `wit_ConfidentialNoteDeliveryRandomness`. A zero seed fails with `ConfidentialNoteFungibleTokenDelivery: zero seed`. The `Delivery` entry format is unchanged (#1244)
+
 ### Changed
 
-- **Breaking:** `clearMemos` in `ConfidentialFungibleToken` returns account id (#1105)
-- `ConfidentialFungibleToken`: `allowance` builds its absent-pair entry from `ecMulGenerator(0)` instead of `constructJubjubPoint(0, 1)`, matching the id guards in `ElGamal` and `EcdhMask` (#1136)
+- `ConfidentialFungibleToken`: `allowance` builds its absent-pair entry from `ecMulGenerator(0)` instead of `constructJubjubPoint(0, 1)`, matching the identity guards in `Ecdh` (#1136)
+
+### Removed
+
+- **Breaking:** Remove the key witnesses `wit_OwnableSK`, `wit_AccessControlSK`, `wit_secretKey`, `wit_FungibleTokenSK`, `wit_NonFungibleTokenSK`, `wit_MultiTokenSK` and `wit_ConfidentialTokenSK`. Each module takes the caller as an argument. (#1243)
+- **Breaking:** Remove `computeAccountId` from `Utils`, `ShieldedAccessControl` and `ConfidentialFungibleToken`. `AuthPrfPseudonym.deriveIdentifier(salt, secretKey)` replaces it. (#1243)
+
+### Known issues
+
+- Under toolchain 0.36.0, circuits that verify secp256k1 ECDSA cost about 49% more rows: `Ecdsa.secp256k1EcdsaVerifyLowS` goes from 34,056 to 50,859, and `Secp256k1EcdsaMultisig.assertApprovals` at `t = 3`, `NativeShieldedTokenIssuer.burn` / `burnFromSelf` and `NativeShieldedStatelessTreasury.execute` cross from k=17 to k=18, roughly doubling their proving time. Most of it is the standard library's identity-key check in `secp256k1EcdsaVerify`
+- Under toolchain 0.36.0, key generation panics with `ZkStdLibArch must enable jubjub` for any circuit that produces Jubjub points without taking a `JubjubScalar` or `JubjubPoint` input, as an argument, a witness value or a ledger read ([LFDT-Minokawa/compact#616](https://github.com/LFDT-Minokawa/compact/issues/616)). No library circuit is affected, but a consumer circuit that derives a key from a secret and stores it reaches the same shape through `ElGamal.secretToScalar`, `derivePk`, `expandRandomness` or `encryptZero`; take the key as an argument and check it with `ElGamal.assertKeyPair` instead, as `ConfidentialFungibleToken.registerWithKey` does, or give the circuit an otherwise unused `JubjubScalar` argument or witness value. There is no v2 backend to fall back to
+
+## 0.5.0-alpha.2 (2026-11-04)
+
+### Added
+
+- Add the `math/UintN<N>` module: `wrappingAdd` and `wrappingSub` compute `(a ± b) mod 2^N` on `Uint<N>` for any width and never fail, and `MODULUS` returns `2^N` as a `Field`. (#1189)
+- Add the `ConfidentialNoteFungibleTokenDelivery` extension: `_deliver` publishes an output note's `(value, nonce)` to the `_deliveries` list, padded under one nonce-bound ECDH ephemeral and two `EcdhMask.kdf` masks to the owner's Jubjub key, and the pure `recoverNote` opens an entry off-chain, so a wallet finds its notes by scanning the chain. (#1183)
+
+### Changed
+
+- `EcdhMask.kdf` is `kdfFromDigest(pointDigest(S), domain)`, both exported, so a consumer deriving several masks from one shared point digests it once. Masks are unchanged. (#1183)
+- `EcdhMask.encrypt` takes a `Uint<248>` value instead of a `Uint<128>`, the full range of its 248-bit pad. Ciphertexts for `Uint<128>` values are unchanged. The hiding margin shrinks with the value's width and is gone at the full 248 bits. (#1150)
+- `ElGamal.encryptPoint` takes its ephemeral and mask from `Ecdh.deriveShared`, so its weak-input guards now read `Ecdh: identity pk` / `Ecdh: zero ephemeral` instead of `ElGamal: identity pk` / `ElGamal: zero randomness`. Ciphertexts are unchanged. (#1110)
+- **Breaking:** Rename the `ShieldedMultiSigV2` preset module to `NativeShieldedStatelessTreasury`, and its example to `NativeShieldedStatelessTreasuryExample`. The EIP-712 domain name changes with it, so `_domainSeparator` and every `execute` digest change: existing signatures must be re-signed. `execute`'s recipient error reads `NativeShieldedStatelessTreasury: recipient must be a coin public key`. `_nonce` is exported, and the example's `ledger()` exposes it. (#891)
+
+### Fixed
+
+- Compile each module into its own artifact subtree, mirroring `src/` (`artifacts/token/test/mocks/MockFungibleToken/`), and cache each `compile:*` task on that subtree alone. The tasks shared `artifacts/**` as their turbo output, so one task's cache pack or restore truncated ZK keys a sibling was still writing. The aggregate `compile` script, which recompiled `access`, `security`, `token` and `utils` a second time, is removed. The `compile:*` scripts pin the toolchain CI installs (`+0.34.0`), so the cache key carries the compiler version, and clear their subtree first, so a deleted source leaves no orphan in the cache. Fixes #675.
 
 ## 0.4.0 (2026-11-04)
 
@@ -33,6 +89,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ProposalManager.executedState` and `cancelledState` (#1193)
 
+## 0.5.0-alpha.1 (2026-10-13)
+
+### Added
+
+- Add Confidential Note Fungible Token core (#743)
+- Add the `crypto/Ecdh` module, the Jubjub key agreement that `crypto/EcdhMask` used to carry inline: `deriveShared` (sender side, owns the identity-key and zero-ephemeral guards), `recoverShared` (recipient side, never asserts), and the `SharedSecret` struct. `EcdhMask.encrypt` and `decrypt` delegate to it and produce the same ciphertexts as before; the guard messages now read `Ecdh: identity pk` / `Ecdh: zero ephemeral`. (#866)
+
+### Changed
+
+- `EcdhMask.decrypt` rejects a ciphertext whose ephemeral is the identity point as `EcdhMask: identity ephemeral`. `encrypt` never emits one; decrypting it returned a public constant far above any `Uint<128>`. (#866)
+- `ShieldedAccessControl`: re-granting an active `(role, accountId)` pairing is a no-op. Granted nullifiers are tracked in `_grantedRoleNullifiers`, so one pairing can never consume more than one `_operatorRoles` slot (#1071)
+
 ## 0.4.0-alpha.6 (2026-10-06)
 
 ### Added
@@ -41,7 +109,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `ShieldedAccessControl`: re-granting an active `(role, accountId)` pairing is a no-op. Granted nullifiers are tracked in `_grantedRoleNullifiers`, so one pairing can never consume more than one `_operatorRoles` slot (#1071)
 - **Breaking:** Rename `EcdsaSignerManager` to `Secp256k1EcdsaMultisig<#t>`, with the threshold `t` as the import generic and errors prefixed `Secp256k1EcdsaMultisig:` (#1052, #1058)
   - `initialize<#n>(instanceSalt, signerCommitments)` drops the threshold argument
   - `assertApprovals` verifies exactly `t` distinct registered approvals
@@ -103,7 +170,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** (#906)
   - `ShieldedMultiSigV2`
     - Sign `execute` as EIP-712 typed data instead of
-    a `persistentHash` digest
+      a `persistentHash` digest
 
   - `ShieldedMultiSigV3`
     - Sign `mint` and `burn` as EIP-712 typed data instead of `persistentHash` digests

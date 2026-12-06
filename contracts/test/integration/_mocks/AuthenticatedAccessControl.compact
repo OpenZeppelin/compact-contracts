@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// DO NOT deploy or use this contract in any production application.
+
+// Top-level contract composing the production AccessControl module with the
+// AuthPrfPseudonym authenticator. Every circuit that takes a caller
+// authenticates once under `_callerSalt` with the key from `wit_SecretKey`
+// and passes the result down, the way a deployed contract does. The
+// `authenticatedAccessControl` spec asserts what only the composition can
+// show: the key behind a granted account passes, any other key fails, and the
+// salt separates instances.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/access/AccessControl" prefix AccessControl_;
+
+export { ContractAddress, Either };
+
+export sealed ledger _callerSalt: Bytes<32>;
+
+witness wit_SecretKey(): Bytes<32>;
+
+constructor(callerSalt: Bytes<32>, admin: Either<Bytes<32>, ContractAddress>) {
+  _callerSalt = disclose(callerSalt);
+  AccessControl__grantRole(AccessControl_DEFAULT_ADMIN_ROLE(), admin);
+}
+
+export circuit hasRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): Boolean {
+  return AccessControl_hasRole(roleId, account);
+}
+
+export circuit assertOnlyRole(roleId: Bytes<32>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_assertOnlyRole(caller, roleId);
+}
+
+export circuit grantRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_grantRole(caller, roleId, account);
+}
+
+export circuit revokeRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_revokeRole(caller, roleId, account);
+}
+
+export circuit renounceRole(roleId: Bytes<32>, callerConfirmation: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_renounceRole(caller, roleId, callerConfirmation);
+}

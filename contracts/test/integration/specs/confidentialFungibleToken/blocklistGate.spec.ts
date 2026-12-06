@@ -44,6 +44,13 @@ const blockedAccounts = async () => [
   ...(await cft.getPublicState()).Blocklist__blocked,
 ];
 
+// `Blocklist` stores the canonical key arm of an account id.
+const keyAccount = (accountId: Uint8Array) => ({
+  is_left: true,
+  left: accountId,
+  right: { bytes: new Uint8Array(32) },
+});
+
 describe.skipIf(isLiveBackend())(
   'ConfidentialFungibleToken + Blocklist caller gate',
   () => {
@@ -84,7 +91,9 @@ describe.skipIf(isLiveBackend())(
 
       it('rejects only the blocked account', async () => {
         await cft.block(BOB.accountId);
-        expect(await blockedAccounts()).toStrictEqual([BOB.accountId]);
+        expect(await blockedAccounts()).toStrictEqual([
+          keyAccount(BOB.accountId),
+        ]);
 
         await actAs(cft, ALICE);
         await expect(
@@ -156,7 +165,9 @@ describe.skipIf(isLiveBackend())(
 
       it('rejects only the blocked account', async () => {
         await cft.block(BOB.accountId);
-        expect(await blockedAccounts()).toStrictEqual([BOB.accountId]);
+        expect(await blockedAccounts()).toStrictEqual([
+          keyAccount(BOB.accountId),
+        ]);
 
         await actAs(cft, ALICE);
         const aliceBefore = await poolsOf(ALICE);

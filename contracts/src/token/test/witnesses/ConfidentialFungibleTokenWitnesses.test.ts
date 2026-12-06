@@ -3,7 +3,7 @@ import type {
   WitnessContext,
 } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
-import type { Ledger } from '../../../../artifacts/MockConfidentialFungibleToken/contract/index.js';
+import type { Ledger } from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
 import {
   type Ciphertext,
   ConfidentialFungibleTokenPrivateState,
@@ -47,21 +47,16 @@ function makeContext(
   >;
 }
 
-const SK_A = new Uint8Array(32).fill(0xa1);
 const EK_A = new Uint8Array(32).fill(0xa2);
-const SK_B = new Uint8Array(32).fill(0xb1);
-const EK_B = new Uint8Array(32).fill(0xb2);
 
 // ---------------------------------------------------------------------------
 // Private state construction
 // ---------------------------------------------------------------------------
 
 describe('ConfidentialFungibleTokenPrivateState.generate', () => {
-  it('produces 32-byte SK and EK', () => {
+  it('should produce a 32-byte EK', () => {
     const state = ConfidentialFungibleTokenPrivateState.generate();
 
-    expect(state.secretKey).toBeInstanceOf(Uint8Array);
-    expect(state.secretKey.length).toBe(32);
     expect(state.encryptionKey).toBeInstanceOf(Uint8Array);
     expect(state.encryptionKey.length).toBe(32);
   });
@@ -77,21 +72,19 @@ describe('ConfidentialFungibleTokenPrivateState.generate', () => {
     const s1 = ConfidentialFungibleTokenPrivateState.generate();
     const s2 = ConfidentialFungibleTokenPrivateState.generate();
 
-    expect(s1.secretKey).not.toEqual(s2.secretKey);
     expect(s1.encryptionKey).not.toEqual(s2.encryptionKey);
   });
 });
 
-describe('ConfidentialFungibleTokenPrivateState.withSecrets', () => {
-  it('stores the supplied SK and EK', () => {
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+describe('ConfidentialFungibleTokenPrivateState.withEncryptionKey', () => {
+  it('should store the supplied EK', () => {
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
-    expect(state.secretKey).toEqual(SK_A);
     expect(state.encryptionKey).toEqual(EK_A);
   });
 
   it('starts with an empty cache', () => {
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
     expect(state.plaintextCache.size).toBe(0);
   });
@@ -103,10 +96,8 @@ describe('ConfidentialFungibleTokenPrivateState.withSecrets', () => {
 
 describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
   it('records a plaintext keyed by ciphertext identity', () => {
-    const initial = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_A,
-      EK_A,
-    );
+    const initial =
+      ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     const updated = ConfidentialFungibleTokenPrivateState.cachePlaintext(
@@ -121,10 +112,8 @@ describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
   });
 
   it('does not mutate the input state', () => {
-    const initial = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_A,
-      EK_A,
-    );
+    const initial =
+      ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     ConfidentialFungibleTokenPrivateState.cachePlaintext(initial, ct, 100n);
@@ -132,11 +121,9 @@ describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
     expect(initial.plaintextCache.size).toBe(0);
   });
 
-  it('preserves SK and EK in the updated state', () => {
-    const initial = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_A,
-      EK_A,
-    );
+  it('should preserve the EK in the updated state', () => {
+    const initial =
+      ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     const updated = ConfidentialFungibleTokenPrivateState.cachePlaintext(
@@ -145,12 +132,11 @@ describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
       100n,
     );
 
-    expect(updated.secretKey).toEqual(SK_A);
     expect(updated.encryptionKey).toEqual(EK_A);
   });
 
   it('supports multiple distinct ciphertexts in the cache', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct1 = ciphertext(1n, 2n, 3n, 4n);
     const ct2 = ciphertext(5n, 6n, 7n, 8n);
 
@@ -174,7 +160,7 @@ describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
   });
 
   it('overwrites an existing entry for the same ciphertext', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     state = ConfidentialFungibleTokenPrivateState.cachePlaintext(
@@ -196,7 +182,7 @@ describe('ConfidentialFungibleTokenPrivateState.cachePlaintext', () => {
 
 describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
   it('returns undefined for an empty cache', () => {
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     expect(
@@ -205,7 +191,7 @@ describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
   });
 
   it('returns undefined for a ciphertext not in the cache', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct1 = ciphertext(1n, 2n, 3n, 4n);
     const ct2 = ciphertext(5n, 6n, 7n, 8n);
 
@@ -221,7 +207,7 @@ describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
   });
 
   it('treats structurally equal ciphertexts as the same key', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const stored = ciphertext(1n, 2n, 3n, 4n);
     const queried = ciphertext(1n, 2n, 3n, 4n); // distinct object, same values
 
@@ -237,7 +223,7 @@ describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
   });
 
   it('distinguishes ciphertexts differing only in c1', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct1 = ciphertext(1n, 2n, 3n, 4n);
     const ct2 = ciphertext(99n, 2n, 3n, 4n); // different c1.x
 
@@ -253,7 +239,7 @@ describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
   });
 
   it('distinguishes ciphertexts differing only in c2', () => {
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct1 = ciphertext(1n, 2n, 3n, 4n);
     const ct2 = ciphertext(1n, 2n, 3n, 99n); // different c2.y
 
@@ -273,42 +259,10 @@ describe('ConfidentialFungibleTokenPrivateState.lookupPlaintext', () => {
 // Witness functions
 // ---------------------------------------------------------------------------
 
-describe('wit_ConfidentialTokenSK', () => {
-  it('returns the SK from private state', () => {
-    const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
-
-    const [returnedState, sk] = witnesses.wit_ConfidentialTokenSK(
-      makeContext(state),
-    );
-
-    expect(sk).toEqual(SK_A);
-    expect(returnedState).toBe(state);
-  });
-
-  it('reflects SK changes between calls', () => {
-    const witnesses = ConfidentialFungibleTokenWitnesses();
-    const stateA = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_A,
-      EK_A,
-    );
-    const stateB = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_B,
-      EK_B,
-    );
-
-    const [, skA] = witnesses.wit_ConfidentialTokenSK(makeContext(stateA));
-    const [, skB] = witnesses.wit_ConfidentialTokenSK(makeContext(stateB));
-
-    expect(skA).toEqual(SK_A);
-    expect(skB).toEqual(SK_B);
-  });
-});
-
 describe('wit_ConfidentialTokenEK', () => {
   it('returns the EK from private state', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
     const [returnedState, ek] = witnesses.wit_ConfidentialTokenEK(
       makeContext(state),
@@ -317,23 +271,12 @@ describe('wit_ConfidentialTokenEK', () => {
     expect(ek).toEqual(EK_A);
     expect(returnedState).toBe(state);
   });
-
-  it('returns EK independently of SK', () => {
-    const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_B);
-
-    const [, sk] = witnesses.wit_ConfidentialTokenSK(makeContext(state));
-    const [, ek] = witnesses.wit_ConfidentialTokenEK(makeContext(state));
-
-    expect(sk).toEqual(SK_A);
-    expect(ek).toEqual(EK_B);
-  });
 });
 
 describe('wit_PlaintextBalance', () => {
   it('returns the cached plaintext for a known ciphertext', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
     state = ConfidentialFungibleTokenPrivateState.cachePlaintext(
       state,
@@ -351,7 +294,7 @@ describe('wit_PlaintextBalance', () => {
 
   it('throws when the ciphertext is not cached', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
 
     expect(() =>
@@ -361,7 +304,7 @@ describe('wit_PlaintextBalance', () => {
 
   it('does not mutate private state when returning a cached value', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct = ciphertext(1n, 2n, 3n, 4n);
     state = ConfidentialFungibleTokenPrivateState.cachePlaintext(
       state,
@@ -379,7 +322,7 @@ describe('wit_PlaintextBalance', () => {
 
   it('returns distinct plaintexts for distinct ciphertexts in the same state', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    let state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    let state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
     const ct1 = ciphertext(1n, 2n, 3n, 4n);
     const ct2 = ciphertext(5n, 6n, 7n, 8n);
     state = ConfidentialFungibleTokenPrivateState.cachePlaintext(
@@ -404,7 +347,7 @@ describe('wit_PlaintextBalance', () => {
 describe('wit_RandomnessSeed', () => {
   it('returns a 32-byte buffer', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
     const [, seed] = witnesses.wit_RandomnessSeed(makeContext(state));
 
@@ -414,7 +357,7 @@ describe('wit_RandomnessSeed', () => {
 
   it('returns the seed held in private state, stably across calls', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
     // The seed must be stable within an invocation: the module calls
     // wit_RandomnessSeed multiple times per circuit and relies on getting the
@@ -426,11 +369,10 @@ describe('wit_RandomnessSeed', () => {
     expect(seed2).toEqual(seed1);
   });
 
-  it('reflects a seed override supplied via withSecrets', () => {
+  it('should reflect a seed override supplied via withEncryptionKey', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
     const customSeed = new Uint8Array(32).fill(0x99);
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(
-      SK_A,
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(
       EK_A,
       customSeed,
     );
@@ -442,7 +384,7 @@ describe('wit_RandomnessSeed', () => {
 
   it('does not modify the private state', () => {
     const witnesses = ConfidentialFungibleTokenWitnesses();
-    const state = ConfidentialFungibleTokenPrivateState.withSecrets(SK_A, EK_A);
+    const state = ConfidentialFungibleTokenPrivateState.withEncryptionKey(EK_A);
 
     const [returnedState] = witnesses.wit_RandomnessSeed(makeContext(state));
 

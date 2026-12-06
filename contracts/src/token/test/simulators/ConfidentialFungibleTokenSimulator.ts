@@ -3,18 +3,23 @@ import {
   type CircuitContext,
   type CircuitResults,
   CostModel,
+  type JubjubPoint,
   type Transcript,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   createSimulator,
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
+import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
+  type Caller,
   type CFT_EscrowEntry,
+  type ContractAddress,
+  type Either,
   type ElGamal_Ciphertext,
   ledger,
   Contract as MockCFT,
-} from '../../../../artifacts/MockConfidentialFungibleToken/contract/index.js';
+} from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
 import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,
@@ -73,6 +78,10 @@ const ConfidentialFungibleTokenSimulatorBase = createSimulator<
 
 /**
  * ConfidentialFungibleToken Simulator
+ *
+ * Each circuit method is a thin pass-through to the mock's matching circuit.
+ * The caller is an argument; the EK, plaintext cache and randomness seed stay
+ * in the private state.
  */
 export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleTokenSimulatorBase {
   static async create(
@@ -92,37 +101,38 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
     ) as Promise<ConfidentialFungibleTokenSimulator>;
   }
   /**
-   * @description Returns the value of tokens owned by `account`.
-   * @param account The public key or contract address to query.
-   * @returns The account's token balance.
+   * @description Returns the spendable balance ciphertext of `account`.
+   * @param account - The account id to query.
+   * @returns The spendable balance ciphertext.
    */
   public balanceOf(account: Uint8Array): Promise<ElGamal_Ciphertext> {
     return this.circuits.impure.balanceOf(account);
   }
 
   /**
-   * @description Returns the pending (incoming, not-yet-swept) balance ciphertext
-   * for `account`. A wallet's total is `balanceOf` (spendable) + `pendingOf`.
-   * @param account The account id to query.
+   * @description Returns the pending balance ciphertext of `account`. A
+   * wallet's total is `balanceOf` (spendable) plus `pendingOf`.
+   * @param account - The account id to query.
+   * @returns The pending balance ciphertext.
    */
   public pendingOf(account: Uint8Array): Promise<ElGamal_Ciphertext> {
     return this.circuits.impure.pendingOf(account);
   }
 
   /**
-   * @description Sweeps the caller's pending pool into their spendable balance.
-   * Only the owner can call it (account derived from the caller's secret).
+   * @description Sweeps the caller's pending balance into its spendable balance.
+   * @param caller - The caller to act as.
+   * @returns The caller's account id.
    */
-  public sweep(): Promise<Uint8Array> {
-    return this.circuits.impure.sweep();
+  public sweep(caller: Caller): Promise<Uint8Array> {
+    return this.circuits.impure.sweep(caller);
   }
 
   /**
-   * @description Returns the remaining number of tokens that `spender` will be allowed to spend on behalf of `owner`
-   * through `transferFrom`. This value changes when `approve` or `transferFrom` are called.
-   * @param owner The public key or contract address of approver.
-   * @param spender The public key or contract address of spender.
-   * @returns The `spender`'s allowance over `owner`'s tokens.
+   * @description Returns the escrow entry `owner` granted `spender`.
+   * @param owner - The account that granted the allowance.
+   * @param spender - The approved spender.
+   * @returns The escrow entry.
    */
   public allowance(
     owner: Uint8Array,
@@ -132,107 +142,142 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
   }
 
   /**
-   * @description Moves a `value` amount of tokens from the caller's account to `to`.
-   * Reverts on failure (no boolean return).
-   * @param to The recipient account id.
-   * @param value The amount to transfer.
+   * @description Transfers `value` from the caller to `to`.
+   * @param caller - The caller to act as.
+   * @param to - The recipient account id.
+   * @param value - The amount to transfer.
+   * @returns The caller's account id.
    */
-  public transfer(to: Uint8Array, value: bigint): Promise<Uint8Array> {
-    return this.circuits.impure.transfer(to, value);
+  public transfer(
+    caller: Caller,
+    to: Uint8Array,
+    value: bigint,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.transfer(caller, to, value);
   }
 
   /**
-   * @description The conserving value-movement primitive: debits the caller and
-   * credits `to`, net zero, never touching supply.
+   * @description Debits the caller and credits `to` by `value`, net zero,
+   * never touching supply.
+   * @param caller - The caller to act as.
+   * @param to - The recipient account id.
+   * @param value - The amount to move.
+   * @returns The caller's account id.
    */
-  public _move(to: Uint8Array, value: bigint): Promise<Uint8Array> {
-    return this.circuits.impure._move(to, value);
+  public _move(
+    caller: Caller,
+    to: Uint8Array,
+    value: bigint,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure._move(caller, to, value);
   }
 
   /**
-   * @description Moves `value` tokens from `fromAddress` to `to` using the
-   * escrow allowance mechanism. Reverts on failure (no boolean return).
-   * @param fromAddress The owner whose escrow the caller draws on.
-   * @param to The recipient account id.
-   * @param value The amount to transfer.
+   * @description Spends `value` from the escrow `fromAddress` granted the
+   * caller and credits it to `to`.
+   * @param caller - The caller to act as.
+   * @param fromAddress - The owner of the escrow.
+   * @param to - The recipient account id.
+   * @param value - The amount to transfer.
+   * @returns The caller's account id.
    */
   public transferFrom(
+    caller: Caller,
     fromAddress: Uint8Array,
     to: Uint8Array,
     value: bigint,
   ): Promise<Uint8Array> {
-    return this.circuits.impure.transferFrom(fromAddress, to, value);
+    return this.circuits.impure.transferFrom(caller, fromAddress, to, value);
   }
 
   /**
-   * @description Sets `value` as the escrow allowance of `spender` over the
-   * caller's balance. Reverts on failure (no boolean return).
-   * @param spender The account id that may spend on behalf of the caller.
-   * @param value The amount the `spender` may spend.
+   * @description Escrows `value` of the caller's balance for `spender`.
+   * @param caller - The caller to act as.
+   * @param spender - The spender account id.
+   * @param value - The allowance.
+   * @returns The caller's account id.
    */
-  public approve(spender: Uint8Array, value: bigint): Promise<Uint8Array> {
-    return this.circuits.impure.approve(spender, value);
+  public approve(
+    caller: Caller,
+    spender: Uint8Array,
+    value: bigint,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.approve(caller, spender, value);
   }
 
   /**
-   * @description Test-only funding: mints `value` to `account` via the base's
-   * exposed `_mint` building block (a raw credit, no supply bookkeeping). Lands
-   * in the recipient's pending pool, so sweep before spending. The supply-free
-   * base suite funds accounts with this.
-   * @param account The recipient account id.
-   * @param value The amount to mint.
+   * @description Credits `value` to the pending balance of `account`, with no
+   * supply bookkeeping. Sweep before spending it.
+   * @param account - The recipient account id.
+   * @param value - The amount to mint.
    */
   public _mint(account: Uint8Array, value: bigint): Promise<[]> {
     return this.circuits.impure._mint(account, value);
   }
 
   /**
-   * @description Test-only balance proof / drain: burns `value` from the
-   * caller's spendable balance via the base's `_burn` building block. Its
-   * in-circuit assertDecryptsTo only passes if the balance truly encrypts
-   * >= value, so it doubles as the behavioural "holds at least N" check the
-   * supply-free suite uses.
-   * @param value The amount to burn.
+   * @description Burns `value` from the caller's spendable balance. Succeeds
+   * only if the balance encrypts at least `value`, so it doubles as a balance
+   * check.
+   * @param caller - The caller to act as.
+   * @param value - The amount to burn.
+   * @returns The caller's account id.
    */
-  public _burn(value: bigint): Promise<Uint8Array> {
-    return this.circuits.impure._burn(value);
+  public _burn(caller: Caller, value: bigint): Promise<Uint8Array> {
+    return this.circuits.impure._burn(caller, value);
   }
 
   /**
-   * @description Test-only escrow-burn: consumes `value` from the allowance
-   * `fromAddress` granted the caller, with no recipient credit (the base's
-   * `_spendEscrow` under its burn-intent name). Its in-circuit checks only pass
-   * if a sufficient escrow exists, so it doubles as the behavioural allowance check.
-   * @param fromAddress The owner whose escrow the caller (spender) draws on.
-   * @param value The amount to burn from the allowance.
+   * @description Burns `value` from the escrow `fromAddress` granted the
+   * caller, with no recipient credit.
+   * @param caller - The caller to act as.
+   * @param fromAddress - The owner of the escrow.
+   * @param value - The amount to burn.
+   * @returns The caller's account id.
    */
   public _burnFrom(
+    caller: Caller,
     fromAddress: Uint8Array,
     value: bigint,
   ): Promise<Uint8Array> {
-    return this.circuits.impure._burnFrom(fromAddress, value);
+    return this.circuits.impure._burnFrom(caller, fromAddress, value);
   }
 
-  public clearMemos(expectedEpoch: bigint) {
-    return this.circuits.impure.clearMemos(expectedEpoch);
+  /**
+   * @description Clears the caller's memo list.
+   * @param caller - The caller to act as.
+   * @param expectedEpoch - The caller's view of its credit epoch.
+   */
+  public clearMemos(
+    caller: Caller,
+    expectedEpoch: bigint,
+  ): Promise<Uint8Array> {
+    return this.circuits.impure.clearMemos(caller, expectedEpoch);
   }
 
-  public register(): Promise<Uint8Array> {
-    return this.circuits.impure.register();
+  /**
+   * @description Registers the caller under the key derived from the private
+   * state's EK, as a wallet would off-chain.
+   * @param caller - The caller to act as.
+   * @returns The registered account id.
+   */
+  public async register(caller: Caller): Promise<Uint8Array> {
+    const ek = (await this.getPrivateState()).encryptionKey;
+    return this.registerWithKey(caller, deriveEncryptionPk(ek));
+  }
+
+  /**
+   * @description Registers the caller under `pk`.
+   * @param caller - The caller to act as.
+   * @param pk - The caller's encryption public key.
+   * @returns The registered account id.
+   */
+  public registerWithKey(caller: Caller, pk: JubjubPoint): Promise<Uint8Array> {
+    return this.circuits.impure.registerWithKey(caller, pk);
   }
 
   public isRegistered(account: Uint8Array): Promise<boolean> {
     return this.circuits.impure.isRegistered(account);
-  }
-
-  /**
-   * @description Computes an account identifier without on-chain state, allowing a user to derive
-   * their identity commitment before submitting it in a grant or revoke operation.
-   * @param {Bytes<32>} secretKey - A 32-byte cryptographically secure random value.
-   * @returns {Bytes<32>} accountId - The computed account identifier.
-   */
-  public computeAccountId(secretKey: Uint8Array): Promise<Uint8Array> {
-    return this.circuits.pure.computeAccountId(secretKey);
   }
 
   /**
@@ -287,16 +332,6 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
 
   public readonly privateState = {
     /**
-     * @description Replaces SK in the private state. Used in tests to switch
-     * between different user identities or inject incorrect keys to test
-     * failure paths.
-     */
-    injectSecretKey: (
-      newSK: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
-      this.updatePrivateState({ secretKey: newSK }),
-
-    /**
      * @description Replaces EK in the private state. Used in tests to inject
      * a wrong EK and verify the decryption-consistency assertion catches it.
      */
@@ -306,16 +341,14 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
       this.updatePrivateState({ encryptionKey: newEK }),
 
     /**
-     * @description Replaces SK, EK, and clears the plaintext cache atomically.
-     * Used to switch between user identities mid-test (e.g., Alice -> Bob)
-     * without leaving Alice's cached plaintexts in Bob's state.
+     * @description Replaces EK and clears the plaintext cache, keeping the
+     * randomness seed. Switches the secrets to another user's; the spec
+     * passes that same user's caller.
      */
-    switchIdentity: (
-      newSK: Uint8Array,
+    switchEncryptionKey: (
       newEK: Uint8Array,
     ): Promise<ConfidentialFungibleTokenPrivateState> =>
       this.updatePrivateState((current) => ({
-        secretKey: newSK,
         encryptionKey: newEK,
         plaintextCache: new Map<string, bigint>(),
         randomnessSeed: current.randomnessSeed ?? DEFAULT_RANDOMNESS_SEED,
@@ -330,17 +363,6 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
       seed: Uint8Array,
     ): Promise<ConfidentialFungibleTokenPrivateState> =>
       this.updatePrivateState({ randomnessSeed: seed }),
-
-    /**
-     * @description Returns the current SK.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return sk;
-    },
 
     /**
      * @description Returns the current EK.
@@ -393,22 +415,18 @@ export class ConfidentialFungibleTokenSimulator extends ConfidentialFungibleToke
     },
 
     /**
-     * @description Clears the plaintext cache without changing SK/EK. Used in
+     * @description Clears the plaintext cache without changing the EK. Used in
      * tests that simulate cache loss while preserving identity.
      */
     clearCache: (): Promise<ConfidentialFungibleTokenPrivateState> =>
       this.updatePrivateState({ plaintextCache: new Map<string, bigint>() }),
-
-    /**
-     * @description Returns the accountId derived from the current SK. Wraps
-     * the contract's pure `computeAccountId` for convenience in tests.
-     */
-    getCurrentAccountId: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return this.circuits.pure.computeAccountId(sk);
-    },
   };
 }
+
+export type {
+  Caller,
+  CFT_EscrowEntry,
+  ContractAddress,
+  Either,
+  ElGamal_Ciphertext,
+};

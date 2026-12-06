@@ -8,7 +8,7 @@ import {
   ledger,
   Contract as MockUtils,
   type ZswapCoinPublicKey,
-} from '../../../../artifacts/MockUtils/contract/index.js';
+} from '../../../../artifacts/utils/test/mocks/MockUtils/contract/index.js';
 import {
   UtilsPrivateState,
   UtilsWitnesses,
@@ -151,15 +151,5 @@ export class UtilsSimulator extends UtilsSimulatorBase {
     target: Either<Uint8Array, ContractAddress>,
   ): Promise<boolean> {
     return this.circuits.pure.isTargetZero(target);
-  }
-
-  /**
-   * @description Computes an account identifier without on-chain state, allowing a user to
-   * derive their identity commitment before submitting an operation.
-   * @param secretKey A 32-byte cryptographically secure random value.
-   * @returns The computed account identifier.
-   */
-  public computeAccountId(secretKey: Uint8Array): Promise<Uint8Array> {
-    return this.circuits.pure.computeAccountId(secretKey);
   }
 }

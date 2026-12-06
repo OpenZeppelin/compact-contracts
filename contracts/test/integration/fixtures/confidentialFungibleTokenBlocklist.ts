@@ -2,16 +2,22 @@ import {
   createSimulator,
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
+import { deriveEncryptionPk } from '#test-utils/fixtures/elgamal.js';
 import {
   ledger,
   Contract as MockConfidentialFungibleTokenBlocklist,
-} from '../../../artifacts/ComposedConfidentialFungibleTokenBlocklist/contract/index.js';
+} from '../../../artifacts/integration/ComposedConfidentialFungibleTokenBlocklist/contract/index.js';
 import {
   ConfidentialFungibleTokenPrivateState,
   ConfidentialFungibleTokenWitnesses,
   DEFAULT_RANDOMNESS_SEED,
 } from '../../../src/token/test/witnesses/ConfidentialFungibleTokenWitnesses.js';
 import {
+  AuthPrfPseudonymPrivateState,
+  AuthPrfPseudonymWitnesses,
+} from './AuthPrfPseudonymWitnesses.js';
+import {
+  type ComposedCftPrivateState,
   type TestUser,
   TOKEN_DECIMALS,
   TOKEN_NAME,
@@ -22,7 +28,8 @@ import {
  * Integration fixture for
  * `test/integration/_mocks/ComposedConfidentialFungibleTokenBlocklist`: the
  * production token module with `Blocklist` gating the caller of `sweep` and
- * `clearMemos`. Reuses the base token's witnesses and private state verbatim.
+ * `clearMemos`. Authenticates through `AuthPrfPseudonym` like the
+ * public-supply fixture and reuses its test users.
  */
 type ConfidentialFungibleTokenBlocklistArgs = readonly [
   name: string,
@@ -30,21 +37,35 @@ type ConfidentialFungibleTokenBlocklistArgs = readonly [
   decimals: bigint,
 ];
 
+const generatePrivateState = (): ComposedCftPrivateState => ({
+  ...AuthPrfPseudonymPrivateState.generate(),
+  ...ConfidentialFungibleTokenPrivateState.generate(),
+});
+
+const composedWitnesses = <L>() => ({
+  ...AuthPrfPseudonymWitnesses<L, ComposedCftPrivateState>(),
+  ...ConfidentialFungibleTokenWitnesses<L, ComposedCftPrivateState>(),
+});
+
+type ComposedWitnesses = ReturnType<
+  typeof composedWitnesses<ReturnType<typeof ledger>>
+>;
+
 const Base = createSimulator<
-  ConfidentialFungibleTokenPrivateState,
+  ComposedCftPrivateState,
   ReturnType<typeof ledger>,
-  ReturnType<typeof ConfidentialFungibleTokenWitnesses>,
-  MockConfidentialFungibleTokenBlocklist<ConfidentialFungibleTokenPrivateState>,
+  ComposedWitnesses,
+  MockConfidentialFungibleTokenBlocklist<ComposedCftPrivateState>,
   ConfidentialFungibleTokenBlocklistArgs
 >({
   contractFactory: (witnesses) =>
-    new MockConfidentialFungibleTokenBlocklist<ConfidentialFungibleTokenPrivateState>(
+    new MockConfidentialFungibleTokenBlocklist<ComposedCftPrivateState>(
       witnesses,
     ),
-  defaultPrivateState: () => ConfidentialFungibleTokenPrivateState.generate(),
+  defaultPrivateState: () => generatePrivateState(),
   contractArgs: (name, symbol, decimals) => [name, symbol, decimals],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => ConfidentialFungibleTokenWitnesses(),
+  witnessesFactory: () => composedWitnesses(),
   artifactName: 'ComposedConfidentialFungibleTokenBlocklist',
 });
 
@@ -53,10 +74,7 @@ export class ConfidentialFungibleTokenBlocklistSimulator extends Base {
     name: string,
     symbol: string,
     decimals: bigint,
-    options: SimulatorOptions<
-      ConfidentialFungibleTokenPrivateState,
-      ReturnType<typeof ConfidentialFungibleTokenWitnesses>
-    > = {},
+    options: SimulatorOptions<ComposedCftPrivateState, ComposedWitnesses> = {},
   ): Promise<ConfidentialFungibleTokenBlocklistSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
     return super.create(
@@ -65,8 +83,10 @@ export class ConfidentialFungibleTokenBlocklistSimulator extends Base {
     ) as Promise<ConfidentialFungibleTokenBlocklistSimulator>;
   }
 
-  public register(): Promise<Uint8Array> {
-    return this.circuits.impure.register();
+  /** @description Registers the active identity with the key derived from its EK. */
+  public async register(): Promise<Uint8Array> {
+    const ek = (await this.getPrivateState()).encryptionKey;
+    return this.circuits.impure.registerWithKey(deriveEncryptionPk(ek));
   }
 
   public mint(account: Uint8Array, value: bigint): Promise<[]> {
@@ -103,7 +123,7 @@ export class ConfidentialFungibleTokenBlocklistSimulator extends Base {
     switchIdentity: (
       newSK: Uint8Array,
       newEK: Uint8Array,
-    ): Promise<ConfidentialFungibleTokenPrivateState> =>
+    ): Promise<ComposedCftPrivateState> =>
       this.updatePrivateState((current) => ({
         secretKey: newSK,
         encryptionKey: newEK,

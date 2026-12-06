@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.4.0 (token/MultiToken.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/MultiToken.compact)
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 /**
  * @module MultiToken
@@ -10,16 +10,8 @@ pragma language_version >= 0.26.0;
  * therefore, the MultiToken module should be treated as an approximation of
  * the ERC1155 standard and not necessarily a compliant implementation.
  *
- * Authorization is based on a witness-derived identity scheme. Each caller proves knowledge
- * of a secret key by injecting it via the `wit_MultiTokenSK` witness. The module computes
- * an account identifier as `persistentHash(secretKey)` which is a commitment that hides the key
- * while providing a stable, pseudonymous on-chain identity.
- *
- * Because the account identifier is `H(secretKey)` with no per-deployment salt or domain
- * separator, the same secret key produces the same identity across all contracts. This is
- * intentional. It provides a linkable pseudonymous identity analogous to Solidity's
- * `msg.sender`. Users who desire cross-contract unlinkability can use different secret keys
- * per contract at the wallet layer.
+ * This module derives no caller. Each circuit that acts for the caller takes a
+ * `Caller`, see `Caller` in the `Identifier` module.
  *
  * @notice One notable difference regarding this implementation and the EIP1155 spec
  * consists of the token size. Uint<128> is used as the token size because Uint<256>
@@ -49,8 +41,8 @@ pragma language_version >= 0.26.0;
  * Since this module does not offer mint or transfer batching,
  * balance batching is also not included at this time.
  *
- * 3. Introspection - Compact currently cannot support contract-to-contract
- * queries for introspection. ERC165 (or an equivalent thereof) is NOT
+ * 3. Introspection - This library has not yet migrated to contract-to-contract
+ * calls, so there are no introspection queries. ERC165 (or an equivalent thereof) is NOT
  * included in the contract.
  *
  * 4. Safe transfers - The lack of an introspection mechanism means
@@ -77,23 +69,13 @@ pragma language_version >= 0.26.0;
  * Read paths are canonicalized in `balanceOf` and `isApprovedForAll`.
  * `_unsafeTransferFrom` canonicalizes `fromAddress` before comparing against the caller identity.
  *
- * @dev Security Considerations:
- * - The `secretKey` must be kept private. Loss of the key prevents token holders
- *   from proving ownership or authorization. Key exposure allows impersonation.
- * - It is strongly recommended to use cryptographically secure random values for the secret key
- *   (e.g., `crypto.getRandomValues()`). Weak or predictable keys can be brute-forced.
- * - The `secretKey` is provided via the `wit_MultiTokenSK` witness. As with all witnesses,
- *   the contract must not assume that the witness implementation matches the developer's code.
- *   Any DApp may provide any implementation. The ZK proof system constrains what values
- *   can produce valid proofs.
- *
  * @dev Migration plan (safe -> C2C-capable transfers)
  *
  * The main circuits (`transferFrom`, `_transfer`, `_mint`) reject `ContractAddress` recipients via
  * an `isContract` guard, because a contract that receives tokens currently cannot move them back
  * out. The `_unsafe` variants (`_unsafeTransferFrom`, `_unsafeTransfer`, `_unsafeMint`) skip the
  * guard for callers who need contract recipients (accepting that such tokens are stranded until
- * C2C lands).
+ * the C2C migration lands).
  *
  * The recipient type is the final `Either<Bytes<32>, ContractAddress>` from day one, in both
  * circuit signatures and ledger maps. This is deliberate. Midnight's upgrade mechanism, the
@@ -103,7 +85,8 @@ pragma language_version >= 0.26.0;
  * which is the only kind of upgrade the CMA supports. Widening the types later would instead force
  * a ledger-layout rewrite, which the CMA cannot perform.
  *
- * When C2C lands, an already-deployed token migrates without changing its address or ledger state:
+ * When the C2C migration lands, an already-deployed token migrates without changing its address or
+ * ledger state:
  *
  * - Minor release: mark the `_unsafe` variants deprecated (and emit a warning if possible); keep
  *   their implementation intact so existing callers continue to work.
@@ -120,10 +103,13 @@ pragma language_version >= 0.26.0;
  *
  * - Consider changing the underscore in the internal methods to `unsafe` or
  * adopting dot notation for prefixing imports.
- * - Revise logic once contract-to-contract interactions are available on midnight.
+ * - Revise logic once this library migrates to contract-to-contract calls.
  */
 module MultiToken {
   import CompactStandardLibrary;
+
+  import { Caller, Identifier } from "../identifier/Identifier";
+
   import "../utils/Utils" prefix Utils_;
 
   /**
@@ -142,7 +128,7 @@ module MultiToken {
    * @type {Map<Uint<128>, Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>} _balances
    */
   export ledger _balances: Map<Uint<128>,
-                               Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>;
+                               Map<Identifier, Uint<128>>>;
 
   /**
    * @description Mapping from account to operator approvals.
@@ -152,8 +138,8 @@ module MultiToken {
    * @type {Map<account, Map<operator, approved>>}
    * @type {Map<Either<Bytes<32>, ContractAddress>, Map<Either<Bytes<32>, ContractAddress>, Boolean>>}
    */
-  export ledger _operatorApprovals: Map<Either<Bytes<32>, ContractAddress>,
-                                        Map<Either<Bytes<32>, ContractAddress>, Boolean>>;
+  export ledger _operatorApprovals: Map<Identifier,
+                                        Map<Identifier, Boolean>>;
 
   /**
    * @description Base URI for computing token URIs.
@@ -161,17 +147,6 @@ module MultiToken {
    * @type {Opaque<"string">} _uri - The base URI for all token URIs.
    */
   export ledger _uri: Opaque<"string">;
-
-  /**
-   * @witness wit_MultiTokenSK
-   * @description Returns the caller's secret key used in deriving the account identifier.
-   *
-   * The same key produces the same account identifier across all contracts. Users who
-   * desire cross-contract unlinkability should use different keys per contract.
-   *
-   * @returns {Bytes<32>} secretKey - A 32-byte cryptographically secure random value.
-   */
-  witness wit_MultiTokenSK(): Bytes<32>;
 
   /**
    * @description Initializes the contract by setting the base URI for all tokens.
@@ -222,7 +197,7 @@ module MultiToken {
    * Clients calling this function must replace the `\{id\}` substring with the
    * actual token type ID.
    *
-   * @constraints k=8, rows=176
+   * @constraints k=7, rows=99
    *
    * Requirements:
    *
@@ -239,7 +214,7 @@ module MultiToken {
   /**
    * @description Returns the amount of `id` tokens owned by `account`.
    *
-   * @constraints k=10, rows=867
+   * @constraints k=9, rows=344
    *
    * Requirements:
    *
@@ -250,7 +225,7 @@ module MultiToken {
    * @return {Uint<128>} - The quantity of `id` tokens that `account` owns.
    */
   export circuit balanceOf(
-                   account: Either<Bytes<32>, ContractAddress>,
+                   account: Identifier,
                    id: Uint<128>
                    ): Uint<128> {
     assertInitialized();
@@ -265,16 +240,14 @@ module MultiToken {
   /**
    * @description Enables or disables approval for `operator` to manage all of the caller's assets.
    *
-   * In the case of an external (non-contract) caller, the caller's identity is derived from the `wit_MultiTokenSK`
-   * witness as `persistentHash(secretKey)`.
-   *
-   * @constraints k=13, rows=2938
+   * @constraints k=10, rows=537
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - `operator` is not zero.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} operator - The account whose approval is set
    * for the caller's assets.
    * @param {Boolean} approved - The boolean value determining if the operator may or may not handle the
@@ -282,18 +255,19 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit setApprovalForAll(
-                   operator: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   operator: Identifier,
                    approved: Boolean
                    ): [] {
     assertInitialized();
-    const caller = left<Bytes<32>, ContractAddress>(_computeAccountId());
-    _setApprovalForAll(caller, operator, approved);
+    const callerAccount = caller.identifier;
+    _setApprovalForAll(callerAccount, operator, approved);
   }
 
   /**
    * @description Queries if `operator` is an authorized operator for `account`.
    *
-   * @constraints k=11, rows=1347
+   * @constraints k=10, rows=511
    *
    * Requirements:
    *
@@ -304,8 +278,8 @@ module MultiToken {
    * @return {Boolean} - Whether or not `operator` has permission to handle `account`'s assets.
    */
   export circuit isApprovedForAll(
-                   account: Either<Bytes<32>, ContractAddress>,
-                   operator: Either<Bytes<32>, ContractAddress>
+                   account: Identifier,
+                   operator: Identifier
                    ): Boolean {
     assertInitialized();
     const canonAcct = Utils_canonicalize<Bytes<32>, ContractAddress>(account);
@@ -323,14 +297,11 @@ module MultiToken {
    * @description Transfers ownership of `value` amount of `id` tokens from `fromAddress` to `to`.
    * The caller must be `fromAddress` or approved to transfer on their behalf.
    *
-   * In the case of an external (non-contract) caller, the caller's identity is derived from the `wit_MultiTokenSK`
-   * witness as `persistentHash(secretKey)`.
-   *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
-   * @constraints k=13, rows=4833
+   * @constraints k=11, rows=1279
    *
    * Requirements:
    *
@@ -341,6 +312,7 @@ module MultiToken {
    * - Caller must be `fromAddress` or approved via `setApprovalForAll`.
    * - `fromAddress` must have an `id` balance of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} fromAddress - The owner from which the transfer originates.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transferred assets.
    * @param {Uint<128>} id - The unique identifier of the asset type.
@@ -348,14 +320,15 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit transferFrom(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    id: Uint<128>,
                    value: Uint<128>
                    ): [] {
     const isContractAddr = !to.is_left;
     assert(!isContractAddr, "MultiToken: unsafe transfer");
-    _unsafeTransferFrom(fromAddress, to, id, value);
+    _unsafeTransferFrom(caller, fromAddress, to, id, value);
   }
 
   /**
@@ -363,11 +336,11 @@ module MultiToken {
    * Does not impose restrictions on the caller, making it suitable for composition
    * in higher-level contract logic.
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
-   * @constraints k=12, rows=2381
+   * @constraints k=10, rows=975
    *
    * Requirements:
    *
@@ -384,8 +357,8 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _transfer(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    id: Uint<128>,
                    value: Uint<128>
                    ): [] {
@@ -411,8 +384,8 @@ module MultiToken {
    * @param {Uint<128>} value - The quantity of `id` tokens to transfer.
    * @return {[]} - Empty tuple.
    */
-  circuit _update(fromAddress: Either<Bytes<32>, ContractAddress>,
-                  to: Either<Bytes<32>, ContractAddress>,
+  circuit _update(fromAddress: Identifier,
+                  to: Identifier,
                   id: Uint<128>,
                   value: Uint<128>
                   ): [] {
@@ -437,7 +410,7 @@ module MultiToken {
       if (!_balances.member(disclose(id))) {
         _balances.insert(
           disclose(id),
-          default<Map<Either<Bytes<32>, ContractAddress>, Uint<128>>>
+          default<Map<Identifier, Uint<128>>>
           );
         _balances.lookup(id).insert(disclose(canonTo), disclose(value as Uint<128>));
       } else {
@@ -453,14 +426,12 @@ module MultiToken {
    * @description Unsafe variant of `transferFrom` which allows transfers to contract addresses.
    * The caller must be `fromAddress` or approved to transfer on their behalf.
    *
-   * In the case of an external (non-contract) caller, the caller's identity is derived from the `wit_MultiTokenSK`
-   * witness as `persistentHash(secretKey)`.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
-   *
-   * @constraints k=13, rows=4832
+   * @constraints k=11, rows=1278
    *
    * Requirements:
    *
@@ -470,6 +441,7 @@ module MultiToken {
    * - Caller must be `fromAddress` or approved via `setApprovalForAll`.
    * - `fromAddress` must have an `id` balance of at least `value`.
    *
+   * @param {Caller} caller - The authenticated caller.
    * @param {Either<Bytes<32>, ContractAddress>} fromAddress - The owner from which the transfer originates.
    * @param {Either<Bytes<32>, ContractAddress>} to - The recipient of the transferred assets.
    * @param {Uint<128>} id - The unique identifier of the asset type.
@@ -477,17 +449,18 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _unsafeTransferFrom(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   caller: Caller,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    id: Uint<128>,
                    value: Uint<128>
                    ): [] {
     assertInitialized();
 
-    const caller = left<Bytes<32>, ContractAddress>(_computeAccountId());
+    const callerAccount = caller.identifier;
     const canonFrom = Utils_canonicalize<Bytes<32>, ContractAddress>(fromAddress);
-    if (disclose(canonFrom) != disclose(caller)) {
-      assert(isApprovedForAll(canonFrom, caller), "MultiToken: unauthorized operator");
+    if (disclose(canonFrom) != disclose(callerAccount)) {
+      assert(isApprovedForAll(canonFrom, callerAccount), "MultiToken: unauthorized operator");
     }
 
     _unsafeTransfer(canonFrom, to, id, value);
@@ -498,11 +471,12 @@ module MultiToken {
    * Does not impose restrictions on the caller, making it suitable as a low-level
    * building block for advanced contract logic.
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
-   * @constraints k=12, rows=2380
+   * @constraints k=10, rows=974
    *
    * Requirements:
    *
@@ -518,8 +492,8 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _unsafeTransfer(
-                   fromAddress: Either<Bytes<32>, ContractAddress>,
-                   to: Either<Bytes<32>, ContractAddress>,
+                   fromAddress: Identifier,
+                   to: Identifier,
                    id: Uint<128>,
                    value: Uint<128>
                    ): [] {
@@ -544,7 +518,7 @@ module MultiToken {
    * `https://token-cdn-domain/000000000000000000000000000000000000000000000000000000000004cce0.json`
    * for token type ID 0x4cce0.
    *
-   * @constraints k=6, rows=26
+   * @constraints k=6, rows=47
    *
    * Requirements:
    *
@@ -561,11 +535,11 @@ module MultiToken {
   /**
    * @description Creates a `value` amount of tokens of type `id`, and assigns them to `to`.
    *
-   * @notice Transfers to contract addresses are currently disallowed until contract-to-contract
-   * interactions are supported in Compact. This restriction prevents assets from
+   * @notice Transfers to contract addresses are disallowed until this library migrates to
+   * contract-to-contract calls. This restriction prevents assets from
    * being inadvertently locked in contracts that cannot currently handle token receipt.
    *
-   * @constraints k=11, rows=1449
+   * @constraints k=10, rows=595
    *
    * Requirements:
    *
@@ -578,7 +552,7 @@ module MultiToken {
    * @param {Uint<128>} value - The quantity of `id` tokens that are minted to `to`.
    * @return {[]} - Empty tuple.
    */
-  export circuit _mint(to: Either<Bytes<32>, ContractAddress>,
+  export circuit _mint(to: Identifier,
                        id: Uint<128>,
                        value: Uint<128>
                        ): [] {
@@ -590,11 +564,12 @@ module MultiToken {
   /**
    * @description Unsafe variant of `_mint` which allows transfers to contract addresses.
    *
-   * @warning Transfers to contract addresses are considered unsafe because contract-to-contract
-   * calls are not currently supported. Tokens sent to a contract address may become irretrievable.
-   * Once contract-to-contract calls are supported, this circuit may be deprecated.
+   * @warning Transfers to contract addresses are considered unsafe because this library has not yet
+   * migrated to contract-to-contract calls.
+   * Tokens sent to a contract address may become irretrievable.
+   * Once this library migrates to contract-to-contract calls, this circuit may be deprecated.
    *
-   * @constraints k=11, rows=1448
+   * @constraints k=10, rows=594
    *
    * Requirements:
    *
@@ -607,7 +582,7 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _unsafeMint(
-                   to: Either<Bytes<32>, ContractAddress>,
+                   to: Identifier,
                    id: Uint<128>,
                    value: Uint<128>
                    ): [] {
@@ -619,7 +594,7 @@ module MultiToken {
   /**
    * @description Destroys a `value` amount of tokens of type `id` from `fromAddress`.
    *
-   * @constraints k=11, rows=1275
+   * @constraints k=10, rows=509
    *
    * Requirements:
    *
@@ -632,7 +607,7 @@ module MultiToken {
    * @param {Uint<128>} value - The quantity of `id` tokens that will be destroyed from `fromAddress`.
    * @return {[]} - Empty tuple.
    */
-  export circuit _burn(fromAddress: Either<Bytes<32>, ContractAddress>,
+  export circuit _burn(fromAddress: Identifier,
                        id: Uint<128>,
                        value: Uint<128>
                        ): [] {
@@ -647,7 +622,7 @@ module MultiToken {
    * @notice This circuit does not check for access permissions but can be useful as a building block
    * for more complex contract logic.
    *
-   * @constraints k=11, rows=1280
+   * @constraints k=10, rows=526
    *
    * Requirements:
    *
@@ -663,8 +638,8 @@ module MultiToken {
    * @return {[]} - Empty tuple.
    */
   export circuit _setApprovalForAll(
-                   owner: Either<Bytes<32>, ContractAddress>,
-                   operator: Either<Bytes<32>, ContractAddress>,
+                   owner: Identifier,
+                   operator: Identifier,
                    approved: Boolean
                    ): [] {
     assertInitialized();
@@ -677,24 +652,10 @@ module MultiToken {
     if (!_operatorApprovals.member(disclose(canonOwner))) {
       _operatorApprovals.insert(
         disclose(canonOwner),
-        default<Map<Either<Bytes<32>, ContractAddress>, Boolean>>
+        default<Map<Identifier, Boolean>>
         );
     }
 
     _operatorApprovals.lookup(canonOwner).insert(disclose(canonOp), disclose(approved));
-  }
-
-  /**
-   * @description Computes the caller's account identifier from the `wit_MultiTokenSK` witness.
-   *
-   * ## ID Derivation
-   * `accountId = persistentHash(secretKey)`
-   *
-   * The result is a 32-byte commitment that uniquely identifies the caller.
-   *
-   * @returns {Bytes<32>} accountId - The computed account identifier.
-   */
-  circuit _computeAccountId(): Bytes<32> {
-    return Utils_computeAccountId(wit_MultiTokenSK());
   }
 }

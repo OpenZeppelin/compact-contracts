@@ -1,21 +1,23 @@
-// TEST-ONLY. Mock for the supply-free ConfidentialFungibleToken BASE. Exposes
-// the conserving surface plus the base's exposed `_mint` / `_burn` / `_burnFrom`
-// building blocks, so the base suite can seed, prove, and burn balances using
-// ONLY base primitives (no supply layer). The composed mint / burn / burnFrom /
-// totalSupply live in the separate MockConfidentialFungibleTokenPublicSupply.
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes internal circuits and takes the caller as a circuit
+// argument, so anyone can act as any account. DO NOT deploy or use this
+// contract in any production application.
 //
-// `_mint`/`_burn`/`_burnFrom` are exposed here purely as a test affordance: they
-// are the base's supply-free value building blocks (the raw `_credit`/`_debit`/
-// `_spendEscrow` they wrap are non-exported in the base and cannot leak). A
-// PRODUCTION contract must NEVER re-export them (see the base's DANGER note).
-// Doing so would be a permissionless mint / burn / escrow-burn. DO NOT deploy
-// this mock.
-pragma language_version >= 0.26.0;
+// `_mint`, `_burn` and `_burnFrom` are test affordances: re-exporting them is
+// a permissionless mint, burn or escrow-burn.
+
+pragma language_version >= 0.28.0;
+
 import CompactStandardLibrary;
+
+import { Caller } from "../../../identifier/Identifier";
+
 import "../../ConfidentialFungibleToken" prefix CFT_;
 import "../../../crypto/ElGamal" prefix ElGamal_;
 
-export { CFT_EscrowEntry, ElGamal_Ciphertext };
+export { Caller, CFT_EscrowEntry, ContractAddress, ElGamal_Ciphertext, Either };
 
 export {
   CFT__balances,
@@ -50,8 +52,8 @@ export circuit pendingOf(account: Bytes<32>): ElGamal_Ciphertext {
   return CFT_pendingOf(account);
 }
 
-export circuit sweep(): Bytes<32> {
-  return CFT_sweep();
+export circuit sweep(caller: Caller): Bytes<32> {
+  return CFT_sweep(caller);
 }
 
 export circuit allowance(owner: Bytes<32>, spender: Bytes<32>): CFT_EscrowEntry {
@@ -62,55 +64,47 @@ export circuit isRegistered(account: Bytes<32>): Boolean {
   return CFT_isRegistered(account);
 }
 
-export circuit register(): Bytes<32> {
-  return CFT_register();
+export circuit registerWithKey(caller: Caller, pk: JubjubPoint): Bytes<32> {
+  return CFT_registerWithKey(caller, pk);
 }
 
-export circuit transfer(to: Bytes<32>, value: Uint<128>): Bytes<32> {
-  return CFT_transfer(to, value);
+export circuit transfer(caller: Caller, to: Bytes<32>, value: Uint<128>): Bytes<32> {
+  return CFT_transfer(caller, to, value);
 }
 
-export circuit _move(to: Bytes<32>, value: Uint<128>): Bytes<32> {
-  return CFT__move(to, value);
+export circuit _move(caller: Caller, to: Bytes<32>, value: Uint<128>): Bytes<32> {
+  return CFT__move(caller, to, value);
 }
 
-export circuit approve(spender: Bytes<32>, value: Uint<128>): Bytes<32> {
-  return CFT_approve(spender, value);
+export circuit approve(caller: Caller, spender: Bytes<32>, value: Uint<128>): Bytes<32> {
+  return CFT_approve(caller, spender, value);
 }
 
 export circuit transferFrom(
+    caller: Caller,
     fromAddress: Bytes<32>,
     to: Bytes<32>,
     value: Uint<128>
 ): Bytes<32> {
-  return CFT_transferFrom(fromAddress, to, value);
+  return CFT_transferFrom(caller, fromAddress, to, value);
 }
 
-// Test-only funding / draining. `_mint` seeds a balance (a raw credit, no supply
-// bookkeeping); `_burn` proves a balance behaviourally (its in-circuit
-// assertDecryptsTo only passes if the balance truly encrypts >= value).
 export circuit _mint(account: Bytes<32>, value: Uint<128>): [] {
   return CFT__mint(account, value);
 }
 
-export circuit _burn(value: Uint<128>): Bytes<32> {
-  return CFT__burn(value);
+export circuit _burn(caller: Caller, value: Uint<128>): Bytes<32> {
+  return CFT__burn(caller, value);
 }
 
-// Escrow-burn building block: consumes an allowance the owner granted the caller
-// with no recipient credit (the base's `_spendEscrow` under its burn-intent name).
-export circuit _burnFrom(fromAddress: Bytes<32>, value: Uint<128>): Bytes<32> {
-  return CFT__burnFrom(fromAddress, value);
+export circuit _burnFrom(caller: Caller, fromAddress: Bytes<32>, value: Uint<128>): Bytes<32> {
+  return CFT__burnFrom(caller, fromAddress, value);
 }
 
 export pure circuit MAX_TRANSFER_VALUE(): Uint<128> {
   return CFT_MAX_TRANSFER_VALUE();
 }
 
-export pure circuit computeAccountId(sk: Bytes<32>): Bytes<32> {
-  return CFT_computeAccountId(sk);
-}
-
-export circuit clearMemos(expectedEpoch: Uint<64>): Bytes<32> {
-  return CFT_clearMemos(expectedEpoch);
+export circuit clearMemos(caller: Caller, expectedEpoch: Uint<64>): Bytes<32> {
+  return CFT_clearMemos(caller, expectedEpoch);
 }

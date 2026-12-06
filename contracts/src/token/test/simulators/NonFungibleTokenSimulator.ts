@@ -3,15 +3,18 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
+  type Caller,
   type ContractAddress,
   type Either,
   ledger,
   Contract as MockNonFungibleToken,
-} from '../../../../artifacts/MockNonFungibleToken/contract/index.js';
-import {
-  NonFungibleTokenPrivateState,
-  NonFungibleTokenWitnesses,
-} from '../witnesses/NonFungibleTokenWitnesses.js';
+} from '../../../../artifacts/token/test/mocks/MockNonFungibleToken/contract/index.js';
+
+// The mock declares no witnesses, so the private state and witness set are
+// both empty.
+export type NonFungibleTokenPrivateState = Record<string, never>;
+export const NonFungibleTokenPrivateState: NonFungibleTokenPrivateState = {};
+export const NonFungibleTokenWitnesses = () => ({});
 
 /**
  * Type constructor args
@@ -31,7 +34,7 @@ const NonFungibleTokenSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockNonFungibleToken<NonFungibleTokenPrivateState>(witnesses),
-  defaultPrivateState: () => NonFungibleTokenPrivateState.generate(),
+  defaultPrivateState: () => NonFungibleTokenPrivateState,
   contractArgs: (name, symbol, init) => [name, symbol, init],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => NonFungibleTokenWitnesses(),
@@ -40,6 +43,9 @@ const NonFungibleTokenSimulatorBase = createSimulator<
 
 /**
  * NonFungibleToken Simulator
+ *
+ * Each method is a thin pass-through to the mock's matching circuit. The
+ * caller is an argument: a spec acts as any account by passing it.
  */
 export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
   static async create(
@@ -121,14 +127,16 @@ export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
    * - The caller must own the token or be an approved operator.
    * - `tokenId` must exist.
    *
+   * @param caller The caller to act as
    * @param to The account receiving the approval
    * @param tokenId The token `to` may be permitted to transfer
    */
   public approve(
+    caller: Caller,
     to: Either<Uint8Array, ContractAddress>,
     tokenId: bigint,
   ): Promise<[]> {
-    return this.circuits.impure.approve(to, tokenId);
+    return this.circuits.impure.approve(caller, to, tokenId);
   }
 
   /**
@@ -150,14 +158,16 @@ export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
    *
    * - The `operator` cannot be the address zero.
    *
+   * @param caller The caller to act as
    * @param operator An operator to manage the caller's tokens
    * @param approved A boolean determining if `operator` may manage all tokens of the caller
    */
   public setApprovalForAll(
+    caller: Caller,
     operator: Either<Uint8Array, ContractAddress>,
     approved: boolean,
   ): Promise<[]> {
-    return this.circuits.impure.setApprovalForAll(operator, approved);
+    return this.circuits.impure.setApprovalForAll(caller, operator, approved);
   }
 
   /**
@@ -184,16 +194,18 @@ export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
    * - `tokenId` token must be owned by `fromAddress`.
    * - If the caller is not `fromAddress`, it must be approved to move this token by either {approve} or {setApprovalForAll}.
    *
+   * @param {Caller} caller - The caller to act as
    * @param {Either<Uint8Array, ContractAddress>} fromAddress - The source account from which the token is being transfered
    * @param {Either<Uint8Array, ContractAddress>} to - The target account to transfer token to
    * @param {TokenId} tokenId - The token being transfered
    */
   public transferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     tokenId: bigint,
   ): Promise<[]> {
-    return this.circuits.impure.transferFrom(fromAddress, to, tokenId);
+    return this.circuits.impure.transferFrom(caller, fromAddress, to, tokenId);
   }
 
   /**
@@ -420,16 +432,23 @@ export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
    * - `tokenId` token must be owned by `fromAddress`.
    * - If the caller is not `fromAddress`, it must be approved to move this token by either {approve} or {setApprovalForAll}.
    *
+   * @param {Caller} caller - The caller to act as
    * @param {Either<Uint8Array, ContractAddress>} fromAddress - The source account from which the token is being transfered
    * @param {Either<Uint8Array, ContractAddress>} to - The target account to transfer token to
    * @param {TokenId} tokenId - The token being transfered
    */
   public _unsafeTransferFrom(
+    caller: Caller,
     fromAddress: Either<Uint8Array, ContractAddress>,
     to: Either<Uint8Array, ContractAddress>,
     tokenId: bigint,
   ): Promise<[]> {
-    return this.circuits.impure._unsafeTransferFrom(fromAddress, to, tokenId);
+    return this.circuits.impure._unsafeTransferFrom(
+      caller,
+      fromAddress,
+      to,
+      tokenId,
+    );
   }
 
   /**
@@ -479,33 +498,6 @@ export class NonFungibleTokenSimulator extends NonFungibleTokenSimulatorBase {
   ): Promise<[]> {
     return this.circuits.impure._unsafeMint(to, tokenId);
   }
-
-  public readonly privateState = {
-    /**
-     * @description Replaces the secret key in the private state. Used in tests to
-     * simulate switching between different user identities or injecting incorrect
-     * keys to test failure paths.
-     * @param newSK - The new secret key to set.
-     * @returns The updated private state.
-     */
-    injectSecretKey: (
-      newSK: Uint8Array,
-    ): Promise<NonFungibleTokenPrivateState> =>
-      this.updatePrivateState(
-        NonFungibleTokenPrivateState.withSecretKey(newSK),
-      ),
-
-    /**
-     * @description Returns the current secret key from the private state.
-     * @returns The secret key.
-     * @throws If the secret key is undefined.
-     */
-    getCurrentSecretKey: async (): Promise<Uint8Array> => {
-      const sk = (await this.getPrivateState()).secretKey;
-      if (typeof sk === 'undefined') {
-        throw new Error('Missing secret key');
-      }
-      return Uint8Array.from(sk);
-    },
-  };
 }
+
+export type { Caller, ContractAddress, Either };

@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/presets/CustodialConfidentialNoteFungibleToken.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module CustodialConfidentialNoteFungibleToken<#depth>
+ * @description A note-based confidential token managed by an issuer: only the
+ * issuer mints, and any holder transfers or burns its own notes. Wires
+ * `ConfidentialNoteFungibleToken`, `Ownable` and `AuthPrfPseudonym`.
+ *
+ * ```compact
+ * import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
+ *
+ * witness wit_SecretKey(): Bytes<32>;
+ * witness wit_Seed(): Bytes<32>;
+ *
+ * constructor(
+ *   issuer: Either<Bytes<32>, ContractAddress>,
+ *   issuerSalt: Bytes<32>,
+ *   noteSalt: Bytes<32>
+ * ) {
+ *   Token_initialize(issuer, issuerSalt, noteSalt);
+ * }
+ *
+ * export circuit mint(
+ *   recipientPk: Either<Bytes<32>, ContractAddress>,
+ *   value: Uint<128>
+ * ): Token_Note {
+ *   return Token_mint(recipientPk, value, wit_SecretKey(), wit_Seed());
+ * }
+ * ```
+ *
+ * @dev Roles:
+ * - Issuer: the `Ownable` owner. It mints, and hands the role over with
+ *   `transferOwnership`. There is no renounce.
+ * - Holder: whoever owns a note. It transfers and burns its own notes.
+ *
+ * @dev Identity:
+ * - Every circuit authenticates the caller once, with `AuthPrfPseudonym`. No
+ *   circuit takes a caller as an argument, so each is safe to re-export.
+ * - A note's owner key is the holder's account under `_noteSalt`.
+ * - The issuer authenticates under `_issuerSalt`. The salts differ, so the
+ *   public owner id is unrelated to the issuer's note-owner key.
+ * - `deriveIdentifier(salt, secretKey)` computes either off-chain. A holder
+ *   shares its account under `_noteSalt` to receive notes.
+ *
+ * @notice Privacy:
+ * - Public, as state: both salts, the owner id, and the core's commitment
+ *   tree, nullifier set and issued-nonce set.
+ * - Public, per tx: the entry point, so mint, transfer, burn or handover.
+ *   The core adds one nullifier per note spent, one tag and one leaf per note
+ *   created, and the root a spend proves against.
+ * - Private: amounts, senders, recipients, and which holder the issuer is.
+ * - Counterparty: whoever knows a note's nonce sees when it is spent. The
+ *   issuer sees the first spend of each note it minted, a sender the spend
+ *   of the note it sent. See the core's Counterparty line.
+ *
+ * @notice Security:
+ * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
+ *   handover to a wrong id, ends minting for good.
+ * - `mint` and `transfer` reject a contract or zero recipient: no circuit
+ *   here could spend its note.
+ * - A recipient key is committed in canonical form, its unused arm zeroed.
+ * - `initialize` runs in the constructor, since both salts are `sealed`.
+ *
+ * @notice Concurrency:
+ * - `mint`, `transferOwnership` and `owner` pin the owner id they read;
+ *   `transferOwnership` also writes it.
+ * - Mints commute with each other and with spends.
+ * - A handover rejects every `mint`, `transferOwnership` and `owner` built
+ *   before it. This is intended: the caller re-proves.
+ * - A handover to the current id moves nothing, so those calls still land.
+ * - `transfer` and `burn` follow the core's rules: only two spends of the
+ *   SAME note conflict.
+ *
+ * @dev Performance:
+ * `CustodialConfidentialNoteFungibleTokenExample` fixes `depth` at 32. The
+ * `@constraints` tags are measured there.
+ *
+ * @notice Client-side duties:
+ * - Pass `mint`, `transfer`, `burn` and `transferOwnership` the caller's
+ *   `secretKey`.
+ * - Pass `mint`, `transfer` and `burn` a `secretSeed` of 32 bytes from a
+ *   CSPRNG, secret and fresh for each call.
+ * - A parameter named `secret...` is sensitive: an implementing contract
+ *   reads it from a witness it declares, as
+ *   `CustodialConfidentialNoteFungibleTokenExample` does, or takes it as a
+ *   circuit argument.
+ * - Note handling, Merkle paths, backup and delivery are the core's: see
+ *   `ConfidentialNoteFungibleToken`.
+ */
+module CustodialConfidentialNoteFungibleToken<#depth> {
+  import CompactStandardLibrary;
+
+  import { Identifier } from "../../identifier/Identifier";
+
+  import "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>> prefix Core_;
+  import "../../access/Ownable" prefix Ownable_;
+  import "../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+  import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
+  import "../../utils/Utils" prefix Utils_;
+
+  import { Note, _commitments, _nullifiers, _issuedNonces }
+    from "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>>;
+  import { _owner, _isInitialized } from "../../access/Ownable";
+
+  // The composed modules' fields and the note type, re-exported by name: a
+  // contract importing the preset under a prefix sees `<prefix>_commitments`,
+  // `<prefix>_owner` and so on. The circuits stay behind the prefixes above.
+  export { Note, _commitments, _nullifiers, _issuedNonces };
+  export { _owner, _isInitialized };
+
+  /**
+   * @description The domain the issuer authenticates under. Set once by
+   * `initialize`.
+   * @type {Bytes<32>} _issuerSalt - The issuer salt.
+   */
+  export sealed ledger _issuerSalt: Bytes<32>;
+
+  /**
+   * @description The domain holders authenticate under: a note's owner key is
+   * the holder's account under this salt. Set once by `initialize`.
+   * @type {Bytes<32>} _noteSalt - The note salt.
+   */
+  export sealed ledger _noteSalt: Bytes<32>;
+
+  /**
+   * @description Sets both salts and the first issuer. Call it from the
+   * constructor.
+   *
+   * Requirements:
+   *
+   * - Contract is not initialized.
+   * - Neither salt is zero, and the two differ.
+   * - `issuer` is not a ContractAddress.
+   * - `issuer` is not zero.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} issuer - The first issuer,
+   * `deriveIdentifier(issuerSalt, secretKey)` computed off-chain.
+   * @param {Bytes<32>} issuerSalt - A strong random value for the issuer role.
+   * @param {Bytes<32>} noteSalt - A strong random value for note ownership.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit initialize(
+                   issuer: Identifier,
+                   issuerSalt: Bytes<32>,
+                   noteSalt: Bytes<32>
+                   ): [] {
+    assert(issuerSalt != default<Bytes<32>>,
+           "CustodialConfidentialNoteFungibleToken: issuer salt must not be zero");
+    assert(noteSalt != default<Bytes<32>>,
+           "CustodialConfidentialNoteFungibleToken: note salt must not be zero");
+    assert(issuerSalt != noteSalt,
+           "CustodialConfidentialNoteFungibleToken: salts must differ");
+    _issuerSalt = disclose(issuerSalt);
+    _noteSalt = disclose(noteSalt);
+    Ownable_initialize(issuer);
+  }
+
+  /**
+   * @description Mints a note of `value` to `recipientPk` and returns it.
+   *
+   * @constraints k=15, rows=21591
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `recipientPk` is not a ContractAddress and not zero.
+   * - The seed is not zero.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
+   * account under `_noteSalt`.
+   * @param {Uint<128>} value - The amount to create.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
+   * secret and fresh for each call.
+   * @return {Note} - The new note, returned as a local private result.
+   */
+  export circuit mint(
+                   recipientPk: Identifier,
+                   value: Uint<128>,
+                   secretKey: Bytes<32>,
+                   secretSeed: Bytes<32>
+                   ): Note {
+    const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
+    Ownable_assertOnlyOwner(caller);
+    assert(recipientPk.is_left,
+           "CustodialConfidentialNoteFungibleToken: contract recipient");
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    return Core__mint(
+      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
+      value,
+      secretSeed
+    );
+  }
+
+  /**
+   * @description Spends the caller's `note` and creates a recipient
+   * note of `value` plus a change note back to the caller.
+   *
+   * @constraints k=16, rows=54143
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller owns `note`.
+   * - `path` leads from its commitment to a root the tree recognizes.
+   * - `recipientPk` is not a ContractAddress and not zero.
+   * - `value <= note.value`.
+   * - The seed is not zero.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
+   * account under `_noteSalt`.
+   * @param {Uint<128>} value - The amount to send.
+   * @param {Note} note - The note to spend.
+   * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
+   * entries of the input note's commitment.
+   * @param {Bytes<32>} secretKey - The caller's secret key.
+   * @param {Bytes<32>} secretSeed - The seed both nonces expand from: 32 bytes
+   * from a CSPRNG, secret and fresh for each call.
+   * @return {[Note, Note]} - The recipient's note and the caller's
+   * change note.
+   */
+  export circuit transfer(
+                   recipientPk: Identifier,
+                   value: Uint<128>,
+                   note: Note,
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   secretKey: Bytes<32>,
+                   secretSeed: Bytes<32>
+                   ): [Note, Note] {
+    assert(recipientPk.is_left,
+           "CustodialConfidentialNoteFungibleToken: contract recipient");
+    assert(!Utils_isTargetZero(recipientPk),
+           "CustodialConfidentialNoteFungibleToken: invalid recipient");
+    assert(_noteSalt != default<Bytes<32>>,
+           "CustodialConfidentialNoteFungibleToken: contract not initialized");
+    const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+    return Core__transfer(
+      caller.identifier,
+      Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk),
+      value,
+      note,
+      path,
+      secretSeed
+    );
+  }
+
+  /**
+   * @description Burns `value` from the caller's `note` and returns the
+   * change.
+   *
+   * @constraints k=16, rows=34617
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller owns `note`.
+   * - `path` leads from its commitment to a root the tree recognizes.
+   * - `value <= note.value`.
+   * - The seed is not zero.
+   *
+   * @param {Uint<128>} value - The amount to burn.
+   * @param {Note} note - The note to spend.
+   * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
+   * entries of the input note's commitment.
+   * @param {Bytes<32>} secretKey - The caller's secret key.
+   * @param {Bytes<32>} secretSeed - The nonce seed: 32 bytes from a CSPRNG,
+   * secret and fresh for each call.
+   * @return {Note} - The caller's change note.
+   */
+  export circuit burn(
+                   value: Uint<128>,
+                   note: Note,
+                   path: Vector<depth, MerkleTreePathEntry>,
+                   secretKey: Bytes<32>,
+                   secretSeed: Bytes<32>
+                   ): Note {
+    assert(_noteSalt != default<Bytes<32>>,
+           "CustodialConfidentialNoteFungibleToken: contract not initialized");
+    const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+    return Core__burn(caller.identifier, value, note, path, secretSeed);
+  }
+
+  /**
+   * @description Hands the issuer role to `newOwner`.
+   *
+   * @constraints k=13, rows=4205
+   *
+   * @warning One step:
+   * A wrong `newOwner` ends minting for good.
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   * - The secret key is not zero.
+   * - The caller is the issuer.
+   * - `newOwner` is not a ContractAddress and not zero.
+   *
+   * @param {Either<Bytes<32>, ContractAddress>} newOwner - The new issuer,
+   * `deriveIdentifier(_issuerSalt, newSecretKey)`.
+   * @param {Bytes<32>} secretKey - The issuer's secret key.
+   * @return {[]} - Empty tuple.
+   */
+  export circuit transferOwnership(
+                   newOwner: Identifier,
+                   secretKey: Bytes<32>
+                   ): [] {
+    const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
+    Ownable_transferOwnership(caller, newOwner);
+  }
+
+  /**
+   * @description The current issuer.
+   *
+   * @constraints k=7, rows=99
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Either<Bytes<32>, ContractAddress>} - The owner id.
+   */
+  export circuit owner(): Identifier {
+    return Ownable_owner();
+  }
+
+  /**
+   * @description The account behind `secretKey` under `salt`. Pass
+   * `_noteSalt` for a note-owner key and `_issuerSalt` for an issuer id.
+   *
+   * @param {Bytes<32>} salt - `_noteSalt` or `_issuerSalt`.
+   * @param {Bytes<32>} secretKey - The secret: 32 bytes from a CSPRNG, not
+   * zero.
+   * @return {Either<Bytes<32>, ContractAddress>} - The account.
+   */
+  export pure circuit deriveIdentifier(
+                        salt: Bytes<32>,
+                        secretKey: Bytes<32>
+                        ): Identifier {
+    return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
+  }
+
+  /**
+   * @description The note's `commitOf`, for viewers recomputing a commitment.
+   *
+   * @param {Note} note - The note to commit to.
+   * @param {Either<Bytes<32>, ContractAddress>} pk - The owner key,
+   * canonicalized before hashing.
+   * @return {Bytes<32>} - The commitment stored in the tree.
+   */
+  export pure circuit commitOf(
+                        note: Note,
+                        pk: Identifier
+                        ): Bytes<32> {
+    return ConfidentialNoteFungibleTokenUtils_commitOf<Identifier>(
+      note,
+      Utils_canonicalize<Bytes<32>, ContractAddress>(pk)
+    );
+  }
+
+  /**
+   * @description The note's `nullifierOf`, for viewers watching a spend.
+   *
+   * @param {Note} note - The note to nullify.
+   * @return {Bytes<32>} - The nullifier published when the note is spent.
+   */
+  export pure circuit nullifierOf(note: Note): Bytes<32> {
+    return ConfidentialNoteFungibleTokenUtils_nullifierOf(note);
+  }
+}

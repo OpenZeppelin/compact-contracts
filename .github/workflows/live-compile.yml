@@ -27,13 +27,13 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    # Real ZK key generation for one slice, plus the self-heal path's serial
-    # recompile if the tree comes back poisoned (#675).
+    # Real ZK key generation for one slice, plus the self-heal path's forced
+    # recompile if the tree comes back poisoned.
     timeout-minutes: 90
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@b09bb98e06d4d774595224525879c09bc6e98c40 # v2.20.1
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -80,7 +80,7 @@ jobs:
           turbo-cache-key: live-${{ inputs.target }}
 
       # Compiles and verifies the slice, then stops: no stack, no specs. Exits 2
-      # if the tree is still poisoned after the serial recompile.
+      # if the tree is still poisoned after the forced recompile.
       - name: Compile the target
         env:
           TARGET: ${{ inputs.target }}
@@ -90,7 +90,7 @@ jobs:
       # this run, not a release artifact. No compression, since ZK keys are
       # high-entropy and gzip only costs time on them.
       - name: Upload the compiled artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-artifacts-${{ inputs.target }}
           path: contracts/artifacts

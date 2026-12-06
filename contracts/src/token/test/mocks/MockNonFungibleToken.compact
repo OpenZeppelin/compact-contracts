@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
 
 // WARNING: FOR TESTING PURPOSES ONLY.
-// This contract exposes internal circuits and bypasses safety checks that the
-// corresponding production contract relies on. DO NOT deploy or use this
+// This contract exposes internal circuits and takes the caller as a circuit
+// argument, so anyone can act as any account. DO NOT deploy or use this
 // contract in any production application.
 
-pragma language_version >= 0.26.0;
+pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
+import { Caller } from "../../../identifier/Identifier";
+
 import "../../NonFungibleToken" prefix NonFungibleToken_;
 
-export { ContractAddress, Either, Maybe };
+export { Caller, ContractAddress, Either };
 
 /**
  * @description `init` is a param for testing.
@@ -50,10 +52,11 @@ export circuit tokenURI(tokenId: Uint<128>): Opaque<"string"> {
 }
 
 export circuit approve(
+  caller: Caller,
   to: Either<Bytes<32>, ContractAddress>,
   tokenId: Uint<128>
 ): [] {
-  return NonFungibleToken_approve(to, tokenId);
+  return NonFungibleToken_approve(caller, to, tokenId);
 }
 
 export circuit getApproved(tokenId: Uint<128>): Either<Bytes<32>, ContractAddress> {
@@ -61,10 +64,11 @@ export circuit getApproved(tokenId: Uint<128>): Either<Bytes<32>, ContractAddres
 }
 
 export circuit setApprovalForAll(
+  caller: Caller,
   operator: Either<Bytes<32>, ContractAddress>,
   approved: Boolean
 ): [] {
-  return NonFungibleToken_setApprovalForAll(operator, approved);
+  return NonFungibleToken_setApprovalForAll(caller, operator, approved);
 }
 
 export circuit isApprovedForAll(
@@ -75,11 +79,12 @@ export circuit isApprovedForAll(
 }
 
 export circuit transferFrom(
+  caller: Caller,
   fromAddress: Either<Bytes<32>, ContractAddress>,
   to: Either<Bytes<32>, ContractAddress>,
   tokenId: Uint<128>
 ): [] {
-  return NonFungibleToken_transferFrom(fromAddress, to, tokenId);
+  return NonFungibleToken_transferFrom(caller, fromAddress, to, tokenId);
 }
 
 export circuit _requireOwned(tokenId: Uint<128>): Either<Bytes<32>, ContractAddress> {
@@ -159,11 +164,12 @@ export circuit _setTokenURI(tokenId: Uint<128>, tokenURI: Opaque<"string">): [] 
 }
 
 export circuit _unsafeTransferFrom(
+  caller: Caller,
   fromAddress: Either<Bytes<32>, ContractAddress>,
   to: Either<Bytes<32>, ContractAddress>,
   tokenId: Uint<128>
 ): [] {
-  return NonFungibleToken__unsafeTransferFrom(fromAddress, to, tokenId);
+  return NonFungibleToken__unsafeTransferFrom(caller, fromAddress, to, tokenId);
 }
 
 export circuit _unsafeTransfer(
@@ -180,4 +186,3 @@ export circuit _unsafeMint(
 ): [] {
   return NonFungibleToken__unsafeMint(to, tokenId);
 }
-
