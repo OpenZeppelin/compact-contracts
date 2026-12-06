@@ -185,10 +185,10 @@ pragma language_version >= 0.28.0;
  * through `burnFromSelf`, supplied by the operator as
  * `QualifiedShieldedCoinInfo`. Moving such a coin anywhere else needs a
  * custody module composed by the consumer that records the coin without
- * claiming it a second time; `ShieldedTreasury._deposit` is not that module
- * today (compact-contracts#1112). Coins minted to users are ordinary
- * Zswap coins the contract neither tracks nor restricts; a holder redeems by
- * paying the coin into a `burn` tx. No supply accounting.
+ * claiming it a second time: `ShieldedTreasury._record`, not `_deposit`.
+ * Coins minted to users are ordinary Zswap coins the contract neither tracks
+ * nor restricts; a holder redeems by paying the coin into a `burn` tx. No
+ * supply accounting.
  *
  * @notice Client-side duties:
  * - Before deploy: pick a random `instanceSalt`, derive each `cm` with
