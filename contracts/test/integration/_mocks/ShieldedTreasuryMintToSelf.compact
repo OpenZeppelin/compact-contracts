@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes internal circuits and bypasses safety checks that the
+// corresponding production contract relies on. DO NOT deploy or use this
+// contract in any production application.
+
+// Top-level contract composing the PRODUCTION `NativeShieldedToken` and
+// `ShieldedTreasury` modules: the contract mints its own token to itself and
+// records the coin in the treasury in the same transaction. `mintToSelf`
+// already claims the coin (the stdlib self-receive in `mintShieldedToken`), so
+// the treasury must record it without claiming it a second time (#1112, #970).
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+import "../../../src/token/NativeShieldedToken" prefix NativeShieldedToken_;
+import "../../../src/multisig/ShieldedTreasury" prefix Treasury_;
+
+export { ShieldedCoinInfo };
+
+constructor(
+  domainSep: Bytes<32>,
+  name_: Opaque<"string">,
+  symbol_: Opaque<"string">,
+  decimals_: Uint<8>
+) {
+  NativeShieldedToken_initialize(domainSep, name_, symbol_, decimals_);
+}
+
+export circuit tokenColor(): Bytes<32> {
+  return NativeShieldedToken_tokenColor();
+}
+
+// Mints `amount` to this contract and records the coin in the treasury.
+export circuit mintToSelfAndRecord(amount: Uint<64>, nonce: Bytes<32>): ShieldedCoinInfo {
+  const coin = NativeShieldedToken__mintToSelf(amount, nonce);
+  Treasury__record(coin);
+  return coin;
+}
+
+export circuit getTokenBalance(color: Bytes<32>): Uint<128> {
+  return Treasury_getTokenBalance(color);
+}
+
+export circuit getReceivedTotal(color: Bytes<32>): Uint<128> {
+  return Treasury_getReceivedTotal(color);
+}

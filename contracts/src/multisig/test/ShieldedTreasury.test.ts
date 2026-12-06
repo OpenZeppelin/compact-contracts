@@ -124,6 +124,40 @@ describe('ShieldedTreasury', () => {
     });
   });
 
+  // `_deposit` claims the coin, then records it; `_record` alone only records.
+  // The mint-to-self flow, where the stdlib has already claimed the coin, is
+  // covered end to end in the `shieldedTreasuryMintToSelf` integration spec.
+  //
+  // Dry-only: these read the dry sim's Zswap local state, which the live
+  // backend does not keep.
+  describe.skipIf(isLiveBackend())('_record (dry only)', () => {
+    beforeEach(async () => {
+      treasury = await freshTreasury();
+    });
+
+    it('should claim the coin exactly once on _deposit', async () => {
+      const coin = makeCoin(COLOR, AMOUNT);
+      const snap = zswapSnapshot(treasury);
+      await treasury._deposit(coin);
+      const { inputs, outputs } = zswapDelta(treasury, snap);
+
+      expect(inputs).toHaveLength(0);
+      expect(outputs).toHaveLength(1);
+      expect(outputs[0].coinInfo).toStrictEqual(coin);
+      expect(outputs[0].recipient.is_left).toBe(false);
+    });
+
+    it('should not claim the coin itself', async () => {
+      // A coin nothing in this transaction claimed has no commitment for
+      // `insertCoin` to find: `_record` does not call `receiveShielded`.
+      await expect(treasury._record(makeCoin(COLOR, AMOUNT))).rejects.toThrow(
+        'Coin commitment not found',
+      );
+      expect(await treasury.getTokenBalance(COLOR)).toEqual(0n);
+      expect(await treasury.getReceivedTotal(COLOR)).toEqual(0n);
+    });
+  });
+
   describe('_send', () => {
     beforeEach(async () => {
       treasury = await freshTreasury();

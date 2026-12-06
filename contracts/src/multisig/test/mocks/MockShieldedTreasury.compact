@@ -15,6 +15,10 @@ export circuit _deposit(coin: ShieldedCoinInfo): [] {
   return Treasury__deposit(coin);
 }
 
+export circuit _record(coin: ShieldedCoinInfo): [] {
+  return Treasury__record(coin);
+}
+
 export circuit _send(
     recipient: Either<ZswapCoinPublicKey, ContractAddress>,
     color: Bytes<32>,

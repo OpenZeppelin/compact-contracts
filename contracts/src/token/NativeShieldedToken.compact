@@ -230,7 +230,10 @@ module NativeShieldedToken {
    *
    * @notice The consumer SHOULD persist the returned coin info in its own
    * ledger state: it is the contract's holding and is not otherwise
-   * recoverable.
+   * recoverable. The coin is already claimed, so to hold it in a
+   * `ShieldedTreasury`, record it with `ShieldedTreasury._record`, not
+   * `_deposit`: a second claim emits a duplicate Zswap output and the node
+   * rejects the transaction.
    *
    * @constraints k=14, rows=9750
    *
@@ -310,7 +313,11 @@ module NativeShieldedToken {
    *
    * @dev The consumer SHOULD persist the returned change coin info in its own
    * ledger state: the change replaces `coin` as the contract's holding, and
-   * its info is not otherwise recoverable.
+   * its info is not otherwise recoverable. The change is already claimed, so
+   * to hold it in a `ShieldedTreasury`, record it with
+   * `ShieldedTreasury._record`, not `_deposit`. Do not burn a coin a
+   * `ShieldedTreasury` holds: its `_coins` entry would still name the spent
+   * coin.
    *
    * @constraints k=15, rows=21519
    *
