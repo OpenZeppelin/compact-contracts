@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Add `ShieldedTreasury._record(coin)`, which records a coin this contract already claimed in the same transaction without calling `receiveShielded` again. Use it for a `NativeShieldedToken._mintToSelf` coin or `_burnFromSelf` change: `_deposit` claims such a coin a second time, which emits a duplicate Zswap output that the node rejects. `_deposit` keeps its behavior: it claims the coin, then calls `_record`. (#1112)
+- Add `ShieldedTreasury._record(coin)`, which records a coin this contract already claimed in the same transaction without calling `receiveShielded` again. Use it for a `NativeShieldedToken._mintToSelf` coin, or `_burnFromSelf` change from a coin the treasury does not track: `_deposit` claims such a coin a second time, which emits a duplicate Zswap output that the node rejects. `_deposit` keeps its behavior: it claims the coin, then calls `_record`. (#1318)
 
 ### Known issues
 
