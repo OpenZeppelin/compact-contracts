@@ -31,7 +31,7 @@ pragma language_version >= 0.28.0;
  * use `ShieldedTreasuryStateless`, which stores nothing and has the operator
  * supply the coin at spend time.
  *
- * Underscore-prefixed circuits (_deposit, _send) have no access control
+ * Underscore-prefixed circuits (_deposit, _record, _send) have no access control
  * enforcement. The consuming contract must gate these behind its own
  * authorization policy.
  */
@@ -79,8 +79,13 @@ module ShieldedTreasury {
    *
    * The coin is first claimed at the protocol level via `receiveShielded`,
    * which allocates the Merkle tree index required by `insertCoin`.
-   * The coin is then merged with any existing coin of the same color,
-   * or inserted as a new entry if no coin of that color exists.
+   * It is then recorded as in `_record`: merged with any existing coin of the
+   * same color, or inserted as a new entry if no coin of that color exists.
+   *
+   * @notice For a coin this contract already claimed in the current
+   * transaction (a `_mintToSelf` coin or `_burnFromSelf` change), use
+   * `_record` instead. Claiming it again here emits a duplicate Zswap output
+   * and the node rejects the transaction.
    *
    * Zero-value deposits are permitted and are not always a no-op. On a color the
    * treasury does not yet hold, a zero-value coin is inserted and occupies that
@@ -103,10 +108,53 @@ module ShieldedTreasury {
    * @returns {[]} Empty tuple.
    */
   export circuit _deposit(coin: ShieldedCoinInfo): [] {
+    receiveShielded(disclose(coin));
+    _record(coin);
+  }
+
+  /**
+   * @description Records a coin that this contract already claimed in the
+   * current transaction, without claiming it again.
+   *
+   * Use this in place of `_deposit` for a coin the standard library has
+   * already received for this contract: a coin minted with
+   * `NativeShieldedToken._mintToSelf` (or the `NativeShieldedTokenFamily`
+   * equivalent), or the change returned by `_burnFromSelf`. Those calls claim
+   * the coin when the recipient is `kernel.self()`. Claiming it a second time
+   * with `receiveShielded`, as `_deposit` does, emits a duplicate Zswap output
+   * for the same commitment, and the node rejects the transaction.
+   *
+   * The coin is merged with any existing coin of the same color, or inserted
+   * as a new entry if no coin of that color exists, and counts toward the
+   * received total, as with `_deposit`.
+   *
+   * @notice The coin MUST be an output this contract claimed in the current
+   * transaction. The circuit does not prove this. Call it only right after the
+   * operation that produced the coin, and never with a coin a caller supplies,
+   * or the treasury records value it does not hold.
+   *
+   * @notice Do not use this for the change of a coin this treasury holds. If a
+   * coin read from `_coins` is spent outside `_send` (for example burned with
+   * `_burnFromSelf`), `_coins` still holds the spent coin, so recording the
+   * change would merge it with that coin and spend it a second time. Spend
+   * treasury coins through `_send` only.
+   *
+   * @notice Access control is NOT enforced here.
+   * The consuming contract must gate this behind its own
+   * authorization policy.
+   *
+   * Requirements:
+   *
+   * - `coin` is an output this contract claimed in the current transaction.
+   * - Record must not cause received total overflow.
+   *
+   * @param {ShieldedCoinInfo} coin - The already-claimed shielded coin.
+   *
+   * @returns {[]} Empty tuple.
+   */
+  export circuit _record(coin: ShieldedCoinInfo): [] {
     const currentReceived = getReceivedTotal(coin.color);
     assert(currentReceived <= Utils_UINT128_MAX() - coin.value, "ShieldedTreasury: overflow");
-
-    receiveShielded(disclose(coin));
 
     const coinColor = disclose(coin.color);
 
@@ -246,8 +294,8 @@ module ShieldedTreasury {
    *
    * @notice The subtraction is unguarded. `_send` cannot drive the sent total
    * past the received total. Change re-insertion never increments `_received`
-   * so the invariant holds for any consumer that goes through `_deposit` and
-   * `_send`. A consumer that writes the exported `_coins` directly can break
+   * so the invariant holds for any consumer that goes through `_deposit`,
+   * `_record` and `_send`. A consumer that writes the exported `_coins` directly can break
    * it, and this circuit then fails as an unprovable range violation rather
    * than a named assert.
    *
