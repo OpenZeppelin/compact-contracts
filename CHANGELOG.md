@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `math/Uint64`: every circuit is pure and the module declares no witness. `divRem`, `div`, `rem` and `sqrt` compute their result in-circuit; `verifyDivRem`, `verifyDiv` and `verifySqrt` take the result as an argument and check it (`Uint64: division by zero`, `Uint64: invalid remainder`, `Uint64: invalid quotient`, `Uint64: sqrt overestimate`, `Uint64: sqrt underestimate`); `min` and `max` select an operand. (#1313)
 - Add `identifier/Identifier`: the `Identifier` type (`Either<Bytes<32>, ContractAddress>`) and the `Caller` struct an authenticator produces, with the pure accessor `unpack`, which returns an identifier's kind (`IdentifierKind`) and the 32 bytes of its active arm as an `UnpackedIdentifier`. (#1243)
 - Add the `crypto/prf` modules: `Prf.evaluate<T, K>(input, key)` hashes an input under a secret key, and `PrfPseudonym.derivePseudonym<S>(domain, salt, secretKey)` derives a 32-byte pseudonym from a secret under a purpose tag and a salt. (#1243)
 - Add `crypto/authentication/AuthPrfPseudonym`. `authenticate(salt, secretKey)` authenticates by knowledge of a secret key and returns a `Caller`. A pure `deriveIdentifier(salt, secretKey)` computes the same account off-chain. The module declares no witness: the contract takes the key as a circuit argument or reads it from a witness it declares. (#1243, #1244)
