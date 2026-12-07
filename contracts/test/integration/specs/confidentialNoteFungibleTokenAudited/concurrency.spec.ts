@@ -43,12 +43,13 @@ import {
   type Ledger,
   ledger,
   Contract as MockAudited,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
-import type {
-  Identifier,
-  Note,
-} from './simulators/ConfidentialNoteFungibleTokenAuditedSimulator.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenAudited/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+import {
+  type Identifier,
+  type Note,
+  ownerOf,
+} from '../../fixtures/confidentialNoteFungibleTokenAudited.js';
 
 // ---------------------------------------------------------------------------
 // Parties and keys
@@ -497,7 +498,7 @@ describe.skipIf(isLiveBackend())(
       const owners = [bobChange, aliceChange].map((record) => {
         const r = composed.read(record, AUDIT_SCALAR);
         expect(r.value).toBe(NOTE_VALUE - SPEND_VALUE);
-        return composed.ownerOf(r.ownerLo, r.ownerHi);
+        return ownerOf(r.ownerLo, r.ownerHi);
       });
       expect(owners).toStrictEqual([NOTE_KEYS.bob, NOTE_KEYS.alice]);
     });

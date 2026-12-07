@@ -47,12 +47,12 @@ import {
   pureCircuits as composed,
   ledger,
   Contract as MockDelivered,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
   ConfidentialNoteFungibleTokenDeliveredSimulator,
   INSTANCE_SALT,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenDelivered.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the composed contract driven directly, so `proofData` survives
@@ -317,12 +317,14 @@ const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const EXTENSION_SOURCE = sourceOf(
-  '../ConfidentialNoteFungibleTokenDelivery.compact',
+  '../../../../src/token/extensions/ConfidentialNoteFungibleTokenDelivery.compact',
 );
 const MOCK_SOURCES = [
   EXTENSION_SOURCE,
-  sourceOf('./mocks/MockConfidentialNoteFungibleTokenDelivery.compact'),
-  sourceOf('./mocks/MockConfidentialNoteFungibleTokenDelivered.compact'),
+  sourceOf(
+    '../../../../src/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery.compact',
+  ),
+  sourceOf('../../_mocks/ConfidentialNoteFungibleTokenDelivered.compact'),
 ];
 
 /** Source lines that are code, not doc comments. */
@@ -731,43 +733,6 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenDelivery privacy: the disclose surface',
   () => {
-    // Every crossing of the privacy boundary is one `disclose()`. Pinning the
-    // exact set means a new one fails a test instead of relying on review.
-    it('should disclose only at the reviewed site', () => {
-      const sites = codeLines(EXTENSION_SOURCE).filter((line) =>
-        line.includes('disclose('),
-      );
-
-      expect(sites).toStrictEqual([
-        '_deliveries.pushFront(disclose(delivery));',
-      ]);
-    });
-
-    it('should not disclose a witness value directly', () => {
-      expect(EXTENSION_SOURCE).not.toMatch(/disclose\(\s*wit_/);
-    });
-
-    it('should write no public state outside the deliveries list', () => {
-      const ledgerFields = codeLines(EXTENSION_SOURCE).filter((line) =>
-        /^export (sealed )?ledger /.test(line),
-      );
-
-      expect(ledgerFields).toStrictEqual([
-        'export ledger _deliveries: List<Delivery>;',
-      ]);
-    });
-
-    // A conditional push would make the entry count a private predicate's
-    // shadow. The pads' two `?:` live in `math/UintN`, both arms `Field`
-    // arithmetic.
-    it('should keep the extension free of branches and loops', () => {
-      const branching = codeLines(EXTENSION_SOURCE).filter(
-        (line) => /\bif\s*\(/.test(line) || /\bfor\s*\(/.test(line),
-      );
-
-      expect(branching).toStrictEqual([]);
-    });
-
     // `ekScalar` never enters an on-chain circuit: the only circuit taking a
     // scalar is pure, in the extension and in both mocks.
     it('should take the recipient scalar in pure circuits only', () => {

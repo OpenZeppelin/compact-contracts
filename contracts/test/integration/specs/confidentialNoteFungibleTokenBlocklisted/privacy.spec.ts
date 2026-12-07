@@ -36,12 +36,12 @@ import {
   type Ledger,
   ledger,
   Contract as MockBlocklisted,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenBlocklisted.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the composed mock driven directly, so `proofData` survives
@@ -328,7 +328,7 @@ const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const COMPOSED_SOURCE = sourceOf(
-  './mocks/MockConfidentialNoteFungibleTokenBlocklisted.compact',
+  '../../_mocks/ConfidentialNoteFungibleTokenBlocklisted.compact',
 );
 
 // ---------------------------------------------------------------------------
@@ -709,7 +709,7 @@ describe.skipIf(isLiveBackend())(
         b.includes('assert(!Blocklist_isBlocked('),
       )) {
         expect(body).toContain(
-          'assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "MockBlocklisted: note blocked");',
+          'assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "ConfidentialNoteFungibleTokenBlocklisted: note blocked");',
         );
       }
     });

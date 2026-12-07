@@ -1,9 +1,13 @@
-// TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
-// the Audit extension the way a deployed token would: every output note is
-// committed and audited in one circuit, so the auditor can match a record to
-// every leaf. `mint`, `_addAuditor`, `_removeAuditor` and `seize` are ungated,
-// so anyone can create value, change the auditors or seize a note. DO NOT
-// deploy this mock.
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `mint`, `_addAuditor`, `_removeAuditor`
+// and `seize` are ungated, so anyone can create value, change the auditors or
+// seize a note. DO NOT deploy or use this contract in any production
+// application.
+
+// Composes the ConfidentialNoteFungibleToken core at depth 32 with the Audit
+// extension the way a deployed token would: every output note is committed
+// and audited in one circuit, so the auditor can match a record to every leaf.
 //
 // Every private input is an argument, one seed per core or audit call. Spends
 // authenticate the caller under `_noteSalt` with `secretKey`. Every
@@ -13,13 +17,11 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
-import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../ConfidentialNoteFungibleTokenAudit" prefix Audit_;
-import { Uint256 } from "../../../../math/Uint256";
-import "../../../../math/Uint256" prefix Uint256_;
-import "../../../../crypto/prf/PrfExpand" prefix PrfExpand_;
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/token/extensions/ConfidentialNoteFungibleTokenAudit" prefix Audit_;
+import "../../../src/crypto/prf/PrfExpand" prefix PrfExpand_;
 
 export { ContractAddress, Either };
 
@@ -105,7 +107,7 @@ export circuit seize(
   secretSeed: Bytes<32>,
 ): Core_Note {
   Core__spend(note, targetPk, path);
-  assert(secretSeed != default<Bytes<32>>, "MockAudited: zero seed");
+  assert(secretSeed != default<Bytes<32>>, "ConfidentialNoteFungibleTokenAudited: zero seed");
   const seized = Core_Note {
     value: note.value,
     nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(
@@ -143,12 +145,4 @@ export pure circuit read(
   auditScalar: JubjubScalar,
 ): Audit_RecoveredRecord {
   return Audit_read(record, auditScalar);
-}
-
-// The composer's own limb join, not a module circuit.
-export pure circuit ownerOf(
-  ownerLo: Uint<128>,
-  ownerHi: Uint<128>,
-): Either<Bytes<32>, ContractAddress> {
-  return left<Bytes<32>, ContractAddress>(Uint256_toBytes32(Uint256 { low: ownerLo, high: ownerHi }));
 }

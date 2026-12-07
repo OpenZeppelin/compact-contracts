@@ -1,9 +1,12 @@
-// TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `mint`, `seize`, `_block` and `_unblock`
+// are ungated, so anyone can create value, block any note and seize any note.
+// DO NOT deploy or use this contract in any production application.
+
+// Composes the ConfidentialNoteFungibleToken core at depth 32 with
 // `Blocklist`. A note is blocked under `left(nullifierOf(note))`: `transfer`
-// and `burn` check it, `seize` does not. `mint`, `seize`, `_block` and
-// `_unblock` are ungated, so anyone can create value, block any note and seize
-// any note.
-// DO NOT deploy this mock.
+// and `burn` check it, `seize` does not.
 //
 // Every private input is an argument. A spender authenticates under
 // `_noteSalt` with `secretKey` and passes the input note and its path
@@ -12,11 +15,11 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
-import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../../../security/Blocklist" prefix Blocklist_;
-import "../../../../crypto/prf/PrfExpand" prefix PrfExpand_;
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/security/Blocklist" prefix Blocklist_;
+import "../../../src/crypto/prf/PrfExpand" prefix PrfExpand_;
 
 export { ContractAddress, Either, Core_Note };
 
@@ -46,7 +49,7 @@ export circuit transfer(
   secretSeed: Bytes<32>,
 ): [Core_Note, Core_Note] {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "MockBlocklisted: note blocked");
+  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "ConfidentialNoteFungibleTokenBlocklisted: note blocked");
   return Core__transfer(caller.identifier, recipientPk, value, note, path, secretSeed);
 }
 
@@ -58,7 +61,7 @@ export circuit burn(
   secretSeed: Bytes<32>,
 ): Core_Note {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "MockBlocklisted: note blocked");
+  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "ConfidentialNoteFungibleTokenBlocklisted: note blocked");
   return Core__burn(caller.identifier, value, note, path, secretSeed);
 }
 
@@ -85,7 +88,7 @@ export circuit seize(
   secretSeed: Bytes<32>,
 ): Core_Note {
   Core__spend(note, targetPk, path);
-  assert(secretSeed != default<Bytes<32>>, "MockBlocklisted: zero seed");
+  assert(secretSeed != default<Bytes<32>>, "ConfidentialNoteFungibleTokenBlocklisted: zero seed");
   const seized = Core_Note {
     value: note.value,
     nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(

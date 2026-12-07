@@ -168,8 +168,8 @@ export default defineConfig({
       {
         // Same files as `integration`, run with `MIDNIGHT_BACKEND=live` (set by
         // `test:live integration`). That turns on the `isLiveBackend()`-gated
-        // blocks and skips the dry functional ones. Today the only live-gated
-        // block is the composed deploy.
+        // blocks and skips the dry functional ones. Today the live-gated blocks
+        // are the composed deploy and the delivered-note transaction scan.
         //
         // Reuses `unit-live`'s globalSetup (freshness + run lock) and setup
         // (wallet pool + backend register) verbatim.

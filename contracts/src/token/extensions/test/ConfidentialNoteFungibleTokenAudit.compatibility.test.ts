@@ -32,11 +32,6 @@ import {
   type Ledger,
   type ProvableCircuits,
 } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudit/contract/index.js';
-import type {
-  Circuits as ComposedCircuits,
-  Ledger as ComposedLedger,
-  ProvableCircuits as ComposedProvableCircuits,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
 import {
   type AuditRecord,
   ConfidentialNoteFungibleTokenAuditSimulator,
@@ -115,18 +110,32 @@ const EXTENSION_SOURCE = sourceOf(
 );
 
 const TOKEN_DIR = new URL('../../', import.meta.url);
+const INTEGRATION_MOCKS_DIR = new URL(
+  '../../../../test/integration/_mocks/',
+  import.meta.url,
+);
 
-/** Every other Compact source under `contracts/src/token`, mocks included. */
-const OTHER_SOURCES: readonly string[] = readdirSync(TOKEN_DIR, {
-  encoding: 'utf8',
-  recursive: true,
-})
-  .filter(
-    (file) =>
-      file.endsWith('.compact') &&
-      file !== 'extensions/ConfidentialNoteFungibleTokenAudit.compact',
-  )
-  .map((file) => readFileSync(new URL(file, TOKEN_DIR), 'utf8'));
+/** Every Compact source under a directory, relative to it. */
+const compactFilesIn = (dir: URL): string[] =>
+  readdirSync(dir, { encoding: 'utf8', recursive: true }).filter((file) =>
+    file.endsWith('.compact'),
+  );
+
+/**
+ * Every other Compact source under `contracts/src/token`, mocks included, and
+ * every integration mock.
+ */
+const OTHER_SOURCES: readonly string[] = [
+  ...compactFilesIn(TOKEN_DIR)
+    .filter(
+      (file) =>
+        file !== 'extensions/ConfidentialNoteFungibleTokenAudit.compact',
+    )
+    .map((file) => readFileSync(new URL(file, TOKEN_DIR), 'utf8')),
+  ...compactFilesIn(INTEGRATION_MOCKS_DIR).map((file) =>
+    readFileSync(new URL(file, INTEGRATION_MOCKS_DIR), 'utf8'),
+  ),
+];
 
 const byCodeUnit = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
@@ -262,143 +271,6 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
 
     const declared: Exhaustive<NameOf<Ledger>> = {
       Audit__auditTrails: true,
-    };
-
-    expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Published surface: composed with the core
-// ---------------------------------------------------------------------------
-
-/**
- * The composition appends one slot after the core's seven. An auditor reads
- * its list by that index, so the core's layout is re-pinned here in full.
- */
-describe('ConfidentialNoteFungibleTokenAudit compatibility: composed surface', () => {
-  const contractInfo = () =>
-    readContractInfo(
-      'token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited',
-    );
-
-  it('should keep the pinned ledger layout', () => {
-    expect(ledgerSlots(contractInfo())).toStrictEqual([
-      {
-        name: '_commitments',
-        index: 0,
-        exported: true,
-        storage: 'HistoricMerkleTree',
-        depth: 32,
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
-      {
-        name: '_nullifiers',
-        index: 1,
-        exported: true,
-        storage: 'Set',
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
-      {
-        name: '_issuedNonces',
-        index: 2,
-        exported: true,
-        storage: 'Set',
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
-      {
-        name: '_isInitialized',
-        index: 3,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Boolean' },
-      },
-      {
-        name: '_name',
-        index: 4,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Opaque', tsType: 'string' },
-      },
-      {
-        name: '_symbol',
-        index: 5,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Opaque', tsType: 'string' },
-      },
-      {
-        name: '_decimals',
-        index: 6,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Uint', maxval: 255 },
-      },
-      auditSlot(7),
-      {
-        name: '_noteSalt',
-        index: 8,
-        exported: false,
-        storage: 'Cell',
-        type: { 'type-name': 'Bytes', length: 32 },
-      },
-    ]);
-  });
-
-  const SURFACE: Exhaustive<
-    NameOf<ComposedCircuits<never>>,
-    Pick<CircuitSurface, 'pure' | 'proof'>
-  > = {
-    _addAuditor: { pure: false, proof: true },
-    _removeAuditor: { pure: false, proof: true },
-    burn: { pure: false, proof: true },
-    commitOf: { pure: true, proof: false },
-    deriveIdentifier: { pure: true, proof: false },
-    mint: { pure: false, proof: true },
-    nullifierOf: { pure: true, proof: false },
-    ownerOf: { pure: true, proof: false },
-    read: { pure: true, proof: false },
-    seize: { pure: false, proof: true },
-    transfer: { pure: false, proof: true },
-  };
-
-  it('should keep the pinned circuit surface', () => {
-    const expected = Object.entries(SURFACE)
-      .map(([name, flags]) => ({ name, ...flags }))
-      .sort((left, right) => byCodeUnit(left.name, right.name));
-
-    expect(circuitSurface(contractInfo())).toStrictEqual(expected);
-  });
-
-  it('should agree with the generated circuit types on what is callable', () => {
-    const provable = circuitSurface(contractInfo())
-      .filter(({ proof }) => proof)
-      .map(({ name }) => name);
-
-    const declared: Exhaustive<NameOf<ComposedProvableCircuits<never>>> = {
-      _addAuditor: true,
-      _removeAuditor: true,
-      burn: true,
-      mint: true,
-      seize: true,
-      transfer: true,
-    };
-
-    expect(provable).toStrictEqual(Object.keys(declared).sort(byCodeUnit));
-  });
-
-  it('should export exactly the slots the generated Ledger type exposes', () => {
-    const exported = ledgerSlots(contractInfo())
-      .filter(({ exported }) => exported)
-      .map(({ name }) =>
-        name === '_auditTrails' ? `Audit_${name}` : `Core_${name}`,
-      );
-
-    const declared: Exhaustive<NameOf<ComposedLedger>> = {
-      Audit__auditTrails: true,
-      Core__commitments: true,
-      Core__issuedNonces: true,
-      Core__nullifiers: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

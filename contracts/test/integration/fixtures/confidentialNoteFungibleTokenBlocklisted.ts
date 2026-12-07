@@ -10,8 +10,8 @@ import {
   ledger,
   Contract as MockBlocklisted,
   pureCircuits,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
-import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../artifacts/integration/ConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
+import { NOTE_SALT } from '../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
@@ -41,11 +41,13 @@ const ConfidentialNoteFungibleTokenBlocklistedSimulatorBase = createSimulator<
   contractArgs: (noteSalt) => [noteSalt],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Witnesses(),
-  artifactName: 'MockConfidentialNoteFungibleTokenBlocklisted',
+  artifactName: 'ConfidentialNoteFungibleTokenBlocklisted',
 });
 
 /**
- * Simulator for the core + `Blocklist` composition.
+ * Integration fixture for
+ * `test/integration/_mocks/ConfidentialNoteFungibleTokenBlocklisted`: the core
+ * + `Blocklist` composition.
  *
  * Each method is a thin pass-through to the mock's matching circuit. The
  * spender's secret and the nonce seed are arguments. A spend takes the note

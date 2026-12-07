@@ -15,8 +15,8 @@ import {
   Contract as MockAudited,
   pureCircuits,
   type Audit_RecoveredRecord as RecoveredRecord,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
-import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../artifacts/integration/ConfidentialNoteFungibleTokenAudited/contract/index.js';
+import { NOTE_SALT } from '../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 export type { AuditRecord, RecoveredRecord };
 
@@ -24,6 +24,16 @@ export type { AuditRecord, RecoveredRecord };
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Core_Note;
+
+/** The key-arm owner with bytes 0 to 15 from `ownerLo` and 16 to 31 from `ownerHi`, little-endian. */
+export const ownerOf = (ownerLo: bigint, ownerHi: bigint): Identifier => {
+  const left = new Uint8Array(32);
+  for (let i = 0; i < 16; i++) {
+    left[i] = Number((ownerLo >> BigInt(8 * i)) & 0xffn);
+    left[16 + i] = Number((ownerHi >> BigInt(8 * i)) & 0xffn);
+  }
+  return { is_left: true, left, right: { bytes: new Uint8Array(32) } };
+};
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
@@ -48,11 +58,13 @@ const ConfidentialNoteFungibleTokenAuditedSimulatorBase = createSimulator<
   contractArgs: (noteSalt, auditKey) => [noteSalt, auditKey],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Witnesses(),
-  artifactName: 'MockConfidentialNoteFungibleTokenAudited',
+  artifactName: 'ConfidentialNoteFungibleTokenAudited',
 });
 
 /**
- * Simulator for the core + audit composition.
+ * Integration fixture for
+ * `test/integration/_mocks/ConfidentialNoteFungibleTokenAudited`: the core +
+ * audit composition.
  *
  * Each method is a thin pass-through to the mock's matching circuit. The
  * caller's secret and every seed are arguments. A spend takes the note and its

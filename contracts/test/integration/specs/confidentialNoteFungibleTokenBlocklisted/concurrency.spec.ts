@@ -37,12 +37,12 @@ import {
   pureCircuits as composed,
   ledger,
   Contract as MockBlocklisted,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenBlocklisted.js';
 
 // ---------------------------------------------------------------------------
 // Parties and keys

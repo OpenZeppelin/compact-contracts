@@ -29,12 +29,12 @@ import {
   pureCircuits as composed,
   ledger as composedLedger,
   Contract as MockAllowlisted,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistedSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenAllowlisted.js';
 
 type PrivateState = Record<string, never>;
 
@@ -102,7 +102,7 @@ describe.skipIf(isLiveBackend())(
     const allowPathOf = async (
       account: Identifier,
     ): Promise<MerkleTreePathEntry[]> => {
-      const path = (await view()).Allowlist__allowed.findPathForLeaf(
+      const path = (await view()).AllowlistPrivate__allowed.findPathForLeaf(
         composed.leafOf(account),
       );
       if (path === undefined) throw new Error('test setup: account not listed');

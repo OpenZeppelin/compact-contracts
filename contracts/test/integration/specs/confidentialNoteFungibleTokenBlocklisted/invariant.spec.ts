@@ -23,13 +23,13 @@ import { expectRejection } from '#test-utils/assertions/rejection.js';
 import {
   pureCircuits as composed,
   type Ledger,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
   ConfidentialNoteFungibleTokenBlocklistedSimulator,
   type Identifier,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenBlocklisted.js';
 
 // ---------------------------------------------------------------------------
 // Parties
@@ -83,7 +83,7 @@ const nullifierIn = (entry: Identifier): string => {
 };
 
 const ERR = {
-  blocked: 'MockBlocklisted: note blocked',
+  blocked: 'ConfidentialNoteFungibleTokenBlocklisted: note blocked',
   insufficient: 'ConfidentialNoteFungibleToken: insufficient note value',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
 } as const;

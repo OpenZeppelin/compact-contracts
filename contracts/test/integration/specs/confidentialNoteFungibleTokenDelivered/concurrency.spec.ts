@@ -30,15 +30,15 @@ import {
   pureCircuits as composed,
   ledger,
   Contract as MockDelivered,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
   freshSeed,
   pathFor,
-} from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
+} from '../../../../src/token/test/ConfidentialNoteFungibleTokenTestUtils.js';
 import {
   INSTANCE_SALT,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenDelivered.js';
 
 // ---------------------------------------------------------------------------
 // Two parties, one ledger

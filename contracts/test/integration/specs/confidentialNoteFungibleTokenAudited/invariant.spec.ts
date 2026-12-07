@@ -25,14 +25,15 @@ import { expectRejection } from '#test-utils/assertions/rejection.js';
 import {
   pureCircuits as composed,
   type Ledger,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAudited/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenAudited/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
   type AuditRecord,
   ConfidentialNoteFungibleTokenAuditedSimulator,
   type Identifier,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenAuditedSimulator.js';
+  ownerOf,
+} from '../../fixtures/confidentialNoteFungibleTokenAudited.js';
 
 // ---------------------------------------------------------------------------
 // Parties
@@ -183,7 +184,7 @@ describe.skipIf(isLiveBackend())(
         expect(r.ownerLo).toBeLessThan(U128);
         expect(r.ownerHi).toBeLessThan(U128);
 
-        const owner = composed.ownerOf(r.ownerLo, r.ownerHi);
+        const owner = ownerOf(r.ownerLo, r.ownerHi);
         const note = { value: r.value, nonce: r.nonce };
         const leaf = composed.commitOf(note, owner);
         expect(state.Core__commitments.findPathForLeaf(leaf)).toBeDefined();

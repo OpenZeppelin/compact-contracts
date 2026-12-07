@@ -39,12 +39,12 @@ import {
   pureCircuits as composed,
   ledger as composedLedger,
   Contract as MockAllowlisted,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
+import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenAllowlistedSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenAllowlisted.js';
 
 // ---------------------------------------------------------------------------
 // Accounts
@@ -178,7 +178,7 @@ class TokenProbe {
   }
 
   private allowPathOf(account: Identifier): MerkleTreePathEntry[] {
-    const path = this.state.Allowlist__allowed.findPathForLeaf(
+    const path = this.state.AllowlistPrivate__allowed.findPathForLeaf(
       composed.leafOf(account),
     );
     if (path === undefined) throw new Error('probe: account not listed');
@@ -255,7 +255,7 @@ const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const COMPOSED_SOURCE = sourceOf(
-  './mocks/MockConfidentialNoteFungibleTokenAllowlisted.compact',
+  '../../_mocks/ConfidentialNoteFungibleTokenAllowlisted.compact',
 );
 
 // ---------------------------------------------------------------------------
@@ -367,14 +367,14 @@ describe.skipIf(isLiveBackend())(
 
     it('should check the policy accounts unconditionally in the composed mock', () => {
       const checks = codeLines(COMPOSED_SOURCE).filter((line) =>
-        line.includes('Allowlist_assertAllowed('),
+        line.includes('AllowlistPrivate_assertAllowed('),
       );
 
       expect(checks).toStrictEqual([
-        'Allowlist_assertAllowed(recipient, recipientAllowPath);',
-        'Allowlist_assertAllowed(caller.identifier, spenderAllowPath);',
-        'Allowlist_assertAllowed(recipient, recipientAllowPath);',
-        'Allowlist_assertAllowed(caller.identifier, spenderAllowPath);',
+        'AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);',
+        'AllowlistPrivate_assertAllowed(caller.identifier, spenderAllowPath);',
+        'AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);',
+        'AllowlistPrivate_assertAllowed(caller.identifier, spenderAllowPath);',
       ]);
     });
   },

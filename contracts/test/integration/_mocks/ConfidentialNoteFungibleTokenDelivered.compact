@@ -1,8 +1,12 @@
-// TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
-// the Delivery extension the way a deployed token would: every output note is
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `mint` is ungated, so anyone can create
+// value. DO NOT deploy or use this contract in any production application.
+
+// Composes the ConfidentialNoteFungibleToken core at depth 32 with the
+// Delivery extension the way a deployed token would: every output note is
 // committed and delivered in one circuit, the constructor mint included, so a
-// wallet finds every note by scanning `Delivery__deliveries`. `mint` is
-// ungated, so anyone can create value. DO NOT deploy this mock.
+// wallet finds every note by scanning `Delivery__deliveries`.
 //
 // Every private input is an argument, one seed per core or delivery call. The
 // caller's key is `derivePk(secretKey, _instanceSalt)`. `derivePk` is a test
@@ -11,10 +15,10 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../../crypto/prf/PrfPseudonym" prefix PrfPseudonym_;
-import "../../../ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
-import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../ConfidentialNoteFungibleTokenDelivery" prefix Delivery_;
+import "../../../src/crypto/prf/PrfPseudonym" prefix PrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Field> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/token/extensions/ConfidentialNoteFungibleTokenDelivery" prefix Delivery_;
 
 export { Core_Note, Delivery_Delivery, Delivery_RecoveredNote }
 

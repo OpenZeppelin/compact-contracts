@@ -1,8 +1,12 @@
-// TEST-ONLY. Composes the ConfidentialNoteFungibleToken core at depth 32 with
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `mint`, `_allow` and `_disallow` are
+// ungated, so anyone can create value or edit the list. DO NOT deploy or use
+// this contract in any production application.
+
+// Composes the ConfidentialNoteFungibleToken core at depth 32 with
 // `AllowlistPrivate` at depth 32: `mint` checks the recipient, `transfer` the
-// spender and the recipient, `burn` the spender. `mint`, `_allow` and
-// `_disallow` are ungated, so anyone can create value or edit the list. DO NOT
-// deploy this mock.
+// spender and the recipient, `burn` the spender.
 //
 // Every private input is an argument. Spends authenticate the caller under
 // `_noteSalt` with `secretKey` and take the note, its path and the allowlist
@@ -11,11 +15,11 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../../crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
-import "../../../ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
-import "../../../utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
-import "../../../../security/AllowlistPrivate"<32> prefix Allowlist_;
-import "../../../../utils/Utils" prefix CommonUtils_;
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/security/AllowlistPrivate"<32> prefix AllowlistPrivate_;
+import "../../../src/utils/Utils" prefix CommonUtils_;
 
 export { ContractAddress, Either };
 
@@ -25,8 +29,8 @@ export {
   Core__commitments,
   Core__nullifiers,
   Core__issuedNonces,
-  Allowlist__allowed,
-  Allowlist__members,
+  AllowlistPrivate__allowed,
+  AllowlistPrivate__members,
 };
 
 // The salt holders authenticate under.
@@ -37,14 +41,14 @@ constructor(noteSalt: Bytes<32>) {
 }
 
 export circuit _allow(account: Either<Bytes<32>, ContractAddress>): [] {
-  return Allowlist__allow(account);
+  return AllowlistPrivate__allow(account);
 }
 
 export circuit _disallow(
   account: Either<Bytes<32>, ContractAddress>,
   path: Vector<32, MerkleTreePathEntry>,
 ): [] {
-  return Allowlist__disallow(account, path);
+  return AllowlistPrivate__disallow(account, path);
 }
 
 export circuit mint(
@@ -54,7 +58,7 @@ export circuit mint(
   secretSeed: Bytes<32>,
 ): Core_Note {
   const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
-  Allowlist_assertAllowed(recipient, recipientAllowPath);
+  AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
   return Core__mint(recipient, value, secretSeed);
 }
 
@@ -69,9 +73,9 @@ export circuit transfer(
   secretSeed: Bytes<32>,
 ): [Core_Note, Core_Note] {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-  Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
+  AllowlistPrivate_assertAllowed(caller.identifier, spenderAllowPath);
   const recipient = CommonUtils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
-  Allowlist_assertAllowed(recipient, recipientAllowPath);
+  AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
   return Core__transfer(caller.identifier, recipient, value, note, path, secretSeed);
 }
 
@@ -84,7 +88,7 @@ export circuit burn(
   secretSeed: Bytes<32>,
 ): Core_Note {
   const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-  Allowlist_assertAllowed(caller.identifier, spenderAllowPath);
+  AllowlistPrivate_assertAllowed(caller.identifier, spenderAllowPath);
   return Core__burn(caller.identifier, value, note, path, secretSeed);
 }
 
@@ -107,5 +111,5 @@ export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
 }
 
 export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
-  return Allowlist_leafOf(account);
+  return AllowlistPrivate_leafOf(account);
 }

@@ -10,13 +10,20 @@ import {
   ledger,
   Contract as MockAllowlisted,
   pureCircuits,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import { NOTE_SALT } from '../../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
+} from '../../../artifacts/integration/ConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
+import { NOTE_SALT } from '../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
 export type Note = Core_Note;
+
+/** The slot a path leads from: bit `i` is set when entry `i` is a right child. */
+export const slotOf = (path: MerkleTreePathEntry[]): bigint =>
+  path.reduce(
+    (slot, entry, i) => (entry.goes_left ? slot : slot + (1n << BigInt(i))),
+    0n,
+  );
 
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
@@ -41,12 +48,13 @@ const ConfidentialNoteFungibleTokenAllowlistedSimulatorBase = createSimulator<
   contractArgs: (noteSalt) => [noteSalt],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Witnesses(),
-  artifactName: 'MockConfidentialNoteFungibleTokenAllowlisted',
+  artifactName: 'ConfidentialNoteFungibleTokenAllowlisted',
 });
 
 /**
- * ConfidentialNoteFungibleTokenAllowlisted simulator: the core and
- * `AllowlistPrivate`, both at depth 32.
+ * Integration fixture for
+ * `test/integration/_mocks/ConfidentialNoteFungibleTokenAllowlisted`: the
+ * core and `AllowlistPrivate`, both at depth 32.
  *
  * Each method is a thin pass-through to the mock's matching circuit. The
  * caller's secret and the nonce seed are arguments. A spend takes the note and
@@ -169,7 +177,7 @@ export class ConfidentialNoteFungibleTokenAllowlistedSimulator extends Confident
   ): Promise<MerkleTreePathEntry[]> {
     const path = (
       await this.getPublicState()
-    ).Allowlist__allowed.findPathForLeaf(pureCircuits.leafOf(account));
+    ).AllowlistPrivate__allowed.findPathForLeaf(pureCircuits.leafOf(account));
     if (path === undefined) {
       throw new Error('allowPathOf: leaf not found in tree');
     }

@@ -28,13 +28,13 @@ import {
   pureCircuits as composed,
   type Delivery_Delivery as Delivery,
   type Ledger,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
-import { freshSeed } from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenDelivered/contract/index.js';
+import { freshSeed } from '../../../../src/token/test/ConfidentialNoteFungibleTokenTestUtils.js';
 import {
   ConfidentialNoteFungibleTokenDeliveredSimulator,
   INSTANCE_SALT,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenDelivered.js';
 
 // ---------------------------------------------------------------------------
 // Parties
