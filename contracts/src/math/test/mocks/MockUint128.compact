@@ -8,53 +8,70 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import { DivRem, Halves } from "../../Uint128";
+import { DivRem, Limbs } from "../../Uint128";
 
 import "../../Uint128" prefix Uint128_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
-export { Uint128_min, Uint128_max };
+export {
+  Uint128_toLimbs, Uint128_verifyLimbs, Uint128_mulChecked,
+  Uint128_divRem, Uint128_verifyDivRem, Uint128_div, Uint128_verifyDiv, Uint128_rem,
+  Uint128_sqrt, Uint128_verifySqrt, Uint128_min, Uint128_max
+};
 
 // Keeps every circuit below impure. Without a ledger write the compiler
-// promotes the pure ones to pure, and the artifact ships without ZKIR or
-// proving keys, leaving the circuits evaluated but never proven.
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
 ledger _invocations: Counter;
 
-// Discloses the witness-derived results so a test can read them.
-
-export circuit halves(x: Uint<128>): Halves {
+export circuit toLimbs(x: Uint<128>): Limbs {
   _invocations.increment(1);
-  return disclose(Uint128_halves(x));
+  return Uint128_toLimbs(x);
+}
+
+export circuit verifyLimbs(x: Uint<128>, limbs: Limbs): [] {
+  _invocations.increment(1);
+  Uint128_verifyLimbs(x, limbs);
 }
 
 export circuit mulChecked(a: Uint<128>, b: Uint<128>): Uint<128> {
   _invocations.increment(1);
-  return disclose(Uint128_mulChecked(a, b));
+  return Uint128_mulChecked(a, b);
 }
 
 export circuit divRem(a: Uint<128>, b: Uint<128>): DivRem {
   _invocations.increment(1);
-  return disclose(Uint128_divRem(a, b));
+  return Uint128_divRem(a, b);
+}
+
+export circuit verifyDivRem(a: Uint<128>, b: Uint<128>, result: DivRem): [] {
+  _invocations.increment(1);
+  Uint128_verifyDivRem(a, b, result);
 }
 
 export circuit div(a: Uint<128>, b: Uint<128>): Uint<128> {
   _invocations.increment(1);
-  return disclose(Uint128_div(a, b));
+  return Uint128_div(a, b);
+}
+
+export circuit verifyDiv(a: Uint<128>, b: Uint<128>, quotient: Uint<128>): [] {
+  _invocations.increment(1);
+  Uint128_verifyDiv(a, b, quotient);
 }
 
 export circuit rem(a: Uint<128>, b: Uint<128>): Uint<128> {
   _invocations.increment(1);
-  return disclose(Uint128_rem(a, b));
-}
-
-export circuit isMultiple(a: Uint<128>, b: Uint<128>): Boolean {
-  _invocations.increment(1);
-  return disclose(Uint128_isMultiple(a, b));
+  return Uint128_rem(a, b);
 }
 
 export circuit sqrt(n: Uint<128>): Uint<64> {
   _invocations.increment(1);
-  return disclose(Uint128_sqrt(n));
+  return Uint128_sqrt(n);
+}
+
+export circuit verifySqrt(n: Uint<128>, root: Uint<64>): [] {
+  _invocations.increment(1);
+  Uint128_verifySqrt(n, root);
 }
 
 export circuit min(a: Uint<128>, b: Uint<128>): Uint<128> {

@@ -6,12 +6,24 @@ import {
   ledger,
   Contract as MockUint128,
 } from '../../../../artifacts/math/test/mocks/MockUint128/contract/index.js';
-import {
-  type DivRem,
-  type Halves,
-  Uint128PrivateState,
-  Uint128Witnesses,
-} from '../witnesses/Uint128Witnesses.js';
+
+// The Uint128 module is stateless and declares no witnesses, so the private
+// state and witness set are both empty.
+export type Uint128PrivateState = Record<string, never>;
+export const Uint128PrivateState: Uint128PrivateState = {};
+export const Uint128Witnesses = () => ({});
+
+/** `Uint128.Limbs` as the bindings pass it. */
+export type Limbs = {
+  lo: bigint;
+  hi: bigint;
+};
+
+/** `Uint128.DivRem` as the bindings pass it. */
+export type DivRem = {
+  quotient: bigint;
+  remainder: bigint;
+};
 
 /**
  * Type constructor args
@@ -27,7 +39,7 @@ const Uint128SimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) =>
     new MockUint128<Uint128PrivateState>(witnesses),
-  defaultPrivateState: () => Uint128PrivateState.honest(),
+  defaultPrivateState: () => Uint128PrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Uint128Witnesses(),
@@ -38,9 +50,8 @@ const Uint128SimulatorBase = createSimulator<
  * @description A simulator implementation for testing the Uint128 module.
  *
  * Each method calls the mock's impure wrapper, the circuit a live run proves.
- * The pure re-exports (`Uint128_min`, `Uint128_max`) are called through the
- * artifact's `pureCircuits`. The witness answers come from the private
- * state: honest by default, forced through the `lie*` helpers.
+ * The pure re-exports (`Uint128_divRem`, ...) are called through the
+ * artifact's `pureCircuits`.
  */
 export class Uint128Simulator extends Uint128SimulatorBase {
   static async create(
@@ -53,29 +64,14 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return super.create([], options) as Promise<Uint128Simulator>;
   }
 
-  /** @description Makes every witness compute its answer again. */
-  public async beHonest(): Promise<void> {
-    await this.setPrivateState(Uint128PrivateState.honest());
+  /** @description `Uint128.toLimbs`. */
+  public toLimbs(x: bigint): Promise<Limbs> {
+    return this.circuits.impure.toLimbs(x);
   }
 
-  /** @description Makes `wit_Uint128Halves` return `halves` on its next calls. */
-  public async lieHalves(halves: Halves): Promise<void> {
-    await this.setPrivateState(Uint128PrivateState.withHalves(halves));
-  }
-
-  /** @description Makes `wit_Uint128DivRem` return `divRem` on its next calls. */
-  public async lieDivRem(divRem: DivRem): Promise<void> {
-    await this.setPrivateState(Uint128PrivateState.withDivRem(divRem));
-  }
-
-  /** @description Makes `wit_Uint128Sqrt` return `root` on its next calls. */
-  public async lieSqrt(root: bigint): Promise<void> {
-    await this.setPrivateState(Uint128PrivateState.withSqrt(root));
-  }
-
-  /** @description `Uint128.halves`. */
-  public halves(x: bigint): Promise<Halves> {
-    return this.circuits.impure.halves(x);
+  /** @description `Uint128.verifyLimbs`. */
+  public verifyLimbs(x: bigint, limbs: Limbs): Promise<[]> {
+    return this.circuits.impure.verifyLimbs(x, limbs);
   }
 
   /** @description `Uint128.mulChecked`. */
@@ -88,9 +84,19 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return this.circuits.impure.divRem(a, b);
   }
 
+  /** @description `Uint128.verifyDivRem`. */
+  public verifyDivRem(a: bigint, b: bigint, result: DivRem): Promise<[]> {
+    return this.circuits.impure.verifyDivRem(a, b, result);
+  }
+
   /** @description `Uint128.div`. */
   public div(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.div(a, b);
+  }
+
+  /** @description `Uint128.verifyDiv`. */
+  public verifyDiv(a: bigint, b: bigint, quotient: bigint): Promise<[]> {
+    return this.circuits.impure.verifyDiv(a, b, quotient);
   }
 
   /** @description `Uint128.rem`. */
@@ -98,14 +104,14 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return this.circuits.impure.rem(a, b);
   }
 
-  /** @description `Uint128.isMultiple`. */
-  public isMultiple(a: bigint, b: bigint): Promise<boolean> {
-    return this.circuits.impure.isMultiple(a, b);
-  }
-
   /** @description `Uint128.sqrt`. */
   public sqrt(n: bigint): Promise<bigint> {
     return this.circuits.impure.sqrt(n);
+  }
+
+  /** @description `Uint128.verifySqrt`. */
+  public verifySqrt(n: bigint, root: bigint): Promise<[]> {
+    return this.circuits.impure.verifySqrt(n, root);
   }
 
   /** @description `Uint128.min`. */

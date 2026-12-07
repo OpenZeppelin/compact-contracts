@@ -1,7 +1,7 @@
 /**
- * Privacy claims for math/Uint128, read from its source. The module reads its
- * arguments and three witnesses, publishes nothing, and fails only through
- * its own asserts and the compiler's range checks, so what a caller
+ * Privacy claims for math/Uint128, read from its source. The module reads
+ * only its arguments, declares no witness, publishes nothing, and fails only
+ * through its own asserts and the compiler's casts, so what a caller
  * multiplies, divides or roots stays with the caller.
  */
 
@@ -30,12 +30,12 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     expect(linesMatching(/\bledger\b/)).toStrictEqual([]);
   });
 
-  it('should declare exactly the split, division and square root witnesses', () => {
-    expect(linesMatching(/\bwitness\b/)).toStrictEqual([
-      'witness wit_Uint128Halves(x: Uint<128>): Halves;',
-      'witness wit_Uint128DivRem(a: Uint<128>, b: Uint<128>): DivRem;',
-      'witness wit_Uint128Sqrt(n: Uint<128>): Uint<64>;',
-    ]);
+  it('should declare no witness', () => {
+    expect(linesMatching(/\bwitness\b/)).toStrictEqual([]);
+  });
+
+  it('should import nothing', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([]);
   });
 
   it('should not disclose', () => {
@@ -48,9 +48,14 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     );
 
     expect(messages).toStrictEqual([
-      'Uint128: invalid halves',
+      'Uint128: invalid limbs',
+      'Uint128: multiplication overflow',
+      'Uint128: division by zero',
       'Uint128: division by zero',
       'Uint128: invalid remainder',
+      'Uint128: invalid quotient',
+      'Uint128: invalid quotient',
+      'Uint128: division by zero',
       'Uint128: invalid quotient',
       'Uint128: invalid quotient',
       'Uint128: sqrt overestimate',
@@ -58,55 +63,50 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     ]);
   });
 
-  it('should export the witness-backed circuits as impure', () => {
-    const names = linesMatching(/^export circuit /).map(
-      (line) => line.match(/^export circuit (\w+)/)?.[1],
-    );
-
-    expect(names).toStrictEqual([
-      'halves',
-      'mulChecked',
-      'divRem',
-      'div',
-      'rem',
-      'isMultiple',
-      'sqrt',
-    ]);
-  });
-
-  it('should export min and max as pure circuits', () => {
+  it('should export every circuit as pure', () => {
     const names = linesMatching(/^export pure circuit /).map(
       (line) => line.match(/^export pure circuit (\w+)/)?.[1],
     );
 
-    expect(names).toStrictEqual(['min', 'max']);
-  });
-
-  it('should call each witness from one circuit only', () => {
-    expect(linesMatching(/wit_Uint128Halves\(/)).toStrictEqual([
-      'witness wit_Uint128Halves(x: Uint<128>): Halves;',
-      'const result = wit_Uint128Halves(x);',
-    ]);
-    expect(linesMatching(/wit_Uint128DivRem\(/)).toStrictEqual([
-      'witness wit_Uint128DivRem(a: Uint<128>, b: Uint<128>): DivRem;',
-      'const result = wit_Uint128DivRem(a, b);',
-    ]);
-    expect(linesMatching(/wit_Uint128Sqrt\(/)).toStrictEqual([
-      'witness wit_Uint128Sqrt(n: Uint<128>): Uint<64>;',
-      'const root = wit_Uint128Sqrt(n);',
+    expect(names).toStrictEqual([
+      'toLimbs',
+      'verifyLimbs',
+      'mulChecked',
+      'divRem',
+      'verifyDivRem',
+      'div',
+      'verifyDiv',
+      'rem',
+      'sqrt',
+      'verifySqrt',
+      'min',
+      'max',
     ]);
   });
 
-  it('should bound the quotient before recombining in Field', () => {
-    const bound = CODE_LINES.findIndex((line) =>
-      /quotient \* bh\.hi < 18446744073709551616/.test(line),
-    );
-    const recombine = CODE_LINES.findIndex((line) =>
-      /const product = /.test(line),
+  it('should not export an impure circuit', () => {
+    expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
+  });
+
+  it('should keep the long-division state private', () => {
+    expect(linesMatching(/\bstruct Division\b/)).toStrictEqual([
+      'struct Division {',
+    ]);
+  });
+
+  it('should bound a factor below 2^64 before every Field product', () => {
+    const guards = linesMatching(/< TWO_POW_64\(\) \|\| b < TWO_POW_64\(\)/);
+    const products = linesMatching(
+      /as Field\) \* \((b|result\.quotient|quotient) as Field\)/,
     );
 
-    expect(bound).toBeGreaterThan(-1);
-    expect(recombine).toBeGreaterThan(bound);
+    expect(guards).toHaveLength(3);
+    expect(products).toHaveLength(3);
+    for (const [index, product] of products.entries()) {
+      expect(CODE_LINES.indexOf(product)).toBeGreaterThan(
+        CODE_LINES.indexOf(guards[index]),
+      );
+    }
   });
 
   it('should contain no if or for statement', () => {
