@@ -7,58 +7,62 @@ pragma language_version >= 0.28.0;
  * @module Uint64
  * @description Division, remainder, square root, `min` and `max` on
  * `Uint<64>`. The language has `+`, `-`, `*`, the comparisons and `as`
- * casts, but no `/`, `%` or square root; this module supplies those.
+ * casts at this width, but no `/`, `%` or square root; this module supplies
+ * those. Every circuit is pure and the module declares no witness.
+ *
+ * Most operations come in two forms:
+ *
+ * - `divRem`, `div`, `sqrt`: the circuit works the answer out. No extra
+ *   argument, 8 to 31 times the rows of the matching check.
+ * - `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller passes the answer
+ *   and the circuit checks it. Cheap. The caller computes the answer
+ *   off-chain and passes it as a circuit argument or reads it from a witness
+ *   it declares.
+ *
+ * `rem` has no `verify` form: a remainder is checked through `verifyDivRem`,
+ * which needs the quotient too. Checked multiplication is native at this
+ * width, `(a * b) as Uint<64>`.
  *
  * ```compact
  * import "../math/Uint64" prefix Uint64_;
  *
- * export circuit share(amount: Uint<64>, total: Uint<64>): Uint<64> {
+ * export circuit share(amount: Uint<64>, total: Uint<64>, quotient: Uint<64>): Uint<64> {
+ *   Uint64_verifyDiv(amount, Uint64_max(total, 1), quotient);
+ *   return quotient;
+ * }
+ *
+ * export circuit shareComputed(amount: Uint<64>, total: Uint<64>): Uint<64> {
  *   return Uint64_div(amount, Uint64_max(total, 1));
  * }
  * ```
  *
- * @dev Structure: hint and verify. A witness computes the result off-chain,
- * its declared return type bounds it (the compiler range-checks every
- * witness value), and an assert verifies it against the arguments. For
- * `divRem` the checks `r < b` and `q * b + r == a` have exactly one solution
- * when `b != 0`; for `sqrt` the checks `r * r <= n < (r + 1) * (r + 1)` have
- * exactly one solution. A witness can therefore fail a call, never bend its
- * result. The products are a `Uint<128>` in `divRem` and a `Uint<66>` in
- * `sqrt`, far below the field modulus, so no check can wrap.
+ * @dev No field wrap. A product of two `Uint<64>` is a `Uint<128>`, exact,
+ * so the division checks compare `Uint` values directly and need no bound on
+ * the operands.
  *
  * @notice Security:
- * - No trusted witnesses: a wrong quotient, remainder or root fails the
- *   circuit with the module's own message, and a value outside the
- *   witness's return type fails the compiler's range check.
- * - A zero divisor fails `divRem`, `div`, `rem` and `isMultiple`.
- * - `min` and `max` are pure: no witness, no failure path.
+ * - A `verify...` circuit accepts exactly one answer. Any other value fails
+ *   with the module's own message, except a quotient above the true one in
+ *   `verifyDiv`, which fails the compiler's cast.
+ * - A zero divisor fails every division circuit.
+ * - `min` and `max` have no failure path.
  *
  * @notice Caller duties:
- * - Check `b != 0` before dividing if a zero divisor should produce a value
- *   rather than fail the transaction.
- * - Narrower operands are accepted by subtyping (`Uint<32>` is a `Uint<64>`);
- *   a result narrows with `as`.
- * - Checked `+`, `-` and the comparisons are native: `(a + b) as Uint<64>`,
- *   `a - b`, `a < b`. Wrapping addition and subtraction are in `UintN<64>`.
- *
- * @notice Client-side duties:
- * - Implement `wit_Uint64DivRem` as the integer quotient and remainder of
- *   its arguments, and `wit_Uint64Sqrt` as the floor of the square root. Any
- *   other value fails the transaction.
- * - Both witnesses are untrusted. The circuit checks their answers and does
- *   not disclose them, but it cannot tell what a witness read: one that
- *   bases its answer on other private state turns the call's success or
- *   failure into a signal about that state. Compute both from their
- *   arguments alone.
+ * - A `verify...` argument is unverified until the call returns. Use it
+ *   only after the call.
+ * - Narrower operands are accepted by subtyping (`Uint<32>` is a
+ *   `Uint<64>`), and a result narrows with `as`.
+ * - Checked `+`, `-`, `*` and the comparisons are native:
+ *   `(a + b) as Uint<64>`, `a - b`, `(a * b) as Uint<64>`, `a < b`. Wrapping
+ *   addition and subtraction are in `UintN<64>`.
  *
  * @dev No ledger state.
  *
  * Supported Operations:
- * - divRem(a, b): the quotient and remainder of `a / b`.
- * - div(a, b): `a / b`, rounded down.
+ * - divRem(a, b), verifyDivRem(a, b, result): the quotient and remainder.
+ * - div(a, b), verifyDiv(a, b, quotient): `a / b`, rounded down.
  * - rem(a, b): `a mod b`.
- * - isMultiple(a, b): whether `b` divides `a`.
- * - sqrt(n): the floor of the square root of `n`.
+ * - sqrt(n), verifySqrt(n, root): the floor of the square root of `n`.
  * - min(a, b), max(a, b): the smaller and the larger operand.
  */
 module Uint64 {
@@ -72,110 +76,211 @@ module Uint64 {
   }
 
   /**
-   * @witness wit_Uint64DivRem
-   * @description Returns the integer quotient and remainder of `a / b`.
-   * Called with `b != 0` only.
+   * @description The running state of the long division in `divRem`.
+   * `quotient` is a `Field` to skip a range check per bit. `pending` holds
+   * the bits of the current dividend byte not yet brought down.
+   */
+  struct Division {
+    quotient: Field,
+    remainder: Uint<64>,
+    pending: Uint<8>
+  }
+
+  /**
+   * @description `2^24`, `2^16`, `2^8`, `2^0`: the weight of each byte of a
+   * `Uint<32>`, most significant first.
+   *
+   * @returns {Vector<4, Uint<32>>} The byte weights.
+   */
+  pure circuit BYTE_WEIGHTS(): Vector<4, Uint<32>> {
+    return [0x1000000, 0x10000, 0x100, 0x1];
+  }
+
+  /**
+   * @description `128`, `64`, ..., `1`: the weight of each bit of a byte,
+   * most significant first.
+   *
+   * @returns {Vector<8, Uint<8>>} The bit weights.
+   */
+  pure circuit BIT_WEIGHTS(): Vector<8, Uint<8>> {
+    return [128, 64, 32, 16, 8, 4, 2, 1];
+  }
+
+  /**
+   * @description One shift-and-subtract step of the long division: brings
+   * the next bit of the dividend down and subtracts `b` when it fits.
+   *
+   * @param {Uint<64>} b - The divisor.
+   * @param {Division} step - The state before the bit.
+   * @param {Uint<8>} weight - The weight of the bit within the pending byte.
+   * @returns {Division} The state after the bit.
+   */
+  pure circuit divStep(b: Uint<64>, step: Division, weight: Uint<8>): Division {
+    const bit = step.pending >= weight;
+    const shifted = step.remainder * 2 + (bit ? 1 : 0);
+    const fits = shifted >= b;
+    return Division {
+      step.quotient * 2 + ((fits ? 1 : 0) as Field),
+      fits ? ((shifted - b) as Uint<64>) : (shifted as Uint<64>),
+      bit ? ((step.pending - weight) as Uint<8>) : step.pending
+    };
+  }
+
+  /**
+   * @description Brings one dividend byte down, most significant bit first.
+   *
+   * @param {Uint<64>} b - The divisor.
+   * @param {Division} state - The state before the byte.
+   * @param {Uint<8>} byte - The next dividend byte.
+   * @returns {Division} The state after the byte.
+   */
+  pure circuit divByte(b: Uint<64>, state: Division, byte: Uint<8>): Division {
+    return fold((step: Division, weight: Uint<8>): Division => divStep(b, step, weight),
+                Division { state.quotient, state.remainder, byte },
+                BIT_WEIGHTS());
+  }
+
+  /**
+   * @description The quotient and remainder of `a / b`, by long division,
+   * one dividend byte at a time, most significant first.
+   *
+   * @constraints k=13, rows=4263
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
    *
    * @param {Uint<64>} a - The dividend.
-   * @param {Uint<64>} b - The divisor, never zero.
-   * @returns {DivRem} `{ quotient: a / b, remainder: a mod b }`. Any other
-   * pair fails `divRem`.
+   * @param {Uint<64>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
    */
-  witness wit_Uint64DivRem(a: Uint<64>, b: Uint<64>): DivRem;
+  export pure circuit divRem(a: Uint<64>, b: Uint<64>): DivRem {
+    assert(b != 0, "Uint64: division by zero");
+    const v = (a as Bytes<8>) as Vector<8, Uint<8>>;
+    const end = fold((state: Division, byte: Uint<8>): Division => divByte(b, state, byte),
+                     Division { 0 as Field, 0, 0 },
+                     [v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]);
+    return DivRem { end.quotient as Uint<64>, end.remainder };
+  }
 
   /**
-   * @witness wit_Uint64Sqrt
-   * @description Returns the floor of the square root of `n`.
+   * @description Fails unless `result` is the quotient and remainder of
+   * `a / b`.
    *
-   * @param {Uint<64>} n - The radicand.
-   * @returns {Uint<32>} The largest `r` with `r * r <= n`. Any other value
-   * fails `sqrt`.
-   */
-  witness wit_Uint64Sqrt(n: Uint<64>): Uint<32>;
-
-  /**
-   * @description The quotient and remainder of `a / b`.
-   *
-   * @dev `remainder < b` and `quotient * b + remainder == a` pin both values:
-   * the first bounds the remainder, the second then fixes the quotient. The
-   * product is a `Uint<128>`, exact.
+   * @dev `remainder < b` bounds the remainder, and
+   * `quotient * b + remainder == a`, a `Uint<129>` comparison, then fixes
+   * the quotient.
    *
    * @constraints k=9, rows=163
    *
    * Requirements:
    *
    * - `b` is not zero.
-   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
-   * @returns {DivRem} The quotient and the remainder.
+   * @param {DivRem} result - The claimed quotient and remainder.
    */
-  export circuit divRem(a: Uint<64>, b: Uint<64>): DivRem {
+  export pure circuit verifyDivRem(a: Uint<64>, b: Uint<64>, result: DivRem): [] {
     assert(b != 0, "Uint64: division by zero");
-    const result = wit_Uint64DivRem(a, b);
     assert(result.remainder < b, "Uint64: invalid remainder");
     assert(result.quotient * b + result.remainder == a, "Uint64: invalid quotient");
-    return result;
   }
 
   /**
    * @description `a / b`, rounded down.
    *
-   * @constraints k=9, rows=142
+   * @constraints k=13, rows=4241
    *
    * Requirements:
    *
    * - `b` is not zero.
-   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
    * @returns {Uint<64>} The quotient.
    */
-  export circuit div(a: Uint<64>, b: Uint<64>): Uint<64> {
+  export pure circuit div(a: Uint<64>, b: Uint<64>): Uint<64> {
     return divRem(a, b).quotient;
+  }
+
+  /**
+   * @description Fails unless `quotient` is `a / b`, rounded down.
+   *
+   * @dev `a - quotient * b`, computed in `Field`, is the remainder when
+   * `quotient * b <= a`; otherwise it wraps above `p - 2^128` and the cast
+   * to `Uint<64>` fails. `remainder < b` then leaves one quotient. So a
+   * quotient below the true one fails the assert, and one above it fails
+   * the cast.
+   *
+   * @constraints k=9, rows=139
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   *
+   * @param {Uint<64>} a - The dividend.
+   * @param {Uint<64>} b - The divisor.
+   * @param {Uint<64>} quotient - The claimed quotient.
+   */
+  export pure circuit verifyDiv(a: Uint<64>, b: Uint<64>, quotient: Uint<64>): [] {
+    assert(b != 0, "Uint64: division by zero");
+    const remainder = ((a as Field) - (quotient as Field) * (b as Field)) as Uint<64>;
+    assert(remainder < b, "Uint64: invalid quotient");
   }
 
   /**
    * @description `a mod b`.
    *
-   * @constraints k=9, rows=142
+   * @constraints k=13, rows=4242
    *
    * Requirements:
    *
    * - `b` is not zero.
-   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
    * @returns {Uint<64>} The remainder, below `b`.
    */
-  export circuit rem(a: Uint<64>, b: Uint<64>): Uint<64> {
+  export pure circuit rem(a: Uint<64>, b: Uint<64>): Uint<64> {
     return divRem(a, b).remainder;
   }
 
   /**
-   * @description Whether `b` divides `a`. Zero is a multiple of every
-   * non-zero `b`.
+   * @description One bit of the root: kept when the square still fits
+   * under `n`.
    *
-   * @constraints k=9, rows=144
-   *
-   * Requirements:
-   *
-   * - `b` is not zero.
-   * - `wit_Uint64DivRem` returns the quotient and remainder of `a / b`.
-   *
-   * @param {Uint<64>} a - The candidate multiple.
-   * @param {Uint<64>} b - The divisor.
-   * @returns {Boolean} `true` when `a mod b == 0`.
+   * @param {Uint<64>} n - The radicand.
+   * @param {Uint<32>} root - The root so far.
+   * @param {Uint<32>} bit - The bit to try.
+   * @returns {Uint<32>} The root with the bit set when `(root + bit)^2 <= n`.
    */
-  export circuit isMultiple(a: Uint<64>, b: Uint<64>): Boolean {
-    return rem(a, b) == 0;
+  pure circuit sqrtStep(n: Uint<64>, root: Uint<32>, bit: Uint<32>): Uint<32> {
+    const candidate = root + bit;
+    return candidate * candidate <= n ? (candidate as Uint<32>) : root;
   }
 
   /**
-   * @description The floor of the square root of `n`.
+   * @description The floor of the square root of `n`, one bit at a time,
+   * most significant first.
+   *
+   * @constraints k=10, rows=861
+   *
+   * @param {Uint<64>} n - The radicand.
+   * @returns {Uint<32>} The largest `root` with `root * root <= n`.
+   */
+  export pure circuit sqrt(n: Uint<64>): Uint<32> {
+    return fold((root: Uint<32>, byteWeight: Uint<32>): Uint<32> =>
+                  fold((r: Uint<32>, bitWeight: Uint<8>): Uint<32> =>
+                         sqrtStep(n, r, (byteWeight * bitWeight) as Uint<32>),
+                       root,
+                       BIT_WEIGHTS()),
+                0,
+                BYTE_WEIGHTS());
+  }
+
+  /**
+   * @description Fails unless `root` is the floor of the square root of `n`.
    *
    * @dev `root * root <= n` rejects an overestimate and
    * `(root + 1) * (root + 1) > n` an underestimate. The root is a `Uint<32>`
@@ -184,18 +289,12 @@ module Uint64 {
    *
    * @constraints k=9, rows=106
    *
-   * Requirements:
-   *
-   * - `wit_Uint64Sqrt` returns the floor of the square root of `n`.
-   *
    * @param {Uint<64>} n - The radicand.
-   * @returns {Uint<32>} The largest `root` with `root * root <= n`.
+   * @param {Uint<32>} root - The claimed root.
    */
-  export circuit sqrt(n: Uint<64>): Uint<32> {
-    const root = wit_Uint64Sqrt(n);
+  export pure circuit verifySqrt(n: Uint<64>, root: Uint<32>): [] {
     assert(root * root <= n, "Uint64: sqrt overestimate");
     assert((root + 1) * (root + 1) > n, "Uint64: sqrt underestimate");
-    return root;
   }
 
   /**
