@@ -11,14 +11,18 @@ pragma language_version >= 0.28.0;
  * witness.
  *
  * Comparisons, addition and subtraction cost a few hundred rows. The
- * products come in two forms:
+ * products, `fromField` and `toBytes` come in two forms:
  *
- * - `mulWide`, `mul`: the circuit works the product out. No extra argument,
- *   15 to 25 times the rows of the matching check.
- * - `verifyMulWide`, `verifyMul`, `verifyDivRem`, `verifySqrt`: the caller
- *   passes the answer and the circuit checks it. The caller computes the
- *   answer off-chain and passes it as a circuit argument or reads it from a
- *   witness it declares.
+ * - `mulWide`, `mul`, `fromField`, `toBytes`: the circuit works the answer
+ *   out. No extra argument, 2 to 28 times the rows of the matching check.
+ * - `verifyMulWide`, `verifyMul`, `verifyDivRem`, `verifySqrt`,
+ *   `verifyFromField`, `verifyToBytes`: the caller passes the answer and
+ *   the circuit checks it. The caller computes the answer off-chain and
+ *   passes it as a circuit argument or reads it from a witness it declares.
+ *
+ * `toField` costs a few hundred rows and needs no check. `fromBytes` has
+ * none either: a check of a decoding decodes the bytes, as `verifyToBytes`
+ * does, and costs the same.
  *
  * Division and square root have no in-circuit form at this width: a 256-bit
  * long division needs about 180,000 rows. A contract that cannot compute
@@ -35,12 +39,27 @@ pragma language_version >= 0.28.0;
  * ```
  *
  * @dev Field wrap. A 256-bit value exceeds the field modulus `p` (about
- * `2^255`), so no check compares whole values in `Field`. `verifyMulWide`
- * checks `a * b == hi * 2^128 + lo` in `Field` after bounding `hi` by the
- * top two bits of each factor: the bound keeps the admissible products in a
- * range narrower than `p`, so the only solution is the true product. Every
- * other `Field` product is bounded below `2^192` and cast back to a `Uint`
- * before any comparison; the rest works limb by limb on exact `Uint` values.
+ * `2^255`), so no check compares whole values in `Field` without a bound.
+ * `verifyMulWide` checks `a * b == hi * 2^128 + lo` in `Field` after
+ * bounding `hi` by the top two bits of each factor: the bound keeps the
+ * admissible products in a range narrower than `p`, so the only solution is
+ * the true product. `verifyFromField` bounds the limbs below `p` before its
+ * equation, and `toField` bounds its argument the same way. Every other
+ * `Field` product is bounded below `2^192` and cast back to a `Uint` before
+ * any comparison; the rest works limb by limb on exact `Uint` values.
+ *
+ * @dev Conversions. `Field` holds values below the modulus
+ * `p = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001`,
+ * about `0.9 * 2^255`, so `toField` is defined only below `p` and
+ * `verifyFromField` rejects limbs at or above `p`, which a dishonest caller
+ * could otherwise offer as `f + p`. Bytes are little-endian in both
+ * directions, the first byte the least significant, as the compiler's own
+ * `as Bytes<n>` casts are. For a value known to be below `p`,
+ * `toField(x) as Bytes<32>` encodes for about 330 rows and
+ * `verifyFromField(bytes as Field, x)` checks a decoding for about 400.
+ * `fromField(bytes as Field)` saves nothing over `fromBytes`: the cast from
+ * `Bytes<32>` to a byte vector dominates both. A hash output exceeds `p`
+ * about half the time, so the total conversions exist.
  *
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
@@ -50,6 +69,8 @@ pragma language_version >= 0.28.0;
  *   invalid product.
  * - `add`, `sub` and `mul` fail on overflow or underflow with the module's
  *   own message. `mulWide` cannot overflow.
+ * - `toField` fails at or above the field modulus; `fromField`, `fromBytes`
+ *   and `toBytes` cannot fail.
  * - The comparisons, `fromUint128`, `min` and `max` have no failure path.
  *
  * @notice Caller duties:
@@ -71,6 +92,10 @@ pragma language_version >= 0.28.0;
  * - mul(a, b), verifyMul(a, b, product): the product of two `Uint256`, failing above `2^256 - 1`.
  * - verifyDivRem(a, b, result): the quotient and remainder of `a / b`.
  * - verifySqrt(n, root, square): the floor of the square root of `n`.
+ * - toField(x): `x` as a `Field`, for `x` below the modulus.
+ * - fromField(f), verifyFromField(f, x): the limbs of a `Field`.
+ * - fromBytes(bytes): 32 little-endian bytes as a `Uint256`.
+ * - toBytes(x), verifyToBytes(x, bytes): a `Uint256` as 32 little-endian bytes.
  */
 module Uint256 {
   import "./Uint128" prefix Uint128_;
@@ -506,5 +531,145 @@ module Uint256 {
     const next = add(add(square, fromUint128(root)),
                      fromUint128(nextFits ? ((root + 1) as Uint<128>) : 0));
     assert(!nextFits || gt(next, n), "Uint256: sqrt underestimate");
+  }
+
+  /**
+   * @description The high limb of the field modulus `p`.
+   *
+   * @returns {Uint<128>} `p / 2^128`, rounded down.
+   */
+  pure circuit FIELD_MODULUS_HI(): Uint<128> {
+    return 0x73eda753299d7d483339d80809a1d805;
+  }
+
+  /**
+   * @description The low limb of the field modulus `p`.
+   *
+   * @returns {Uint<128>} `p mod 2^128`.
+   */
+  pure circuit FIELD_MODULUS_LO(): Uint<128> {
+    return 0x53bda402fffe5bfeffffffff00000001;
+  }
+
+  /**
+   * @description Whether `x` is below the field modulus, limb by limb.
+   *
+   * @param {Uint256} x - The value.
+   * @returns {Boolean} `true` when `x < p`.
+   */
+  pure circuit ltModulus(x: Uint256): Boolean {
+    return x.hi < FIELD_MODULUS_HI()
+             || (x.hi == FIELD_MODULUS_HI() && x.lo < FIELD_MODULUS_LO());
+  }
+
+  /**
+   * @description The limbs of 32 little-endian bytes. Each 16-byte half
+   * folds, most significant byte first, into one limb; the sums stay
+   * below `2^128`, exact in `Field`.
+   *
+   * @param {Vector<32, Uint<8>>} v - The bytes, least significant first.
+   * @returns {Uint256} The value they encode.
+   */
+  pure circuit limbsOf(v: Vector<32, Uint<8>>): Uint256 {
+    return Uint256 {
+      fold(pushByte, 0 as Field, [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8], v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<128>,
+      fold(pushByte, 0 as Field, [v[31], v[30], v[29], v[28], v[27], v[26], v[25], v[24], v[23], v[22], v[21], v[20], v[19], v[18], v[17], v[16]]) as Uint<128>
+    };
+  }
+
+  /**
+   * @description `x` as a `Field`.
+   *
+   * @constraints k=9, rows=160
+   *
+   * Requirements:
+   *
+   * - `x` is below the field modulus.
+   *
+   * @param {Uint256} x - The value.
+   * @returns {Field} `hi * 2^128 + lo`.
+   */
+  export pure circuit toField(x: Uint256): Field {
+    assert(ltModulus(x), "Uint256: value exceeds field modulus");
+    return (x.hi as Field) * 0x100000000000000000000000000000000 + (x.lo as Field);
+  }
+
+  /**
+   * @description The limbs of `f`.
+   *
+   * @dev `f as Bytes<32>` is the canonical little-endian encoding of the
+   * field element, which `limbsOf` folds back into the two limbs.
+   *
+   * @constraints k=13, rows=4642
+   *
+   * @param {Field} f - The field element.
+   * @returns {Uint256} `{ lo: f mod 2^128, hi: f / 2^128 }`, below the modulus.
+   */
+  export pure circuit fromField(f: Field): Uint256 {
+    return limbsOf((f as Bytes<32>) as Vector<32, Uint<8>>);
+  }
+
+  /**
+   * @description Fails unless `x` holds the limbs of `f`.
+   *
+   * @dev `hi * 2^128 + lo == f` in `Field` also holds for the limbs of
+   * `f + p`, which fit a `Uint256` for every `f`, and of `f + 2p` when
+   * they fit; `x < p` rules both out, which leaves the limbs of `f`.
+   *
+   * @constraints k=9, rows=164
+   *
+   * @param {Field} f - The field element.
+   * @param {Uint256} x - The claimed limbs.
+   */
+  export pure circuit verifyFromField(f: Field, x: Uint256): [] {
+    assert(ltModulus(x), "Uint256: field limbs exceed modulus");
+    assert((x.hi as Field) * 0x100000000000000000000000000000000 + (x.lo as Field) == f,
+           "Uint256: invalid field limbs");
+  }
+
+  /**
+   * @description 32 little-endian bytes as a `Uint256`.
+   *
+   * @constraints k=13, rows=4584
+   *
+   * @param {Bytes<32>} bytes - The bytes, the first the least significant.
+   * @returns {Uint256} The value they encode.
+   */
+  export pure circuit fromBytes(bytes: Bytes<32>): Uint256 {
+    return limbsOf(bytes as Vector<32, Uint<8>>);
+  }
+
+  /**
+   * @description `x` as 32 little-endian bytes.
+   *
+   * @dev Each limb casts to 16 bytes natively; joining them takes a byte
+   * vector, which is where the cost is. For `x` below the modulus,
+   * `toField(x) as Bytes<32>` gives the same bytes for a few hundred rows.
+   *
+   * @constraints k=14, rows=8874
+   *
+   * @param {Uint256} x - The value.
+   * @returns {Bytes<32>} Its encoding, the first byte the least significant.
+   */
+  export pure circuit toBytes(x: Uint256): Bytes<32> {
+    const lo = (x.lo as Bytes<16>) as Vector<16, Uint<8>>;
+    const hi = (x.hi as Bytes<16>) as Vector<16, Uint<8>>;
+    const v: Vector<32, Uint<8>> = [lo[0], lo[1], lo[2], lo[3], lo[4], lo[5], lo[6], lo[7], lo[8], lo[9], lo[10], lo[11], lo[12], lo[13], lo[14], lo[15], hi[0], hi[1], hi[2], hi[3], hi[4], hi[5], hi[6], hi[7], hi[8], hi[9], hi[10], hi[11], hi[12], hi[13], hi[14], hi[15]];
+    return v as Bytes<32>;
+  }
+
+  /**
+   * @description Fails unless `bytes` is the little-endian encoding of `x`.
+   *
+   * @dev Decodes the claim with `fromBytes` and compares the limbs; a
+   * value has one encoding, so one claim passes.
+   *
+   * @constraints k=13, rows=4656
+   *
+   * @param {Uint256} x - The value.
+   * @param {Bytes<32>} bytes - The claimed encoding.
+   */
+  export pure circuit verifyToBytes(x: Uint256, bytes: Bytes<32>): [] {
+    assert(eq(fromBytes(bytes), x), "Uint256: invalid bytes");
   }
 }
