@@ -14,7 +14,7 @@ pragma language_version >= 0.28.0;
  * operational secret is held off-chain by the deployer; losing it is
  * equivalent to loss of a hot-wallet key. Two forwarders bound to the
  * same parent with different operational secrets produce different
- * commitments and are unlinkable on-chain.
+ * commitments, so the ledger does not link them.
  *
  * @notice Each forwarder is bound to a single parent at deploy. To
  * change the parent, deploy a new forwarder; the old one remains
