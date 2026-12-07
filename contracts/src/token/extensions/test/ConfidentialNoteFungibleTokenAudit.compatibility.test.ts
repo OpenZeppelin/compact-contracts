@@ -40,6 +40,7 @@ import type {
 import {
   type AuditRecord,
   ConfidentialNoteFungibleTokenAuditSimulator,
+  ownerOf,
 } from './simulators/ConfidentialNoteFungibleTokenAuditSimulator.js';
 
 // ---------------------------------------------------------------------------
@@ -159,7 +160,7 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: wire format', () => 
     const opened = audit.read(PINNED_RECORD, AUDIT_SCALAR);
 
     expect(opened).toStrictEqual(OPENING);
-    expect(audit.ownerOf(opened.ownerLo, opened.ownerHi)).toStrictEqual(OWNER);
+    expect(ownerOf(opened.ownerLo, opened.ownerHi)).toStrictEqual(OWNER);
   });
 
   it('should keep the pinned domain tags', () => {
@@ -229,7 +230,6 @@ describe('ConfidentialNoteFungibleTokenAudit compatibility: published surface', 
     _addAuditor: { pure: false, proof: true },
     _record: { pure: false, proof: true },
     _removeAuditor: { pure: false, proof: true },
-    ownerOf: { pure: true, proof: false },
     read: { pure: true, proof: false },
   };
 

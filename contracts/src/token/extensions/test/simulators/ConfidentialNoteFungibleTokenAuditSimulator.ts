@@ -17,6 +17,16 @@ export type { AuditRecord, RecoveredRecord };
 /** `Identifier`: a `left` public key or a `right` contract address. */
 export type Identifier = Either<Uint8Array, ContractAddress>;
 
+/** The key-arm owner with bytes 0 to 15 from `ownerLo` and 16 to 31 from `ownerHi`, little-endian. */
+export const ownerOf = (ownerLo: bigint, ownerHi: bigint): Identifier => {
+  const left = new Uint8Array(32);
+  for (let i = 0; i < 16; i++) {
+    left[i] = Number((ownerLo >> BigInt(8 * i)) & 0xffn);
+    left[16 + i] = Number((ownerHi >> BigInt(8 * i)) & 0xffn);
+  }
+  return { is_left: true, left, right: { bytes: new Uint8Array(32) } };
+};
+
 // The mock declares no witnesses, so the private state and witness set are
 // both empty.
 type PrivateState = Record<string, never>;
@@ -45,8 +55,8 @@ const ConfidentialNoteFungibleTokenAuditSimulatorBase = createSimulator<
  * ConfidentialNoteFungibleTokenAudit (standalone) simulator.
  *
  * Drives the extension with nothing committed. Each method is a thin
- * pass-through to the mock's matching circuit. `read` and `ownerOf` are
- * pure: call them through the artifact's `pureCircuits`.
+ * pass-through to the mock's matching circuit. `read` is pure: call it
+ * through the artifact's `pureCircuits`.
  */
 export class ConfidentialNoteFungibleTokenAuditSimulator extends ConfidentialNoteFungibleTokenAuditSimulatorBase {
   static async create(

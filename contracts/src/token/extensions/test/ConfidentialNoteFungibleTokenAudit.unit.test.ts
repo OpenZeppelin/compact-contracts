@@ -16,6 +16,7 @@ import {
   type AuditRecord,
   ConfidentialNoteFungibleTokenAuditSimulator,
   type Identifier,
+  ownerOf,
   type RecoveredRecord,
 } from './simulators/ConfidentialNoteFungibleTokenAuditSimulator.js';
 
@@ -425,21 +426,6 @@ describe('ConfidentialNoteFungibleTokenAudit: _record', () => {
     });
   });
 
-  it('should round-trip the owner through ownerOf', async () => {
-    await token._record(
-      AUDIT_KEY,
-      OWNER,
-      NOTE.value,
-      NOTE.nonce,
-      SLOT,
-      freshSeed(),
-    );
-    const [record] = await records();
-    const { ownerLo, ownerHi } = audit.read(record, AUDIT_SCALAR);
-
-    expect(audit.ownerOf(ownerLo, ownerHi)).toStrictEqual(OWNER);
-  });
-
   // The widest inputs force the wrap arm of every pad. `head()` is the accessor
   // a wider ciphertext atom breaks.
   it('should open the widest record through head() with every ciphertext below 2^248', async () => {
@@ -474,7 +460,7 @@ describe('ConfidentialNoteFungibleTokenAudit: _record', () => {
       ownerLo: U128 - 1n,
       ownerHi: U128 - 1n,
     });
-    expect(audit.ownerOf(opened.ownerLo, opened.ownerHi)).toStrictEqual(widest);
+    expect(ownerOf(opened.ownerLo, opened.ownerHi)).toStrictEqual(widest);
   });
 
   // Each field has its own pad tag: equal plaintexts must not give equal
@@ -525,7 +511,6 @@ describe('ConfidentialNoteFungibleTokenAudit: _record', () => {
     const opened = audit.read(record, AUDIT_SCALAR);
 
     expect(opened).toStrictEqual({ ...NOTE, ownerLo: 0n, ownerHi: 0n });
-    expect(audit.ownerOf(0n, 0n)).toStrictEqual(keyArm(ZERO));
   });
 
   it('should not accept a nonce of 2^248', async () => {
@@ -791,23 +776,6 @@ describe('ConfidentialNoteFungibleTokenAudit: read', () => {
     expect(() => audit.read(placeholder, AUDIT_SCALAR)).toThrow(
       ERR.identityEphemeral,
     );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// ownerOf
-// ---------------------------------------------------------------------------
-
-describe('ConfidentialNoteFungibleTokenAudit: ownerOf', () => {
-  it('should join bytes 0 to 15 from the low limb and 16 to 31 from the high limb, little-endian', () => {
-    expect(audit.ownerOf(OWNER_LO, OWNER_HI)).toStrictEqual(OWNER);
-  });
-
-  it('should return a canonical key arm', () => {
-    const owner = audit.ownerOf(OWNER_HI, OWNER_LO);
-
-    expect(owner.is_left).toBe(true);
-    expect(owner.right).toStrictEqual({ bytes: ZERO });
   });
 });
 

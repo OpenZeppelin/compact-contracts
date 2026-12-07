@@ -8,8 +8,8 @@
  * Each run reads back only the records it just wrote. Sequence claims live in
  * `ConfidentialNoteFungibleTokenAudit.invariant.test.ts`.
  *
- * Runs on either backend. `read` and `ownerOf` are pure and evaluate
- * locally even on live, so their properties run 100 times anywhere. The
+ * Runs on either backend. `read` is pure and evaluates locally even on
+ * live, so its properties run 100 times anywhere. The
  * `_record` properties deploy the standalone mock, and every record is a
  * transaction on live, so they run twice there.
  */
@@ -26,6 +26,7 @@ import {
   type AuditRecord,
   ConfidentialNoteFungibleTokenAuditSimulator,
   type Identifier,
+  ownerOf,
   type RecoveredRecord,
 } from './simulators/ConfidentialNoteFungibleTokenAuditSimulator.js';
 
@@ -117,7 +118,7 @@ const ensureAuditor = async (key: JubjubPoint): Promise<void> => {
 };
 
 // ---------------------------------------------------------------------------
-// read and ownerOf
+// read
 // ---------------------------------------------------------------------------
 
 describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
@@ -147,20 +148,6 @@ describe('ConfidentialNoteFungibleTokenAudit property: pure circuits', () => {
           expect(() => audit.read(placeholder, s)).toThrow(
             'ConfidentialNoteFungibleTokenAudit: identity ephemeral',
           );
-        }),
-      );
-    },
-    TIMEOUT,
-  );
-
-  it(
-    'should rebuild any key from its two little-endian limbs',
-    () => {
-      fc.assert(
-        fc.property(bytes32(), (bytes) => {
-          const { ownerLo, ownerHi } = limbsOf(bytes);
-
-          expect(audit.ownerOf(ownerLo, ownerHi)).toStrictEqual(keyArm(bytes));
         }),
       );
     },
@@ -196,9 +183,7 @@ describe('ConfidentialNoteFungibleTokenAudit property: _record', () => {
             const r = audit.read(newest, s);
 
             expect(r).toStrictEqual({ value: v, nonce: n, ...limbsOf(owner) });
-            expect(audit.ownerOf(r.ownerLo, r.ownerHi)).toStrictEqual(
-              keyArm(owner),
-            );
+            expect(ownerOf(r.ownerLo, r.ownerHi)).toStrictEqual(keyArm(owner));
           },
         ),
         { numRuns: PROPERTY_RUNS },
