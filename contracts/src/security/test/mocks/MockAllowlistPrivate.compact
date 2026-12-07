@@ -5,30 +5,30 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../AllowlistPrivate"<32> prefix Allowlist_;
+import "../../AllowlistPrivate"<32> prefix AllowlistPrivate_;
 
 export { ContractAddress, Either };
 
-export { Allowlist__allowed, Allowlist__members };
+export { AllowlistPrivate__allowed, AllowlistPrivate__members };
 
 export circuit assertAllowed(
   account: Either<Bytes<32>, ContractAddress>,
   path: Vector<32, MerkleTreePathEntry>,
 ): [] {
-  return Allowlist_assertAllowed(account, path);
+  return AllowlistPrivate_assertAllowed(account, path);
 }
 
 export circuit _allow(account: Either<Bytes<32>, ContractAddress>): [] {
-  return Allowlist__allow(account);
+  return AllowlistPrivate__allow(account);
 }
 
 export circuit _disallow(
   account: Either<Bytes<32>, ContractAddress>,
   path: Vector<32, MerkleTreePathEntry>,
 ): [] {
-  return Allowlist__disallow(account, path);
+  return AllowlistPrivate__disallow(account, path);
 }
 
 export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
-  return Allowlist_leafOf(account);
+  return AllowlistPrivate_leafOf(account);
 }

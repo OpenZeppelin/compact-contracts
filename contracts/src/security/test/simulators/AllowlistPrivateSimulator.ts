@@ -91,7 +91,7 @@ export class AllowlistPrivateSimulator extends AllowlistPrivateSimulatorBase {
   ): Promise<MerkleTreePathEntry[]> {
     const path = (
       await this.getPublicState()
-    ).Allowlist__allowed.findPathForLeaf(pureCircuits.leafOf(account));
+    ).AllowlistPrivate__allowed.findPathForLeaf(pureCircuits.leafOf(account));
     if (path === undefined) {
       throw new Error('allowPathOf: leaf not found in tree');
     }

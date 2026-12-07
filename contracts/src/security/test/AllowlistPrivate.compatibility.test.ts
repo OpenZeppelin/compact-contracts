@@ -137,8 +137,10 @@ describe('AllowlistPrivate compatibility: wire format', () => {
       const state = await list.getPublicState();
       const leaf = Buffer.from(PINNED_KEY_LEAF, 'hex');
 
-      expect(state.Allowlist__members.member(leaf)).toBe(true);
-      expect(state.Allowlist__allowed.findPathForLeaf(leaf)).toBeDefined();
+      expect(state.AllowlistPrivate__members.member(leaf)).toBe(true);
+      expect(
+        state.AllowlistPrivate__allowed.findPathForLeaf(leaf),
+      ).toBeDefined();
     });
   });
 });
@@ -204,11 +206,11 @@ describe('AllowlistPrivate compatibility: published surface', () => {
   it('should export exactly the slots the generated Ledger type exposes', () => {
     const exported = ledgerSlots(contractInfo())
       .filter(({ exported }) => exported)
-      .map(({ name }) => `Allowlist_${name}`);
+      .map(({ name }) => `AllowlistPrivate_${name}`);
 
     const declared: Exhaustive<NameOf<Ledger>> = {
-      Allowlist__allowed: true,
-      Allowlist__members: true,
+      AllowlistPrivate__allowed: true,
+      AllowlistPrivate__members: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

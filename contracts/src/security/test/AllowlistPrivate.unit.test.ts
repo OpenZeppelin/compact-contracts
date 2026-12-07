@@ -78,17 +78,17 @@ let list: AllowlistPrivateSimulator;
 const cells = async () => {
   const state = await list.getPublicState();
   return {
-    root: state.Allowlist__allowed.root(),
-    firstFree: state.Allowlist__allowed.firstFree(),
+    root: state.AllowlistPrivate__allowed.root(),
+    firstFree: state.AllowlistPrivate__allowed.firstFree(),
     history: Array.from({
-      [Symbol.iterator]: () => state.Allowlist__allowed.history(),
+      [Symbol.iterator]: () => state.AllowlistPrivate__allowed.history(),
     }),
-    members: [...state.Allowlist__members].map(hex).sort(),
+    members: [...state.AllowlistPrivate__members].map(hex).sort(),
   };
 };
 
 const isMember = async (account: Identifier): Promise<boolean> =>
-  (await list.getPublicState()).Allowlist__members.member(
+  (await list.getPublicState()).AllowlistPrivate__members.member(
     allowlist.leafOf(account),
   );
 
@@ -96,7 +96,7 @@ const isMember = async (account: Identifier): Promise<boolean> =>
 const freshPath = async (
   account: Identifier,
 ): Promise<MerkleTreePathEntry[] | undefined> =>
-  (await list.getPublicState()).Allowlist__allowed.findPathForLeaf(
+  (await list.getPublicState()).AllowlistPrivate__allowed.findPathForLeaf(
     allowlist.leafOf(account),
   )?.path;
 
@@ -105,7 +105,7 @@ const pathAtSlot = async (
   slot: bigint,
   account: Identifier,
 ): Promise<MerkleTreePathEntry[]> =>
-  (await list.getPublicState()).Allowlist__allowed.pathForLeaf(
+  (await list.getPublicState()).AllowlistPrivate__allowed.pathForLeaf(
     slot,
     allowlist.leafOf(account),
   ).path;
@@ -140,9 +140,9 @@ describe('AllowlistPrivate: a fresh deployment', () => {
   it('should start with no member and no leaf', async () => {
     const state = await list.getPublicState();
 
-    expect(state.Allowlist__members.isEmpty()).toBe(true);
-    expect(state.Allowlist__allowed.firstFree()).toBe(0n);
-    expect(state.Allowlist__allowed.isFull()).toBe(false);
+    expect(state.AllowlistPrivate__members.isEmpty()).toBe(true);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(0n);
+    expect(state.AllowlistPrivate__allowed.isFull()).toBe(false);
     expect(await freshPath(OUTSIDER)).toBeUndefined();
   });
 
@@ -185,7 +185,7 @@ describe('AllowlistPrivate: _allow', () => {
   it('should recognize the root an added leaf produces and no other', async () => {
     await allowAll(MEMBERS.slice(0, 1));
 
-    const tree = (await list.getPublicState()).Allowlist__allowed;
+    const tree = (await list.getPublicState()).AllowlistPrivate__allowed;
     expect(tree.checkRoot(tree.root())).toBe(true);
     expect(tree.checkRoot({ field: 1n })).toBe(false);
   });
@@ -194,8 +194,8 @@ describe('AllowlistPrivate: _allow', () => {
     await allowAll(MEMBERS.slice(0, 3));
 
     const state = await list.getPublicState();
-    expect(state.Allowlist__allowed.firstFree()).toBe(3n);
-    expect(state.Allowlist__members.size()).toBe(3n);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(3n);
+    expect(state.AllowlistPrivate__members.size()).toBe(3n);
     for (const [slot, account] of MEMBERS.slice(0, 3).entries()) {
       expect(await isMember(account)).toBe(true);
       expect(slotOf(await list.allowPathOf(account))).toBe(BigInt(slot));
@@ -386,8 +386,8 @@ describe('AllowlistPrivate: _disallow at index 1 and 4', () => {
     await expectLiveAtTheirSlots([0, 2, 3, 4, 5]);
 
     const state = await list.getPublicState();
-    expect(state.Allowlist__members.size()).toBe(5n);
-    expect(state.Allowlist__allowed.firstFree()).toBe(6n);
+    expect(state.AllowlistPrivate__members.size()).toBe(5n);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(6n);
   });
 
   it('should then remove the member at index 4 with a path fetched after the first removal', async () => {
@@ -406,8 +406,8 @@ describe('AllowlistPrivate: _disallow at index 1 and 4', () => {
     await expectLiveAtTheirSlots([0, 2, 3, 5]);
 
     const state = await list.getPublicState();
-    expect(state.Allowlist__members.size()).toBe(4n);
-    expect(state.Allowlist__allowed.firstFree()).toBe(6n);
+    expect(state.AllowlistPrivate__members.size()).toBe(4n);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(6n);
   });
 
   it('should give two later additions slots 6 and 7 and keep all six live paths valid', async () => {
@@ -417,8 +417,8 @@ describe('AllowlistPrivate: _disallow at index 1 and 4', () => {
     await allowAll(added);
 
     const state = await list.getPublicState();
-    expect(state.Allowlist__allowed.firstFree()).toBe(8n);
-    expect(state.Allowlist__members.size()).toBe(6n);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(8n);
+    expect(state.AllowlistPrivate__members.size()).toBe(6n);
     expect(slotOf(await list.allowPathOf(added[0]))).toBe(6n);
     expect(slotOf(await list.allowPathOf(added[1]))).toBe(7n);
     await expectLiveAtTheirSlots([0, 2, 3, 5]);
@@ -540,9 +540,9 @@ describe('AllowlistPrivate: re-allowing a removed account', () => {
       list.assertAllowed(MEMBERS[1], await pathAtSlot(1n, MEMBERS[1])),
       ERR.notAllowed,
     );
-    expect((await list.getPublicState()).Allowlist__allowed.firstFree()).toBe(
-      7n,
-    );
+    expect(
+      (await list.getPublicState()).AllowlistPrivate__allowed.firstFree(),
+    ).toBe(7n);
   });
 
   it('should be removed again by one _disallow', async () => {
@@ -551,7 +551,9 @@ describe('AllowlistPrivate: re-allowing a removed account', () => {
 
     expect(await freshPath(MEMBERS[1])).toBeUndefined();
     expect(await isMember(MEMBERS[1])).toBe(false);
-    expect((await list.getPublicState()).Allowlist__members.size()).toBe(5n);
+    expect((await list.getPublicState()).AllowlistPrivate__members.size()).toBe(
+      5n,
+    );
   });
 });
 

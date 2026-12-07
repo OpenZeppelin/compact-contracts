@@ -145,8 +145,9 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
   const pathOf = async (
     account: Identifier,
   ): Promise<MerkleTreePathEntry[] | undefined> =>
-    (await view()).Allowlist__allowed.findPathForLeaf(allowlist.leafOf(account))
-      ?.path;
+    (await view()).AllowlistPrivate__allowed.findPathForLeaf(
+      allowlist.leafOf(account),
+    )?.path;
 
   /** The call for `operation`, aimed at `account`. */
   const callFor = async (
@@ -220,9 +221,9 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
         if (op === '_disallow') live.delete(leaf);
       }
       const state = await view();
-      expect([...state.Allowlist__members].map(hex).sort()).toStrictEqual(
-        [...live].sort(),
-      );
+      expect(
+        [...state.AllowlistPrivate__members].map(hex).sort(),
+      ).toStrictEqual([...live].sort());
       for (const account of [...MEMBERS, ...CANDIDATES]) {
         const isLive = live.has(hex(allowlist.leafOf(account)));
         expect(await pathOf(account)).toSatisfy(
@@ -242,7 +243,7 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
 
     expect(verdict.outcome).toBe('both-landed');
     const state = await view();
-    expect(state.Allowlist__allowed.firstFree()).toBe(5n);
+    expect(state.AllowlistPrivate__allowed.firstFree()).toBe(5n);
     for (const [slot, account] of [
       [0, MEMBERS[0]],
       [2, MEMBERS[2]],
@@ -274,12 +275,12 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
     expect((await harness.attempt(duplicate)).outcome).toBe('rejected');
 
     await harness.apply(await callFor('_disallow', account));
-    expect((await view()).Allowlist__members.member(leaf)).toBe(false);
+    expect((await view()).AllowlistPrivate__members.member(leaf)).toBe(false);
 
     expect(await harness.attempt(duplicate)).toStrictEqual({
       outcome: 'landed',
     });
-    expect((await view()).Allowlist__members.member(leaf)).toBe(true);
+    expect((await view()).AllowlistPrivate__members.member(leaf)).toBe(true);
     expect(slotOf((await pathOf(account)) ?? [])).toBe(5n);
   });
 });

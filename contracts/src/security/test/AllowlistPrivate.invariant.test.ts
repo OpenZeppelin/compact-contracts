@@ -101,12 +101,12 @@ describe.skipIf(isLiveBackend())(
     const cells = async () => {
       const state = await list.getPublicState();
       return {
-        root: state.Allowlist__allowed.root(),
-        firstFree: state.Allowlist__allowed.firstFree(),
+        root: state.AllowlistPrivate__allowed.root(),
+        firstFree: state.AllowlistPrivate__allowed.firstFree(),
         history: Array.from({
-          [Symbol.iterator]: () => state.Allowlist__allowed.history(),
+          [Symbol.iterator]: () => state.AllowlistPrivate__allowed.history(),
         }),
-        members: [...state.Allowlist__members].map(hex).sort(),
+        members: [...state.AllowlistPrivate__members].map(hex).sort(),
       };
     };
 
@@ -203,8 +203,10 @@ describe.skipIf(isLiveBackend())(
     const checkInvariants = async (model: Model): Promise<void> => {
       const state = await list.getPublicState();
 
-      expect(state.Allowlist__allowed.firstFree()).toBe(model.additions);
-      expect([...state.Allowlist__members].map(hex).sort()).toStrictEqual(
+      expect(state.AllowlistPrivate__allowed.firstFree()).toBe(model.additions);
+      expect(
+        [...state.AllowlistPrivate__members].map(hex).sort(),
+      ).toStrictEqual(
         model.slots
           .flatMap((slot, who) =>
             slot !== undefined ? [hex(allowlist.leafOf(ACCOUNTS[who]))] : [],
@@ -213,7 +215,7 @@ describe.skipIf(isLiveBackend())(
       );
 
       for (const [who, target] of ACCOUNTS.entries()) {
-        const found = state.Allowlist__allowed.findPathForLeaf(
+        const found = state.AllowlistPrivate__allowed.findPathForLeaf(
           allowlist.leafOf(target),
         );
         const slot = model.slots[who];

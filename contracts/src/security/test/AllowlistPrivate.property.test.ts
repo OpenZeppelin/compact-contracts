@@ -203,17 +203,21 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate property: _disallow', () => {
           const list = await listOf(accounts);
           const removed = accounts[slot];
           const before = await list.getPublicState();
-          const firstFree = before.Allowlist__allowed.firstFree();
-          const members = [...before.Allowlist__members].map(hex).sort();
+          const firstFree = before.AllowlistPrivate__allowed.firstFree();
+          const members = [...before.AllowlistPrivate__members].map(hex).sort();
 
           await list._disallow(removed, await list.allowPathOf(removed));
 
           const after = await list.getPublicState();
           expect(
-            after.Allowlist__allowed.findPathForLeaf(allowlist.leafOf(removed)),
+            after.AllowlistPrivate__allowed.findPathForLeaf(
+              allowlist.leafOf(removed),
+            ),
           ).toBeUndefined();
-          expect(after.Allowlist__allowed.firstFree()).toBe(firstFree);
-          expect([...after.Allowlist__members].map(hex).sort()).toStrictEqual(
+          expect(after.AllowlistPrivate__allowed.firstFree()).toBe(firstFree);
+          expect(
+            [...after.AllowlistPrivate__members].map(hex).sort(),
+          ).toStrictEqual(
             members.filter((leaf) => leaf !== hex(allowlist.leafOf(removed))),
           );
           for (const [i, a] of accounts.entries()) {

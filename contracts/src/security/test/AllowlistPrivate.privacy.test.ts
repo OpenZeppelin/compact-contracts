@@ -142,7 +142,7 @@ class ListProbe {
   }
 
   private pathOf(account: Identifier): MerkleTreePathEntry[] {
-    const path = this.state.Allowlist__allowed.findPathForLeaf(
+    const path = this.state.AllowlistPrivate__allowed.findPathForLeaf(
       allowlist.leafOf(account),
     );
     if (path === undefined) throw new Error('probe: account not listed');
@@ -222,7 +222,7 @@ describe.skipIf(isLiveBackend())(
   () => {
     it('should publish the root it proves against', async () => {
       const probe = await ListProbe.holding(MEMBERS);
-      const root = probe.state.Allowlist__allowed.root().field;
+      const root = probe.state.AllowlistPrivate__allowed.root().field;
       const [, trace] = await probe.check(MEMBERS[3]);
 
       expect(appearsIn(bytesIn(trace), root)).toBe(true);
@@ -297,7 +297,7 @@ describe.skipIf(isLiveBackend())(
 
     it('should publish the root, the leaf and the slot and not the account on _disallow', async () => {
       const probe = await ListProbe.holding(MEMBERS);
-      const root = probe.state.Allowlist__allowed.root().field;
+      const root = probe.state.AllowlistPrivate__allowed.root().field;
       const [, trace] = await probe.disallow(MEMBERS[4]);
       const published = bytesIn(trace);
 
