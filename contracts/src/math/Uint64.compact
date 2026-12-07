@@ -37,8 +37,9 @@ pragma language_version >= 0.28.0;
  * ```
  *
  * @dev No field wrap. A product of two `Uint<64>` is a `Uint<128>`, exact,
- * so the division checks compare `Uint` values directly and need no bound on
- * the operands.
+ * so `verifyDivRem` compares `Uint` values directly and needs no bound on
+ * the operands. `verifyDiv` subtracts in `Field` and relies on the wrap
+ * landing outside `Uint<64>`, see its `@dev`.
  *
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
@@ -168,7 +169,7 @@ module Uint64 {
    * `a / b`.
    *
    * @dev `remainder < b` bounds the remainder, and
-   * `quotient * b + remainder == a`, a `Uint<129>` comparison, then fixes
+   * `quotient * b + remainder == a`, a `Uint<128>` comparison, then fixes
    * the quotient.
    *
    * @constraints k=9, rows=163
@@ -285,7 +286,7 @@ module Uint64 {
    * @dev `root * root <= n` rejects an overestimate and
    * `(root + 1) * (root + 1) > n` an underestimate. The root is a `Uint<32>`
    * because the square root of any `Uint<64>` fits one, so the squares are a
-   * `Uint<64>` and a `Uint<66>`, exact.
+   * `Uint<64>` and a `Uint<65>`, exact.
    *
    * @constraints k=9, rows=106
    *
