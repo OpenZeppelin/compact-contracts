@@ -253,8 +253,8 @@ const burnAs = async (
     seed,
   );
 
-/** Seizes as `sk`. */
-const seizeAs = (
+/** Seizes as `sk`, with {@link mintAs}'s allow-path default for the recovery account. */
+const seizeAs = async (
   targetPk: Identifier,
   recoveryPk: Identifier,
   note: Note,
@@ -263,6 +263,7 @@ const seizeAs = (
   seed: Uint8Array,
   auditKey: JubjubPoint = AUDIT_KEY,
   recoveryEncPk: JubjubPoint = ENC_PK,
+  recoveryAllowPath?: MerkleTreePathEntry[],
 ): Promise<Note> =>
   token.seize(
     targetPk,
@@ -270,6 +271,7 @@ const seizeAs = (
     recoveryEncPk,
     note,
     path,
+    recoveryAllowPath ?? (await token.defaultAllowPathOf(recoveryPk)),
     auditKey,
     sk,
     seed,
@@ -1416,7 +1418,7 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
     },
   );
 
-  it("should seize a removed account's note", async () => {
+  it("should seize a removed account's note to a listed recovery account", async () => {
     await token.disallow(ALICE, await token.allowPathOf(ALICE), ISSUER_SK);
 
     const seized = await seizeAs(
@@ -1687,10 +1689,14 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
   beforeEach(async () => {
     token = await deployAs(ISSUER_SK);
     note = await issue(ALICE, 100n);
+    await token.allow(CAROL, ISSUER_SK);
   });
 
   /** Seizes alice's `note` to `recoveryPk` as the issuer. */
-  const seizeTo = async (recoveryPk: Identifier): Promise<Note> =>
+  const seizeTo = async (
+    recoveryPk: Identifier,
+    recoveryAllowPath?: MerkleTreePathEntry[],
+  ): Promise<Note> =>
     seizeAs(
       ALICE,
       recoveryPk,
@@ -1698,9 +1704,52 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
       await token.pathOf(note, ALICE),
       ISSUER_SK,
       freshSeed(),
+      AUDIT_KEY,
+      ENC_PK,
+      recoveryAllowPath,
     );
 
-  // Carol is not listed: the recovery account skips the allowlist.
+  it('should not seize to an unlisted recovery account and leave the ledger unchanged', async () => {
+    const before = [await cells(), await listCells()];
+
+    await expectRejection(
+      seizeTo(preset.deriveIdentifier(NOTE_SALT, secretKey('DAVE'))),
+      ERR.notAllowed,
+    );
+    expect([await cells(), await listCells()]).toStrictEqual(before);
+    expect(await isSpent(note)).toBe(false);
+  });
+
+  it.each([
+    { label: 'its earlier path', stale: true },
+    { label: 'an all-zero path', stale: false },
+  ])(
+    'should not seize to a removed recovery account on $label and leave the ledger unchanged',
+    async ({ stale }) => {
+      const earlier = await token.allowPathOf(CAROL);
+      await token.disallow(CAROL, earlier, ISSUER_SK);
+      const before = [await cells(), await listCells()];
+
+      await expectRejection(
+        seizeTo(CAROL, stale ? earlier : undefined),
+        ERR.notAllowed,
+      );
+      expect([await cells(), await listCells()]).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it("should not seize with a path that proves another account's leaf", async () => {
+    const before = [await cells(), await listCells()];
+
+    await expectRejection(
+      seizeTo(CAROL, await token.allowPathOf(BOB)),
+      ERR.notAllowed,
+    );
+    expect([await cells(), await listCells()]).toStrictEqual(before);
+    expect(await isSpent(note)).toBe(false);
+  });
+
   it('should spend the note and mint its whole value to the recovery account', async () => {
     const seized = await seizeTo(CAROL);
 
@@ -1724,26 +1773,8 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     );
   });
 
-  it('should not let an unlisted recovery account transfer or burn the seized note', async () => {
+  it('should let the recovery account spend the seized note', async () => {
     const seized = await seizeTo(CAROL);
-    const path = await token.pathOf(seized, CAROL);
-    const before = [await cells(), await listCells()];
-
-    await expectRejection(
-      transferAs(BOB, 40n, seized, path, CAROL_SK, freshSeed()),
-      ERR.notAllowed,
-    );
-    await expectRejection(
-      burnAs(40n, seized, path, CAROL_SK, freshSeed()),
-      ERR.notAllowed,
-    );
-    expect([await cells(), await listCells()]).toStrictEqual(before);
-    expect(await isSpent(seized)).toBe(false);
-  });
-
-  it('should let the recovery account spend the seized note once listed', async () => {
-    const seized = await seizeTo(CAROL);
-    await token.allow(CAROL, ISSUER_SK);
 
     const change = await burnAs(
       40n,
@@ -1840,7 +1871,6 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     expect(await token.readAuditRecord(newest, AUDIT_SCALAR)).toStrictEqual(
       openingOf(seized, CAROL),
     );
-    await token.allow(CAROL, ISSUER_SK);
     await burnAs(
       100n,
       seized,
@@ -2129,10 +2159,7 @@ describe('CustodialConfidentialNoteFungibleToken: audit records', () => {
       }
       default:
         return [
-          [
-            await seizeAs(ALICE, CAROL, note, path, ISSUER_SK, freshSeed()),
-            CAROL,
-          ],
+          [await seizeAs(ALICE, BOB, note, path, ISSUER_SK, freshSeed()), BOB],
         ];
     }
   };
@@ -2322,6 +2349,7 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
   });
 
   it('should add one entry on seize that opens to the new note under the recovery scalar', async () => {
+    await token.allow(CAROL, ISSUER_SK);
     const seized = await seizeAs(
       ALICE,
       CAROL,
@@ -2530,12 +2558,27 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       },
     },
     {
+      label: 'a seize to an unlisted recovery account',
+      err: ERR.notAllowed,
+      call: async () =>
+        seizeAs(
+          ALICE,
+          CAROL,
+          note,
+          await token.pathOf(note, ALICE),
+          ISSUER_SK,
+          freshSeed(),
+          AUDIT_KEY,
+          CAROL_ENC,
+        ),
+    },
+    {
       label: 'a seize to the identity key',
       err: ERR.identityEncPk,
       call: async () =>
         seizeAs(
           ALICE,
-          CAROL,
+          BOB,
           note,
           await token.pathOf(note, ALICE),
           ISSUER_SK,
@@ -2606,7 +2649,7 @@ describe('CustodialConfidentialNoteFungibleToken: an unregistered audit key', ()
     {
       circuit: 'seize',
       call: (path, key) =>
-        seizeAs(ALICE, CAROL, note, path, ISSUER_SK, freshSeed(), key),
+        seizeAs(ALICE, BOB, note, path, ISSUER_SK, freshSeed(), key),
     },
   ];
 

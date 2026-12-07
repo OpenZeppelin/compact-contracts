@@ -346,9 +346,10 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     });
   });
 
-  it('should let the issuer seize a note to a recovery account', async () => {
+  it('should let the issuer seize a note to a listed recovery account', async () => {
     const note = await mintTo(ALICE);
     const path = await pathOf(note, ALICE);
+    await ex.circuits.impure.allow(BOB);
 
     const seized = await ex.circuits.impure.seize(
       ALICE,
@@ -356,6 +357,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       ENC_PK,
       note,
       path,
+      await allowPathOf(BOB),
       AUDIT_KEY,
     );
 

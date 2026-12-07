@@ -14,11 +14,11 @@
  * next to its id. What the core publishes per note is the core suite's claim.
  * Each allowlist check publishes one root and never the checked account or its
  * leaf: `mint` checks the recipient, `transfer` the caller and the recipient,
- * `burn` the caller. A spend reads the blocked set only under its own
- * nullifier. Every new note adds one encrypted record under the audit key the
- * caller passed, which is public, and no owner, value or nonce in the clear.
- * Every new note also adds one delivery entry, carrying no owner, key, value
- * or nonce in the clear.
+ * `burn` the caller, `seize` the recovery account. A spend reads the blocked
+ * set only under its own nullifier. Every new note adds one encrypted record
+ * under the audit key the caller passed, which is public, and no owner, value
+ * or nonce in the clear. Every new note also adds one delivery entry, carrying
+ * no owner, key, value or nonce in the clear.
  *
  * Everything above the published-transaction block runs dry. That block runs
  * live and scans the transaction as the indexer stored it.
@@ -87,6 +87,7 @@ const SUCCESSOR = preset.deriveIdentifier(ISSUER_SALT, SUCCESSOR_SK);
 const ALICE = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
 const BOB = preset.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
 const CAROL = preset.deriveIdentifier(NOTE_SALT, secretKey('CAROL'));
+const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
 /** The key a probe delivers change to; `ENC_PK` takes every other note. */
 const CALLER_ENC_PK = ecMulGenerator(777666555444333n);
@@ -136,7 +137,7 @@ class Probe {
 
   static async create(
     issuerSk: Uint8Array = ISSUER_SK,
-    listed: Identifier[] = [ALICE, BOB],
+    listed: Identifier[] = [ALICE, BOB, RECOVERY],
   ): Promise<Probe> {
     const probe = new Probe(issuerSk);
     await probe.manager.init();
@@ -242,6 +243,7 @@ class Probe {
         ENC_PK,
         note,
         path,
+        this.allowPathOf(recoveryPk),
         AUDIT_KEY,
         this.secretKey,
         SEED,
@@ -759,6 +761,13 @@ describe.skipIf(isLiveBackend())(
           return [probe, (await probe.transfer(BOB, 30n, note))[1]];
         },
       },
+      {
+        circuit: 'seize',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.seize(note, BOB))[1]];
+        },
+      },
     ])(
       'should publish an allowlist root and neither the recipient nor its leaf in a $circuit',
       async ({ call }) => {
@@ -830,6 +839,15 @@ describe.skipIf(isLiveBackend())(
           return [probe, (await probe.burn(30n, note))[1]];
         },
       },
+      {
+        circuit: 'seize',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.seize(note, BOB))[1]];
+        },
+      },
     ])(
       'should publish the current allowlist root $times in a $circuit',
       async ({ call, reads }) => {
@@ -897,8 +915,6 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'CustodialConfidentialNoteFungibleToken privacy: the audit records and seize',
   () => {
-    const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
-
     // Above 2^64, so no cell index, tree index or counter shares an encoding.
     const HELD = 10n ** 21n + 1n;
     const SENT = 3n * 10n ** 20n;
@@ -1061,8 +1077,6 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'CustodialConfidentialNoteFungibleToken privacy: the delivery feed',
   () => {
-    const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
-
     // Above 2^64, so no cell index, tree index or counter shares an encoding.
     const HELD = 10n ** 21n + 1n;
     const SENT = 3n * 10n ** 20n;

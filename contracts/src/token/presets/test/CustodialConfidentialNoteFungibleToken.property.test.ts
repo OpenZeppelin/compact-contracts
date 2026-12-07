@@ -478,8 +478,8 @@ describe(
       },
     );
 
-    // Only `seize` gives a note to a never-listed account: the unit suite's
-    // seize cases cover it.
+    // Every circuit that creates a note checks its owner, so no holder was
+    // never listed.
     const HOLDER_STATES = ['listed', 'removed', 'relisted'] as const;
 
     it.each(HOLDER_STATES)(

@@ -116,10 +116,10 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
  * Each method is a thin pass-through to the mock's matching circuit, with the
  * same parameters in the same order. The caller's secret and the seed are
  * arguments: a spec acts as any secret by passing it. A spend takes the note
- * and its path entries, see {@link pathOf}. `mint` and `transfer` take the
- * recipient's allowlist path, see {@link allowPathOf}, and `transfer` and
- * `burn` the caller's, see {@link defaultCallerAllowPathOf}. Nothing
- * registers an auditor: a spec calls {@link addAuditor} in its setup.
+ * and its path entries, see {@link pathOf}. `mint`, `transfer` and `seize`
+ * take the recipient's allowlist path, see {@link allowPathOf}, and
+ * `transfer` and `burn` the caller's, see {@link defaultCallerAllowPathOf}.
+ * Nothing registers an auditor: a spec calls {@link addAuditor} in its setup.
  */
 export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialConfidentialNoteFungibleTokenSimulatorBase {
   /**
@@ -248,7 +248,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
 
   /**
    * Spends `targetPk`'s `note` with no signature from it and mints its value
-   * to `recoveryPk`. Gated by the issuer secret.
+   * to the listed `recoveryPk`. Gated by the issuer secret.
    */
   public seize(
     targetPk: Identifier,
@@ -256,6 +256,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     recoveryEncPk: JubjubPoint,
     note: Note,
     path: MerkleTreePathEntry[],
+    recoveryAllowPath: MerkleTreePathEntry[],
     auditKey: JubjubPoint,
     secretKey: Uint8Array,
     secretSeed: Uint8Array,
@@ -266,6 +267,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       recoveryEncPk,
       note,
       path,
+      recoveryAllowPath,
       auditKey,
       secretKey,
       secretSeed,

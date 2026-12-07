@@ -184,8 +184,8 @@ export circuit burn(
 
 /**
  * @description Spends `targetPk`'s `note` with no signature from its owner
- * and mints its value to `recoveryPk`. Issuer only. Reads `wit_SecretKey`
- * and `wit_Seed`.
+ * and mints its value to the listed `recoveryPk`. Issuer only. Reads
+ * `wit_SecretKey` and `wit_Seed`.
  *
  * @param {Either<Bytes<32>, ContractAddress>} targetPk - The owner key the
  * note is committed to.
@@ -196,6 +196,8 @@ export circuit burn(
  * @param {Token_Note} note - The note to take.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the note's commitment.
+ * @param {Vector<32, MerkleTreePathEntry>} recoveryAllowPath - The allowlist
+ * path entries of the recovery account's leaf.
  * @param {JubjubPoint} auditKey - The auditor key the new note is recorded to.
  * @return {Token_Note} - The note minted to `recoveryPk`.
  */
@@ -205,10 +207,12 @@ export circuit seize(
   recoveryEncPk: JubjubPoint,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  recoveryAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
 ): Token_Note {
   return Token_seize(
-    targetPk, recoveryPk, recoveryEncPk, note, path, auditKey, wit_SecretKey(), wit_Seed()
+    targetPk, recoveryPk, recoveryEncPk, note, path, recoveryAllowPath, auditKey,
+    wit_SecretKey(), wit_Seed()
   );
 }
 

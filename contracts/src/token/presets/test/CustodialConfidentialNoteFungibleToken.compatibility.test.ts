@@ -595,6 +595,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         { name: 'recoveryEncPk', type: JUBJUB_POINT },
         { name: 'note', type: NOTE_TYPE },
         { name: 'path', type: PATH },
+        { name: 'recoveryAllowPath', type: PATH },
         { name: 'auditKey', type: JUBJUB_POINT },
         { name: 'secretKey', type: BYTES_32 },
         { name: 'secretSeed', type: BYTES_32 },

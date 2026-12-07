@@ -15,8 +15,8 @@
  *                                  Each also reads whether that nullifier is
  *                                  blocked.
  *   `seize`                        also pins the seized note's nullifier.
- *   `mint`, `transfer`, `burn`     pin "allowlist root in history", `transfer`
- *                                  once per account it checks.
+ *   `mint`, `transfer`, `burn`,    pin "allowlist root in history", `transfer`
+ *   `seize`                        once per account it checks.
  *   `mint`, `transfer`, `burn`,    pin `_auditTrails.member(auditKey)`.
  *   `seize`                        Each record pushed pins nothing.
  *   `mint`, `transfer`, `burn`,    push one delivery per new note, reading
@@ -92,7 +92,7 @@ const NOTE_KEYS: Readonly<Record<Holder, Identifier>> = {
 /** An account listed only by the cases that race the allowlist. */
 const CAROL = preset.deriveIdentifier(NOTE_SALT, labelledSecret('carol'));
 
-/** The account a seize mints to. Never listed: `seize` skips the allowlist. */
+/** The listed account a seize mints to. */
 const RECOVERY = preset.deriveIdentifier(NOTE_SALT, labelledSecret('recovery'));
 
 /** Registered only by the cases that race the registry. */
@@ -399,6 +399,7 @@ describe.skipIf(isLiveBackend())(
                   ENC_PK,
                   note,
                   path,
+                  await allowPathOf(RECOVERY),
                   AUDIT_KEY,
                   ISSUER_SK,
                   freshSeed(),
@@ -423,11 +424,11 @@ describe.skipIf(isLiveBackend())(
           1n,
         ],
       });
-      for (const holder of ['alice', 'bob'] as const) {
+      for (const account of [NOTE_KEYS.alice, NOTE_KEYS.bob, RECOVERY]) {
         await harness.apply({
           actor: 'issuer',
           circuitId: 'allow',
-          args: [NOTE_KEYS[holder], ISSUER_SK],
+          args: [account, ISSUER_SK],
         });
       }
       await harness.apply({
@@ -526,7 +527,7 @@ describe.skipIf(isLiveBackend())(
 
     // Carol is a third account, so the abort comes from the root reset and
     // not from the caller's or the recipient's own removal.
-    it.each(['mint', 'transfer', 'burn'] as const)(
+    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
       'should not let an in-flight %s land after a disallow',
       async (operation) => {
         await harness.apply({
@@ -555,7 +556,7 @@ describe.skipIf(isLiveBackend())(
       },
     );
 
-    it("should let an in-flight seize of a note land after its owner's disallow", async () => {
+    it("should not let an in-flight seize of a note land after its owner's disallow", async () => {
       const note = await arm('alice');
 
       const verdict = await race(
@@ -572,17 +573,20 @@ describe.skipIf(isLiveBackend())(
         await callFor('seize', 1, 'alice', note),
       );
 
-      expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+      expect(verdict).toStrictEqual({
+        outcome: 'second-rejected',
+        reason: REASON.rootReset,
+      });
       const state = await view();
       expect(state.Token__nullifiers.member(preset.nullifierOf(note))).toBe(
-        true,
+        false,
       );
       expect(state.Token__members.member(preset.leafOf(NOTE_KEYS.alice))).toBe(
         false,
       );
     });
 
-    it.each(['mint', 'transfer', 'burn'] as const)(
+    it.each(['mint', 'transfer', 'burn', 'seize'] as const)(
       'should let an in-flight %s land after an allow',
       async (operation) => {
         const note = operation === 'mint' ? undefined : await arm('alice');

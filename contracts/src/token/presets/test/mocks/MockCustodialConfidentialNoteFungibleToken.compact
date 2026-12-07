@@ -115,12 +115,14 @@ export circuit seize(
   recoveryEncPk: JubjubPoint,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  recoveryAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): Token_Note {
   return Token_seize(
-    targetPk, recoveryPk, recoveryEncPk, note, path, auditKey, secretKey, secretSeed
+    targetPk, recoveryPk, recoveryEncPk, note, path, recoveryAllowPath, auditKey, secretKey,
+    secretSeed
   );
 }
 
