@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes the Uint256 module's circuits so they can be driven from off-chain
+// tests. DO NOT deploy or use this contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { DivRem, Uint256 } from "../../Uint256";
+
+import "../../Uint256" prefix Uint256_;
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export {
+  Uint256_fromUint128, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
+  Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulWide, Uint256_verifyMulWide,
+  Uint256_mul, Uint256_verifyMul, Uint256_verifyDivRem, Uint256_verifySqrt
+};
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit fromUint128(x: Uint<128>): Uint256 {
+  _invocations.increment(1);
+  return Uint256_fromUint128(x);
+}
+
+export circuit isZero(x: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_isZero(x);
+}
+
+export circuit eq(a: Uint256, b: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_eq(a, b);
+}
+
+export circuit lt(a: Uint256, b: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_lt(a, b);
+}
+
+export circuit lte(a: Uint256, b: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_lte(a, b);
+}
+
+export circuit gt(a: Uint256, b: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_gt(a, b);
+}
+
+export circuit gte(a: Uint256, b: Uint256): Boolean {
+  _invocations.increment(1);
+  return Uint256_gte(a, b);
+}
+
+export circuit min(a: Uint256, b: Uint256): Uint256 {
+  _invocations.increment(1);
+  return Uint256_min(a, b);
+}
+
+export circuit max(a: Uint256, b: Uint256): Uint256 {
+  _invocations.increment(1);
+  return Uint256_max(a, b);
+}
+
+export circuit add(a: Uint256, b: Uint256): Uint256 {
+  _invocations.increment(1);
+  return Uint256_add(a, b);
+}
+
+export circuit sub(a: Uint256, b: Uint256): Uint256 {
+  _invocations.increment(1);
+  return Uint256_sub(a, b);
+}
+
+export circuit mulWide(a: Uint<128>, b: Uint<128>): Uint256 {
+  _invocations.increment(1);
+  return Uint256_mulWide(a, b);
+}
+
+export circuit verifyMulWide(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
+  _invocations.increment(1);
+  Uint256_verifyMulWide(a, b, product);
+}
+
+export circuit mul(a: Uint256, b: Uint256): Uint256 {
+  _invocations.increment(1);
+  return Uint256_mul(a, b);
+}
+
+export circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
+  _invocations.increment(1);
+  Uint256_verifyMul(a, b, product);
+}
+
+export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
+  _invocations.increment(1);
+  Uint256_verifyDivRem(a, b, result);
+}
+
+export circuit verifySqrt(n: Uint256, root: Uint<128>, square: Uint256): [] {
+  _invocations.increment(1);
+  Uint256_verifySqrt(n, root, square);
+}
