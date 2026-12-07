@@ -14,7 +14,7 @@ pragma language_version >= 0.28.0;
  * operational secret is held off-chain by the deployer; losing it is
  * equivalent to loss of a hot-wallet key. Two forwarders bound to the
  * same parent with different operational secrets produce different
- * commitments and are unlinkable on-chain.
+ * commitments, so the ledger does not link them.
  *
  * @notice Each forwarder is bound to a single parent at deploy. To
  * change the parent, deploy a new forwarder; the old one remains
@@ -54,7 +54,8 @@ export circuit deposit(coin: ShieldedCoinInfo): [] {
  * @description Spends a previously-deposited shielded coin to the parent,
  * a coin public key. The caller proves knowledge of `(parent, opSecret)`
  * matching the stored commitment; the coin is sent as a shielded note, so the
- * parent stays hidden on-chain. If the input coin's value exceeds `value`,
+ * parent stays hidden from anyone who holds no deposited coin (see the
+ * `ForwarderPrivate` module notice). If the input coin's value exceeds `value`,
  * change is re-emitted back to the contract for future drains.
  *
  * The parent is a `ZswapCoinPublicKey`, never a `ContractAddress`: a shielded

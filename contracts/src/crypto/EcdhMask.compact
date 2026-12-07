@@ -65,6 +65,7 @@ pragma language_version >= 0.28.0;
  * recompute, so `ct = value + mask` opens trivially. `crypto/Ecdh.deriveShared`
  * rejects both, and `encrypt` reaches them only through it; that module's
  * weak-inputs note carries the full argument.
+ * The identity's representation and point equality are as in `crypto/ElGamal`.
  *
  * @dev Integrity. The pad is malleable and NO authentication is added here. This
  * is safe in the intended on-chain use, where the ciphertext is computed

@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (breaking)
 
+- `ConfidentialFungibleToken.clearMemos` returns the caller's account id, so a composing contract can gate on it like the other caller-authenticating circuits (#1105)
+- `NativeShieldedStatelessTreasury` takes `Recipient` and `RecipientKind` from `multisig/RecipientTypes` instead of `ProposalManager`, dropping the unused `_nextProposalId` and `_proposals` from its state, so ledger slot indices change and fresh deploys only. Implementing contracts name `execute`'s recipient `NativeShieldedStatelessTreasury_Recipient` rather than `NativeShieldedStatelessTreasury_Proposal_Recipient` (#1197)
+- `ProposalManager`: `Proposal` stores the lifecycle stage in `status: ProposalStatus` and the deadline in `expiry: Uint<64>` instead of overlaying both in `state`, so an executed or cancelled proposal keeps its expiry. `_createProposal` no longer rejects an expiry in the former reserved range (#1193)
+- `ShieldedAccessControl`: revoking or renouncing a `(role, accountCommitment)` pairing that was never granted fails with `ShieldedAccessControl: role was never granted`, so a nullifier can only exist for a granted pairing (#1116)
+- `ShieldedTreasury._send` and `UnshieldedTreasury._send` reject the contract's own address as recipient with `ShieldedTreasury: self-send` / `UnshieldedTreasury: self-send` (#1177, #1182)
 - Upgrade the Compact toolchain and Midnight dependencies:
   - compiler `0.34.0` → `0.36.0` (language `0.28.0`, ZKIR v3 only)
   - `@midnight-ntwrk/compact-runtime` `0.19.0` → `0.21.0`
@@ -34,10 +39,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ConfidentialNoteFungibleToken<#depth, T>` is note machinery only: the owner key type `T` is an import generic, and the module holds no identity, no setup and no witness. `initialize`, `derivePk`, `_spenderPk` and `_inputNote` are removed, with `_isInitialized`, `_instanceSalt` and the four witnesses. The gated `transfer` and `burn` and the caller-built-note `_transfer` and `_burn` give way to `_transfer(spenderPk, recipientPk, value, note, path, secretSeed)` and `_burn(spenderPk, value, note, path, secretSeed)`, and `_consumeNote` is `_consumeNote(note, ownerPk, path)`: a spend takes its input note and Merkle path as arguments, and a wrong note, key or path fails with `ConfidentialNoteFungibleToken: input root not recognized`. `Note`, `commitOf`, `nullifierOf` and `issuedTagOf` move to the new `token/utils/ConfidentialNoteFungibleTokenUtils`. `_mint`, `_burn` and `_transfer` expand their default nonces from the `secretSeed` argument through `PrfExpand`, and a zero seed fails with `ConfidentialNoteFungibleToken: zero seed`. The note commitment is a `HashCommitment`, so every commitment changes, while nullifiers and issued tags do not. Ledger layout changes, so fresh deploys only (#1244)
 - `ConfidentialNoteFungibleTokenDelivery._deliver(encPk, value, nonce, slot, secretSeed)` expands its ephemeral from `secretSeed` through `PrfExpand`, bound to the nonce, the key and the value, in place of `wit_ConfidentialNoteDeliveryRandomness`. A zero seed fails with `ConfidentialNoteFungibleTokenDelivery: zero seed`. The `Delivery` entry format is unchanged (#1244)
 
+### Changed
+
+- `ConfidentialFungibleToken`: `allowance` builds its absent-pair entry from `ecMulGenerator(0)` instead of `constructJubjubPoint(0, 1)`, matching the identity guards in `Ecdh` (#1136)
+- `ConfidentialFungibleToken`: `allowance` and `isRegistered` require an initialized contract (#1195)
+- `ConfidentialFungibleToken`: `transferFrom` and `_burnFrom` reject an escrow whose owner or spender is unregistered as `owner not registered` / `spender not registered` (#1165)
+- `ShieldedTreasury`: `_deposit` rejects a zero-value coin as `zero value` (#1200)
+
 ### Removed
 
 - **Breaking:** Remove the key witnesses `wit_OwnableSK`, `wit_AccessControlSK`, `wit_secretKey`, `wit_FungibleTokenSK`, `wit_NonFungibleTokenSK`, `wit_MultiTokenSK` and `wit_ConfidentialTokenSK`. Each module takes the caller as an argument. (#1243)
 - **Breaking:** Remove `computeAccountId` from `Utils`, `ShieldedAccessControl` and `ConfidentialFungibleToken`. `AuthPrfPseudonym.deriveIdentifier(salt, secretKey)` replaces it. (#1243)
+- **Breaking:** Remove `ProposalManager.executedState` and `cancelledState`. `Proposal.status` holds the stage they encoded. (#1193)
 
 ### Known issues
 
@@ -61,6 +74,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Compile each module into its own artifact subtree, mirroring `src/` (`artifacts/token/test/mocks/MockFungibleToken/`), and cache each `compile:*` task on that subtree alone. The tasks shared `artifacts/**` as their turbo output, so one task's cache pack or restore truncated ZK keys a sibling was still writing. The aggregate `compile` script, which recompiled `access`, `security`, `token` and `utils` a second time, is removed. The `compile:*` scripts pin the toolchain CI installs (`+0.34.0`), so the cache key carries the compiler version, and clear their subtree first, so a deleted source leaves no orphan in the cache. Fixes #675.
+
+## 0.4.0 (2026-11-04)
+
+### Changed
+
+- **Breaking:** Move `Recipient` and `RecipientKind` into the new types-only `multisig/RecipientTypes` module (#1197)
+  - `ProposalManager` re-exports both types, so `Proposal_Recipient` and `Proposal_RecipientKind` are unchanged for its consumers
+  - `ShieldedMultiSigV2` imports `RecipientTypes` instead of `ProposalManager`, dropping the unused `_nextProposalId` and `_proposals` from its state. Ledger slot indices change, so fresh deploys only.
+  - `ShieldedMultiSigV2` exports `Recipient` and `RecipientKind`; implementing contracts name `execute`'s recipient `ShieldedMultiSigV2_Recipient` rather than `ShieldedMultiSigV2_Proposal_Recipient`
+- **Breaking:** `ProposalManager`: `Proposal` stores the lifecycle stage in `status: ProposalStatus` and the deadline in `expiry: Uint<64>` instead of overlaying both in `state`, so an executed or cancelled proposal keeps its expiry. `_createProposal` no longer rejects an expiry in the former reserved range (#1193)
+- **Breaking:** `ShieldedAccessControl`: revoking or renouncing a `(role, accountId)` pairing that was never granted reverts with `role was never granted`, so a nullifier can only exist for a granted pairing (#1116)
+- `ConfidentialFungibleToken`: `allowance` and `isRegistered` require an initialized contract (#1195)
+- `ConfidentialFungibleToken`: `transferFrom` and `_burnFrom` reject an escrow whose owner or spender is unregistered as `owner not registered` / `spender not registered` (#1165)
+- `ShieldedTreasury`: `_deposit` rejects a zero-value coin as `zero value` (#1200)
+- `EcdhMask.decrypt` rejects a ciphertext whose ephemeral is the id point (#1077)
+- **Breaking:** `ShieldedTreasury._send` rejects self as recipient (#1177)
+- **Breaking:** `UnshieldedTreasury._send` rejects the contract's own address as recipient with `UnshieldedTreasury: self-send`. A self-addressed send is auto-received, so the funds stayed held while the tracked balance dropped and `_send` could no longer reach them. (#1182)
+
+### Removed
+
+- `ProposalManager.executedState` and `cancelledState` (#1193)
 
 ## 0.5.0-alpha.1 (2026-10-13)
 

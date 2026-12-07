@@ -151,8 +151,6 @@ module MultiToken {
   /**
    * @description Initializes the contract by setting the base URI for all tokens.
    *
-   * @constraints k=7, rows=71
-   *
    * Requirements:
    *
    * - Must be called in the contract's constructor.

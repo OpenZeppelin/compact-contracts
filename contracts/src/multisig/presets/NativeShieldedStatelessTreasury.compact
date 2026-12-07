@@ -13,8 +13,8 @@ pragma language_version >= 0.28.0;
  *
  * Composes `Secp256k1EcdsaMultisig` (signer commitments, approval checks),
  * `ShieldedTreasuryStateless` as `Treasury_` (deposit and send, no coin
- * state on the ledger) and `ProposalManager` as `Proposal_` for its
- * `Recipient` and `RecipientKind` types alone.
+ * state on the ledger) and `RecipientTypes` for the `Recipient` and
+ * `RecipientKind` types.
  *
  * @dev Notation:
  * - `H<T>(...)`: `persistentHash<T>` (SHA-256) over the Compact encoding of
@@ -99,6 +99,13 @@ pragma language_version >= 0.28.0;
  *   the coin's data, so whoever knows a held coin can link its receive to
  *   its later spend. The change coin's nonce derives from the spent coin's,
  *   so that observer can follow the change too.
+ * - Depositor tracing: keeping coin data off the ledger hides balances from
+ *   the public, not from a depositor. Whoever knows a deposited coin can find
+ *   the `execute` that spends it, recover the amount sent, test candidate
+ *   recipients against the sent coin's commitment, and derive the change
+ *   coin, so every later spend descending from that change and the balance it
+ *   carries are traceable by that depositor. See `ShieldedTreasuryStateless`
+ *   for the derivation.
  *
  * @notice Security:
  * - Digest binding: the `Execute` struct binds its type hash, `self`,
@@ -140,10 +147,10 @@ pragma language_version >= 0.28.0;
  *
  * @notice Scope:
  * Deposit and send only. No mint, no burn, no unshielded rail, and no
- * on-chain proposal: `ProposalManager` is imported for `Proposal_Recipient`
- * and `Proposal_RecipientKind` only, while its `_proposals` map and
- * `_nextProposalId` are allocated by the import and never written. `execute`
- * checks `to.kind` itself rather than calling `toShieldedRecipient`. Coins
+ * on-chain proposal: the recipient types come from `RecipientTypes`, which
+ * holds no ledger state, so no `_proposals` map or `_nextProposalId` is
+ * allocated. `execute` checks `to.kind` itself rather than calling
+ * `ProposalManager.toShieldedRecipient`. Coins
  * the treasury holds are ordinary Zswap coins it neither tracks nor
  * restricts.
  *
@@ -174,7 +181,7 @@ pragma language_version >= 0.28.0;
  * - On-chain balances: swap `ShieldedTreasuryStateless` for
  *   `ShieldedTreasury` to get one merged UTXO per color and cumulative
  *   totals, both published.
- * - Unshielded rail: pair `Proposal_toUnshieldedRecipient` with
+ * - Unshielded rail: pair `ProposalManager.toUnshieldedRecipient` with
  *   `UnshieldedTreasury`; this preset wires only the shielded one.
  * - Other thresholds: import at another `t` (see Parameterization).
  * - Proposal lifecycle: wire in the rest of `ProposalManager` for on-chain
@@ -187,13 +194,11 @@ module NativeShieldedStatelessTreasury<#t> {
   import "../Secp256k1EcdsaMultisig"<t> prefix Secp256k1EcdsaMultisig_;
   import "../../crypto/Eip712" prefix Eip712_;
   import "../../utils/EvmAbi" prefix EvmAbi_;
-  import "../ProposalManager" prefix Proposal_;
+  import "../RecipientTypes";
   import "../ShieldedTreasuryStateless" prefix Treasury_;
 
-  // Implementing contracts need this for the re-exported `execute` signature.
-  // Importing `ProposalManager` again instead would give them a second,
-  // unwritten copy of its state.
-  export { Proposal_Recipient };
+  // Implementing contracts need these for the re-exported `execute` signature.
+  export { Recipient, RecipientKind };
 
   /**
    * @description Signature replay counter. `execute` reads it into its
@@ -307,7 +312,8 @@ module NativeShieldedStatelessTreasury<#t> {
    *
    * No access control which allows anyone to deposit. The coin is claimed at the
    * protocol level through receiveShielded. No coin data is stored on the
-   * public ledger, preserving full balance privacy.
+   * public ledger, so no balance is readable from it; a depositor can still
+   * follow the coin they deposited (see the module notice).
    *
    * The operator discovers the coin's Merkle tree index by subscribing
    * to ZswapOutput events via the indexer, filtering by contract address,
@@ -350,7 +356,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * - `to.kind` must be `ShieldedUser`.
    * - Coin value must be >= amount.
    *
-   * @param {Proposal_Recipient} to - The recipient.
+   * @param {Recipient} to - The recipient.
    * @param {Uint<128>} amount - The amount to send.
    * @param {QualifiedShieldedCoinInfo} coin - The coin to spend (from operator's pool).
    * @param {Vector<t, Secp256k1Point>} pubkeys - Public keys of approving signers.
@@ -359,7 +365,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * @returns {ShieldedSendResult} The send result including any change.
    */
   export circuit execute(
-    to: Proposal_Recipient,
+    to: Recipient,
     amount: Uint<128>,
     coin: QualifiedShieldedCoinInfo,
     pubkeys: Vector<t, Secp256k1Point>,
@@ -386,7 +392,7 @@ module NativeShieldedStatelessTreasury<#t> {
     Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
 
     assert(
-      to.kind == Proposal_RecipientKind.ShieldedUser,
+      to.kind == RecipientKind.ShieldedUser,
       "NativeShieldedStatelessTreasury: recipient must be a coin public key"
     );
     const recipient = left<ZswapCoinPublicKey, ContractAddress>(

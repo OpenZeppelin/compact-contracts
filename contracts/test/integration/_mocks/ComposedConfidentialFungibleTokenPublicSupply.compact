@@ -102,7 +102,7 @@ export circuit sweep(): Bytes<32> {
   );
 }
 
-export circuit clearMemos(expectedEpoch: Uint<64>): [] {
+export circuit clearMemos(expectedEpoch: Uint<64>): Bytes<32> {
   return Token_clearMemos(
     AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()),
     expectedEpoch

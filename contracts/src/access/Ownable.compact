@@ -98,8 +98,6 @@ module Ownable {
    * @description Initializes the contract by setting the `initialOwner`.
    * This must be called in the contract's constructor.
    *
-   * @constraints k=9, rows=284
-   *
    * Requirements:
    *
    * - Contract is not already initialized.
