@@ -18,8 +18,8 @@ pragma language_version >= 0.28.0;
  *   the answer off-chain and passes it as a circuit argument or reads it
  *   from a witness it declares.
  *
- * `mul` returns the full product as a `Uint256`, the 256-bit type declared
- * here and re-exported by the `Uint256` module, and cannot overflow.
+ * `mul` returns the full product as a `Uint256`, the two-limb type declared
+ * here, and cannot overflow.
  * `mulChecked` returns a `Uint<128>` and fails on overflow. It is cheap as it
  * is and has no `verify` form. `rem` has no `verify` form either: a remainder
  * is checked through `verifyDivRem`, which needs the quotient too.
@@ -105,8 +105,8 @@ module Uint128 {
 
   /**
    * @description A 256-bit unsigned integer: `hi * 2^128 + lo`. The result
-   * type of `mul`. The `Uint256` module re-exports it and adds its
-   * arithmetic.
+   * type of `mul`, declared here so that a wider module can import it and
+   * add its arithmetic.
    */
   export struct Uint256 {
     lo: Uint<128>,
