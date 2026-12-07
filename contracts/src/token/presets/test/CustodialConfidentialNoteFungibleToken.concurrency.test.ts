@@ -13,7 +13,7 @@
  *                                  pin the spent note's nullifier. The root
  *                                  they prove against stays in history.
  *                                  Each also reads whether that nullifier is
- *                                  frozen.
+ *                                  blocked.
  *   `seize`                        also pins the seized note's nullifier.
  *   `mint`, `transfer`             pin "allowlist root in history".
  *   `mint`, `transfer`, `burn`,    pin `_auditTrails.member(auditKey)`.
@@ -25,8 +25,8 @@
  * spends conflict only on one note, and nothing else conflicts. Six
  * operations give 36 ordered pairs, doubled where both spend, each asserted
  * against {@link predict}. Every call records to one registered key and
- * nothing in the matrix writes the allowlist, the frozen set or the auditor
- * registry: the cases after it race `allow`, `disallow`, `freeze`,
+ * nothing in the matrix writes the allowlist, the blocked set or the auditor
+ * registry: the cases after it race `allow`, `disallow`, `block`,
  * `addAuditor` and `removeAuditor`.
  */
 
@@ -565,7 +565,7 @@ describe.skipIf(isLiveBackend())(
     );
 
     it.each(['transfer', 'burn'] as const)(
-      'should not let an in-flight %s of a note land after its freeze',
+      'should not let an in-flight %s of a note land after the note is blocked',
       async (operation) => {
         const note = await arm('alice');
 
@@ -573,7 +573,7 @@ describe.skipIf(isLiveBackend())(
           harness,
           {
             actor: 'issuer',
-            circuitId: 'freeze',
+            circuitId: 'block',
             args: [preset.nullifierOf(note), ISSUER_SK],
           },
           await callFor(operation, 1, 'alice', note),

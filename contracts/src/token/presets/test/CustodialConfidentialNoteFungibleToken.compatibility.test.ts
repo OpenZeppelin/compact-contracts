@@ -311,7 +311,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
    * `index` is the slot a client reads and `exported` whether it can. Asserted
    * whole, so an added or removed slot fails too. The preset's salts come
    * first, then the core's seven slots, `Ownable`'s two, `AllowlistPrivate`'s
-   * two, `Freezelist`'s one, the audit module's one and the delivery module's
+   * two, `Blocklist`'s one, the audit module's one and the delivery module's
    * one. Sixteen slots nest: the first in group 0, the rest in group 1.
    */
   it('should keep the pinned ledger layout', () => {
@@ -410,7 +410,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         type: BYTES_32,
       },
       {
-        name: '_frozen',
+        name: '_blocked',
         index: [1, 12],
         exported: true,
         storage: 'Set',
@@ -522,7 +522,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': UNIT,
     },
-    freeze: {
+    block: {
       pure: false,
       proof: true,
       arguments: [
@@ -531,7 +531,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': UNIT,
     },
-    isFrozen: {
+    isBlocked: {
       pure: false,
       proof: true,
       arguments: [{ name: 'nullifier', type: BYTES_32 }],
@@ -634,7 +634,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': UNIT,
     },
-    unfreeze: {
+    unblock: {
       pure: false,
       proof: true,
       arguments: [
@@ -672,8 +672,8 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       burn: true,
       decimals: true,
       disallow: true,
-      freeze: true,
-      isFrozen: true,
+      block: true,
+      isBlocked: true,
       mint: true,
       name: true,
       owner: true,
@@ -682,7 +682,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       symbol: true,
       transfer: true,
       transferOwnership: true,
-      unfreeze: true,
+      unblock: true,
     };
     const pure: Exhaustive<NameOf<PureCircuits>> = {
       commitOf: true,
@@ -720,7 +720,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       Token__commitments: true,
       Token__decimals: true,
       Token__deliveries: true,
-      Token__frozen: true,
+      Token__blocked: true,
       Token__isInitialized: true,
       Token__issuedNonces: true,
       Token__issuerSalt: true,

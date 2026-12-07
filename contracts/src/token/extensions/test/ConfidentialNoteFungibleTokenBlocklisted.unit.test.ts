@@ -2,13 +2,13 @@ import { randomBytes } from 'node:crypto';
 import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
-import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
+import { pureCircuits as composed } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
 import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
-  ConfidentialNoteFungibleTokenFreezableSimulator,
+  ConfidentialNoteFungibleTokenBlocklistedSimulator,
   type Identifier,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenFreezableSimulator.js';
+} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -24,7 +24,7 @@ const bytes32 = (label: string): Uint8Array => {
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
 const ERR = {
-  frozen: 'Freezelist: frozen',
+  blocked: 'MockBlocklisted: note blocked',
   rootNotRecognized: 'ConfidentialNoteFungibleToken: input root not recognized',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
 } as const;
@@ -36,14 +36,14 @@ const ZERO = new Uint8Array(32);
 /** A fresh secret seed, the default for every seed argument. */
 const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
-/** The canonical `_frozen` entry of a nullifier: `left(nf)`, right arm zero. */
-const frozenEntryOf = (nf: Uint8Array): Identifier => ({
+/** The canonical `_blocked` entry of a nullifier: `left(nf)`, right arm zero. */
+const blockedEntryOf = (nf: Uint8Array): Identifier => ({
   is_left: true,
   left: nf,
   right: { bytes: ZERO },
 });
 
-/** The nullifier a `_frozen` entry holds, as hex. Throws on a non-canonical entry. */
+/** The nullifier a `_blocked` entry holds, as hex. Throws on a non-canonical entry. */
 const nullifierIn = (entry: Identifier): string => {
   if (!entry.is_left || entry.right.bytes.some((byte) => byte !== 0)) {
     throw new Error(`not a canonical left entry: ${hex(entry.right.bytes)}`);
@@ -59,7 +59,7 @@ const sortedHex = (set: Iterable<Uint8Array>): string[] =>
 // Composed with the core
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () => {
+describe('ConfidentialNoteFungibleTokenBlocklisted: composed with the core', () => {
   const ALICE_SK = bytes32('ALICE');
   const BOB_SK = bytes32('BOB');
   const RECOVERY_SK = bytes32('RECOVERY');
@@ -67,7 +67,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
   const BOB = composed.deriveIdentifier(NOTE_SALT, BOB_SK);
   const RECOVERY = composed.deriveIdentifier(NOTE_SALT, RECOVERY_SK);
 
-  let token: ConfidentialNoteFungibleTokenFreezableSimulator;
+  let token: ConfidentialNoteFungibleTokenBlocklistedSimulator;
   let note: Note;
 
   /** Every cell the mock publishes, in a form `toStrictEqual` compares. */
@@ -77,7 +77,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       commitments: state.Core__commitments.firstFree(),
       nullifiers: sortedHex(state.Core__nullifiers),
       issuedNonces: state.Core__issuedNonces.size(),
-      frozen: [...state.Freeze__frozen].map(nullifierIn).sort(),
+      blocked: [...state.Blocklist__blocked].map(nullifierIn).sort(),
     };
   };
 
@@ -124,34 +124,34 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       composed.nullifierOf(n),
     );
 
-  const isFrozen = async (n: Note): Promise<boolean> =>
-    (await token.getPublicState()).Freeze__frozen.member(
-      frozenEntryOf(composed.nullifierOf(n)),
+  const isBlocked = async (n: Note): Promise<boolean> =>
+    (await token.getPublicState()).Blocklist__blocked.member(
+      blockedEntryOf(composed.nullifierOf(n)),
     );
 
-  const freezeNote = (n: Note): Promise<[]> =>
-    token._freeze(composed.nullifierOf(n));
+  const blockNote = (n: Note): Promise<[]> =>
+    token._block(composed.nullifierOf(n));
 
   const seize = async (n: Note, targetPk: Identifier = ALICE): Promise<Note> =>
     seizeAt(targetPk, RECOVERY, n, await token.pathOf(n, targetPk));
 
   beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenFreezableSimulator.create();
+    token = await ConfidentialNoteFungibleTokenBlocklistedSimulator.create();
     note = await mint(ALICE, 100n);
     actAs(ALICE_SK);
   });
 
-  describe('a frozen note', () => {
+  describe('a blocked note', () => {
     beforeEach(async () => {
-      await freezeNote(note);
+      await blockNote(note);
     });
 
     it('should hold against its owner and pass to the recovery key through seize', async () => {
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
-      await expectRejection(burn(30n, note, path), ERR.frozen);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.blocked);
+      await expectRejection(burn(30n, note, path), ERR.blocked);
       expect(await cells()).toStrictEqual(before);
 
       const seized = await seizeAt(ALICE, RECOVERY, note, path);
@@ -166,7 +166,7 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.blocked);
       expect(await cells()).toStrictEqual(before);
     });
 
@@ -174,16 +174,16 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
-      await expectRejection(burn(30n, note, path), ERR.frozen);
+      await expectRejection(burn(30n, note, path), ERR.blocked);
       expect(await cells()).toStrictEqual(before);
     });
 
-    // The freeze check runs before the core, so it decides even a spend the
+    // The block check runs before the core, so it decides even a spend the
     // core would also reject.
-    it('should fail on the freeze before the value check', async () => {
+    it('should fail on the blocklist check before the value check', async () => {
       await expectRejection(
         burn(101n, note, await token.pathOf(note, ALICE)),
-        ERR.frozen,
+        ERR.blocked,
       );
     });
 
@@ -221,22 +221,22 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       expect(await isSpent(seized)).toBe(true);
     });
 
-    it('should not freeze the seized note', async () => {
+    it('should not block the seized note', async () => {
       const seized = await seize(note);
 
-      expect(await isFrozen(seized)).toBe(false);
-      expect(await token.isFrozen(composed.nullifierOf(seized))).toBe(false);
+      expect(await isBlocked(seized)).toBe(false);
+      expect(await token.isBlocked(composed.nullifierOf(seized))).toBe(false);
     });
 
-    it('should keep the nullifier of a seized note in the frozen set', async () => {
+    it('should keep the nullifier of a seized note in the blocked set', async () => {
       await seize(note);
 
-      expect(await isFrozen(note)).toBe(true);
+      expect(await isBlocked(note)).toBe(true);
       expect(await isSpent(note)).toBe(true);
     });
 
-    it('should be spent by its owner after _unfreeze', async () => {
-      await token._unfreeze(composed.nullifierOf(note));
+    it('should be spent by its owner after _unblock', async () => {
+      await token._unblock(composed.nullifierOf(note));
 
       const [out, change] = await transfer(
         BOB,
@@ -273,25 +273,25 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       ).not.toStrictEqual(nf);
     });
 
-    // A freeze and a check derived wrong in the same way pass every behavioural
-    // case, so this pins the stored entry and both sides of the gate.
-    it('should freeze a note under the left arm of its nullifier and stop only its owner', async () => {
+    // A `_block` and a check derived wrong in the same way pass every
+    // behavioural case, so this pins the stored entry and both sides of the gate.
+    it('should block a note under the left arm of its nullifier and stop only its owner', async () => {
       const nf = composed.nullifierOf(note);
       const path = await token.pathOf(note, ALICE);
 
-      await token._freeze(nf);
+      await token._block(nf);
 
-      expect([...(await token.getPublicState()).Freeze__frozen]).toStrictEqual([
-        frozenEntryOf(nf),
-      ]);
-      await expectRejection(transfer(BOB, 30n, note, path), ERR.frozen);
-      await expectRejection(burn(30n, note, path), ERR.frozen);
+      expect([
+        ...(await token.getPublicState()).Blocklist__blocked,
+      ]).toStrictEqual([blockedEntryOf(nf)]);
+      await expectRejection(transfer(BOB, 30n, note, path), ERR.blocked);
+      await expectRejection(burn(30n, note, path), ERR.blocked);
       const seized = await seizeAt(ALICE, RECOVERY, note, path);
       expect(await isCommitted(seized, RECOVERY)).toBe(true);
     });
 
-    it('should not stop a spend when another value of the note is frozen', async () => {
-      await token._freeze(composed.commitOf(note, ALICE));
+    it('should not stop a spend when another value of the note is blocked', async () => {
+      await token._block(composed.commitOf(note, ALICE));
 
       await burn(30n, note, await token.pathOf(note, ALICE));
 
@@ -306,26 +306,26 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
       expect((await cells()).nullifiers).toStrictEqual([hex(nf)]);
     });
 
-    it('should hold one value in the frozen set and the spent set after a seize', async () => {
-      await freezeNote(note);
+    it('should hold one value in the blocked set and the spent set after a seize', async () => {
+      await blockNote(note);
       await seize(note);
       const state = await cells();
 
-      expect(state.frozen).toStrictEqual(state.nullifiers);
+      expect(state.blocked).toStrictEqual(state.nullifiers);
     });
 
-    it('should report the frozen state through isFrozen', async () => {
+    it('should report the blocked state through isBlocked', async () => {
       const nf = composed.nullifierOf(note);
-      expect(await token.isFrozen(nf)).toBe(false);
+      expect(await token.isBlocked(nf)).toBe(false);
 
-      await token._freeze(nf);
+      await token._block(nf);
 
-      expect(await token.isFrozen(nf)).toBe(true);
+      expect(await token.isBlocked(nf)).toBe(true);
     });
   });
 
   describe('seize', () => {
-    it('should conserve the value of an unfrozen note', async () => {
+    it('should conserve the value of an unblocked note', async () => {
       const seized = await seize(note);
 
       expect(seized.value).toBe(note.value);
@@ -352,8 +352,8 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
     });
   });
 
-  describe('spends of unfrozen notes', () => {
-    it('should not freeze the outputs of a transfer', async () => {
+  describe('spends of unblocked notes', () => {
+    it('should not block the outputs of a transfer', async () => {
       const [out, change] = await transfer(
         BOB,
         30n,
@@ -361,39 +361,39 @@ describe('ConfidentialNoteFungibleTokenFreezable: composed with the core', () =>
         await token.pathOf(note, ALICE),
       );
 
-      expect(await isFrozen(out)).toBe(false);
-      expect(await isFrozen(change)).toBe(false);
-      expect((await cells()).frozen).toStrictEqual([]);
+      expect(await isBlocked(out)).toBe(false);
+      expect(await isBlocked(change)).toBe(false);
+      expect((await cells()).blocked).toStrictEqual([]);
     });
 
-    it('should let a spend pass while another nullifier is frozen', async () => {
-      await token._freeze(UNKNOWN_NF);
+    it('should let a spend pass while another nullifier is blocked', async () => {
+      await token._block(UNKNOWN_NF);
 
       await burn(10n, note, await token.pathOf(note, ALICE));
 
       expect(await isSpent(note)).toBe(true);
     });
 
-    it('should accept a freeze of a spent note and change nothing else', async () => {
+    it('should accept blocking a spent note and change nothing else', async () => {
       await burn(100n, note, await token.pathOf(note, ALICE));
       const before = await cells();
 
-      await freezeNote(note);
+      await blockNote(note);
 
       expect(await cells()).toStrictEqual({
         ...before,
-        frozen: [hex(composed.nullifierOf(note))],
+        blocked: [hex(composed.nullifierOf(note))],
       });
     });
 
-    it('should accept a freeze of an unknown nullifier and change nothing else', async () => {
+    it('should accept blocking an unknown nullifier and change nothing else', async () => {
       const before = await cells();
 
-      await token._freeze(UNKNOWN_NF);
+      await token._block(UNKNOWN_NF);
 
       expect(await cells()).toStrictEqual({
         ...before,
-        frozen: [hex(UNKNOWN_NF)],
+        blocked: [hex(UNKNOWN_NF)],
       });
     });
   });

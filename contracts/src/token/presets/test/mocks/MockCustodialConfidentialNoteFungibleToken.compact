@@ -34,7 +34,7 @@ export {
   Token__isInitialized,
   Token__allowed,
   Token__members,
-  Token__frozen,
+  Token__blocked,
   Token__auditTrails,
   Token__deliveries,
 };
@@ -140,16 +140,16 @@ export circuit disallow(
   Token_disallow(account, path, secretKey);
 }
 
-export circuit freeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
-  Token_freeze(nullifier, secretKey);
+export circuit block(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_block(nullifier, secretKey);
 }
 
-export circuit unfreeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
-  Token_unfreeze(nullifier, secretKey);
+export circuit unblock(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_unblock(nullifier, secretKey);
 }
 
-export circuit isFrozen(nullifier: Bytes<32>): Boolean {
-  return Token_isFrozen(nullifier);
+export circuit isBlocked(nullifier: Bytes<32>): Boolean {
+  return Token_isBlocked(nullifier);
 }
 
 export circuit transferOwnership(

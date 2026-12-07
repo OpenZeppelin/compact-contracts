@@ -1,6 +1,6 @@
 /**
- * Privacy claims for the core + `Freezelist` composition, as executable
- * assertions. A note is frozen under `left(nullifierOf(note))`.
+ * Privacy claims for the core + `Blocklist` composition, as executable
+ * assertions. A note is blocked under `left(nullifierOf(note))`.
  *
  * The probe drives the composed mock directly so every call
  * keeps its `proofData`:
@@ -8,11 +8,11 @@
  *   publicTranscript  the ledger operations the transaction publishes
  *   input             the circuit arguments, which stay on the prover
  *
- * The freeze set is public by design. The claims are that a freeze publishes
+ * The blocked set is public by design. The claims are that a `_block` publishes
  * the nullifier and nothing else, that the check on a spend publishes nothing
  * the spend does not publish already, and that no entry point's shape varies
  * with its private inputs. The stated leak is asserted as such: the nullifier
- * a freeze publishes is the one the later spend or seize publishes.
+ * a `_block` publishes is the one the later spend or seize publishes.
  */
 
 import { readFileSync } from 'node:fs';
@@ -35,13 +35,13 @@ import {
   pureCircuits as composed,
   type Ledger,
   ledger,
-  Contract as MockFreezable,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
+  Contract as MockBlocklisted,
+} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
 import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenFreezableSimulator.js';
+} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Probe: the composed mock driven directly, so `proofData` survives
@@ -77,11 +77,11 @@ const PROBE_TIME = 0;
 /** The composed mock, acting as `secretKey` and seeding every call with `SEED`. */
 class Probe {
   private secretKey: Uint8Array = ALICE_SK;
-  private readonly contract: MockFreezable<PrivateState>;
+  private readonly contract: MockBlocklisted<PrivateState>;
   private readonly manager: CircuitContextManager<PrivateState>;
 
   private constructor() {
-    this.contract = new MockFreezable<PrivateState>({});
+    this.contract = new MockBlocklisted<PrivateState>({});
     this.manager = new CircuitContextManager<PrivateState>(
       this.contract,
       {},
@@ -178,16 +178,16 @@ class Probe {
     );
   }
 
-  freeze(nf: Uint8Array): Promise<[[], Trace]> {
-    return this.run((ctx) => this.contract.impureCircuits._freeze(ctx, nf));
+  block(nf: Uint8Array): Promise<[[], Trace]> {
+    return this.run((ctx) => this.contract.impureCircuits._block(ctx, nf));
   }
 
-  unfreeze(nf: Uint8Array): Promise<[[], Trace]> {
-    return this.run((ctx) => this.contract.impureCircuits._unfreeze(ctx, nf));
+  unblock(nf: Uint8Array): Promise<[[], Trace]> {
+    return this.run((ctx) => this.contract.impureCircuits._unblock(ctx, nf));
   }
 
-  isFrozen(nf: Uint8Array): Promise<[boolean, Trace]> {
-    return this.run((ctx) => this.contract.impureCircuits.isFrozen(ctx, nf));
+  isBlocked(nf: Uint8Array): Promise<[boolean, Trace]> {
+    return this.run((ctx) => this.contract.impureCircuits.isBlocked(ctx, nf));
   }
 
   private pathOf(note: Note, ownerPk: Identifier): MerkleTreePathEntry[] {
@@ -229,10 +229,10 @@ const encoded = (bytes: Uint8Array): string => {
 };
 
 /**
- * The atoms a `_frozen` key publishes: `is_left` (true), the nullifier, then
+ * The atoms a `_blocked` key publishes: `is_left` (true), the nullifier, then
  * the zero right arm, trimmed to empty.
  */
-const frozenKey = (nf: Uint8Array): string[] => ['01', encoded(nf), ''];
+const blockedKey = (nf: Uint8Array): string[] => ['01', encoded(nf), ''];
 
 /** Every byte string appearing anywhere in a transcript or aligned value. */
 const bytesIn = (node: unknown, found: string[] = []): string[] => {
@@ -255,11 +255,11 @@ const shapeOf = (transcript: Op<AlignedValue>[]): string[] =>
 
 /**
  * The mock's cell indices, as published: the core's seven fields, then
- * `Freeze__frozen`. A zero index is published as the empty string.
+ * `Blocklist__blocked`. A zero index is published as the empty string.
  */
 const CELL = {
   nullifiers: '01',
-  frozen: '07',
+  blocked: '07',
 } as const;
 
 /** The cell an `idx` op addresses, or undefined for any other op. */
@@ -328,40 +328,40 @@ const sourceOf = (relative: string): string =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const COMPOSED_SOURCE = sourceOf(
-  './mocks/MockConfidentialNoteFungibleTokenFreezable.compact',
+  './mocks/MockConfidentialNoteFungibleTokenBlocklisted.compact',
 );
 
 // ---------------------------------------------------------------------------
-// What a freeze publishes
+// What `_block` publishes
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable privacy: the freeze mutators',
+  'ConfidentialNoteFungibleTokenBlocklisted privacy: the blocklist mutators',
   () => {
     it.each([
       {
-        circuit: '_freeze',
-        call: (probe: Probe, nf: Uint8Array) => probe.freeze(nf),
+        circuit: '_block',
+        call: (probe: Probe, nf: Uint8Array) => probe.block(nf),
       },
       {
-        circuit: '_unfreeze',
-        call: (probe: Probe, nf: Uint8Array) => probe.unfreeze(nf),
+        circuit: '_unblock',
+        call: (probe: Probe, nf: Uint8Array) => probe.unblock(nf),
       },
     ])(
       'should publish the nullifier and nothing else in $circuit',
       async ({ call }) => {
         const [probe, note] = await aliceHolding();
         const nf = composed.nullifierOf(note);
-        await probe.freeze(nf);
+        await probe.block(nf);
 
         const [, trace] = await call(probe, nf);
 
-        expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-          frozenKey(nf),
+        expect(accessesOf(trace.transcript, CELL.blocked)).toStrictEqual([
+          blockedKey(nf),
         ]);
         expect(bytesIn(trace.transcript)).toStrictEqual([
-          CELL.frozen,
-          ...frozenKey(nf),
+          CELL.blocked,
+          ...blockedKey(nf),
         ]);
         expect(bytesIn(trace.input)).toStrictEqual([hex(nf)]);
       },
@@ -369,7 +369,7 @@ describe.skipIf(isLiveBackend())(
 
     // The value, nonce, owner and leaf of the note never reach the call, so
     // the allow-list above already excludes them. This pins it for any note.
-    it('should publish no owner, value, nonce or leaf of the frozen note', async () => {
+    it('should publish no owner, value, nonce or leaf of the blocked note', async () => {
       await fc.assert(
         fc.asyncProperty(
           fc.bigInt({ min: 1n, max: U128 - 1n }),
@@ -378,11 +378,11 @@ describe.skipIf(isLiveBackend())(
             const probe = await Probe.create();
             const [note] = await probe.mint(owner, value);
             const nf = composed.nullifierOf(note);
-            const [, trace] = await probe.freeze(nf);
+            const [, trace] = await probe.block(nf);
 
             expect(bytesIn(trace.transcript)).toStrictEqual([
-              CELL.frozen,
-              ...frozenKey(nf),
+              CELL.blocked,
+              ...blockedKey(nf),
             ]);
           },
         ),
@@ -390,20 +390,20 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    it('should publish the queried nullifier and the answer in isFrozen', async () => {
+    it('should publish the queried nullifier and the answer in isBlocked', async () => {
       const [probe, note] = await aliceHolding();
       const nf = composed.nullifierOf(note);
-      await probe.freeze(nf);
+      await probe.block(nf);
 
-      const [frozen, trace] = await probe.isFrozen(nf);
+      const [blocked, trace] = await probe.isBlocked(nf);
 
-      expect(frozen).toBe(true);
+      expect(blocked).toBe(true);
       // The key, then the answer: true.
-      expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-        [...frozenKey(nf), '01'],
+      expect(accessesOf(trace.transcript, CELL.blocked)).toStrictEqual([
+        [...blockedKey(nf), '01'],
       ]);
       expect(
-        unaccounted(trace, [CELL.frozen, ...frozenKey(nf), '01']),
+        unaccounted(trace, [CELL.blocked, ...blockedKey(nf), '01']),
       ).toStrictEqual([]);
       expect(shapeOf(trace.transcript)).not.toContain('ins');
       expect(shapeOf(trace.transcript)).not.toContain('rem');
@@ -416,7 +416,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable privacy: the check on a spend',
+  'ConfidentialNoteFungibleTokenBlocklisted privacy: the check on a spend',
   () => {
     it.each([
       {
@@ -437,10 +437,10 @@ describe.skipIf(isLiveBackend())(
 
         const [, trace] = await spend(probe, note);
 
-        // One lookup of `_frozen`: the key of the nullifier, then the answer
-        // "not frozen" (false, trimmed to empty).
-        expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-          [...frozenKey(rawNf), ''],
+        // One lookup of `_blocked`: the key of the nullifier, then the answer
+        // "not blocked" (false, trimmed to empty).
+        expect(accessesOf(trace.transcript, CELL.blocked)).toStrictEqual([
+          [...blockedKey(rawNf), ''],
         ]);
         // The core's double-spend check, then its insert, carry the same value.
         expect(accessesOf(trace.transcript, CELL.nullifiers)).toStrictEqual([
@@ -450,21 +450,21 @@ describe.skipIf(isLiveBackend())(
       },
     );
 
-    it('should not touch the frozen set in a seize', async () => {
+    it('should not touch the blocked set in a seize', async () => {
       const [probe, note] = await aliceHolding();
-      await probe.freeze(composed.nullifierOf(note));
+      await probe.block(composed.nullifierOf(note));
 
       const [, trace] = await probe.seize(ALICE, RECOVERY, note);
 
-      expect(addressing(trace, CELL.frozen)).toStrictEqual([]);
+      expect(addressing(trace, CELL.blocked)).toStrictEqual([]);
     });
 
-    it('should not touch the frozen set in a mint', async () => {
+    it('should not touch the blocked set in a mint', async () => {
       const probe = await Probe.create();
 
       const [, trace] = await probe.mint(ALICE, 100n);
 
-      expect(addressing(trace, CELL.frozen)).toStrictEqual([]);
+      expect(addressing(trace, CELL.blocked)).toStrictEqual([]);
     });
   },
 );
@@ -474,31 +474,31 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable privacy: the stated leak',
+  'ConfidentialNoteFungibleTokenBlocklisted privacy: the stated leak',
   () => {
-    it('should publish at the freeze the nullifier a later seize inserts', async () => {
+    it('should publish on blocking the nullifier a later seize inserts', async () => {
       const [probe, note] = await aliceHolding();
-      const [, frozen] = await probe.freeze(composed.nullifierOf(note));
+      const [, blocked] = await probe.block(composed.nullifierOf(note));
 
       const [, seized] = await probe.seize(ALICE, RECOVERY, note);
 
       // The key's second atom is the nullifier.
-      const [[, published]] = accessesOf(frozen.transcript, CELL.frozen);
+      const [[, published]] = accessesOf(blocked.transcript, CELL.blocked);
       expect(accessesOf(seized.transcript, CELL.nullifiers)).toContainEqual([
         published,
       ]);
     });
 
-    it('should publish at the freeze the nullifier a later spend inserts', async () => {
+    it('should publish on blocking the nullifier a later spend inserts', async () => {
       const [probe, note] = await aliceHolding();
       const nf = composed.nullifierOf(note);
-      const [, frozen] = await probe.freeze(nf);
-      await probe.unfreeze(nf);
+      const [, blocked] = await probe.block(nf);
+      await probe.unblock(nf);
 
       const [, spent] = await probe.burn(30n, note, ALICE);
 
       // The key's second atom is the nullifier.
-      const [[, published]] = accessesOf(frozen.transcript, CELL.frozen);
+      const [[, published]] = accessesOf(blocked.transcript, CELL.blocked);
       expect(accessesOf(spent.transcript, CELL.nullifiers)).toContainEqual([
         published,
       ]);
@@ -511,7 +511,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable privacy: indistinguishability',
+  'ConfidentialNoteFungibleTokenBlocklisted privacy: indistinguishability',
   () => {
     const anyAmount = () => fc.bigInt({ min: 0n, max: U128 - 1n });
     const anyHolding = () => fc.bigInt({ min: 1n, max: U128 - 1n });
@@ -547,8 +547,8 @@ describe.skipIf(isLiveBackend())(
       return (await probe.seize(ALICE, recovery, note))[1];
     };
 
-    const freezeTrace = async (nf: Uint8Array): Promise<Trace> =>
-      (await (await Probe.create()).freeze(nf))[1];
+    const blockTrace = async (nf: Uint8Array): Promise<Trace> =>
+      (await (await Probe.create()).block(nf))[1];
 
     const pct = () => fc.bigInt({ min: 0n, max: 100n });
 
@@ -623,14 +623,14 @@ describe.skipIf(isLiveBackend())(
       );
     }, 60_000);
 
-    it('should freeze with the same transcript shape and widths for any nullifier', async () => {
+    it('should block with the same transcript shape and widths for any nullifier', async () => {
       await fc.assert(
         fc.asyncProperty(anyHolding(), anyHolding(), async (nonceA, nonceB) => {
           expectSameShape(
-            await freezeTrace(
+            await blockTrace(
               composed.nullifierOf({ value: 1n, nonce: nonceA }),
             ),
-            await freezeTrace(
+            await blockTrace(
               composed.nullifierOf({ value: 1n, nonce: nonceB }),
             ),
           );
@@ -641,33 +641,33 @@ describe.skipIf(isLiveBackend())(
 
     // The wrapper takes any `Bytes<32>`. A zero-trimmed key changes width,
     // not the operations.
-    it('should freeze any raw key with the same operations and its trimmed encoding', async () => {
+    it('should block any raw key with the same operations and its trimmed encoding', async () => {
       const zeroKey = new Uint8Array(32);
       const oneKey = Uint8Array.from({ length: 32 }, (_, i) =>
         i === 31 ? 1 : 0,
       );
-      const operations = shapeOf((await freezeTrace(oneKey)).transcript);
+      const operations = shapeOf((await blockTrace(oneKey)).transcript);
 
       await fc.assert(
         fc.asyncProperty(anyBytes32(), async (nf) => {
-          const trace = await freezeTrace(nf);
+          const trace = await blockTrace(nf);
 
           expect(shapeOf(trace.transcript)).toStrictEqual(operations);
-          expect(accessesOf(trace.transcript, CELL.frozen)).toStrictEqual([
-            frozenKey(nf),
+          expect(accessesOf(trace.transcript, CELL.blocked)).toStrictEqual([
+            blockedKey(nf),
           ]);
         }),
         { numRuns: 10, examples: [[zeroKey], [oneKey]] },
       );
     }, 60_000);
 
-    // A frozen note cannot be spent, so the only spend a pending freeze can
-    // shadow is one of an unfrozen note. Freezing another note moves nothing.
-    it('should transfer with the same transcript while another note is frozen', async () => {
+    // A blocked note cannot be spent, so the only spend a pending `_block` can
+    // shadow is one of an unblocked note. Blocking another note moves nothing.
+    it('should transfer with the same transcript while another note is blocked', async () => {
       const [quiet, quietNote] = await aliceHolding();
       const [busy, busyNote] = await aliceHolding();
       const [other] = await busy.mint(BOB, 5n);
-      await busy.freeze(composed.nullifierOf(other));
+      await busy.block(composed.nullifierOf(other));
       await quiet.mint(BOB, 5n);
 
       const [, left] = await quiet.transfer(BOB, 30n, quietNote, ALICE);
@@ -683,7 +683,7 @@ describe.skipIf(isLiveBackend())(
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable privacy: the disclose surface',
+  'ConfidentialNoteFungibleTokenBlocklisted privacy: the disclose surface',
   () => {
     it('should keep the composed mock free of branches and loops', () => {
       const branching = codeLines(COMPOSED_SOURCE).filter(
@@ -695,21 +695,21 @@ describe.skipIf(isLiveBackend())(
 
     // A check under a condition, or on a path that does not spend, would make
     // the presence of the lookup a private predicate's shadow.
-    it('should check the freeze unconditionally on the two owner spends only', () => {
+    it('should check the blocklist unconditionally on the two owner spends only', () => {
       const bodies = codeLines(COMPOSED_SOURCE)
         .join('\n')
         .split(/^export (?:pure )?circuit /m)
         .slice(1);
       const checked = bodies
-        .filter((body) => body.includes('Freeze_assertNotFrozen('))
+        .filter((body) => body.includes('assert(!Blocklist_isBlocked('))
         .map((body) => body.slice(0, body.indexOf('(')));
 
       expect(checked).toStrictEqual(['transfer', 'burn']);
       for (const body of bodies.filter((b) =>
-        b.includes('Freeze_assertNotFrozen('),
+        b.includes('assert(!Blocklist_isBlocked('),
       )) {
         expect(body).toContain(
-          'Freeze_assertNotFrozen(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note)));',
+          'assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "MockBlocklisted: note blocked");',
         );
       }
     });

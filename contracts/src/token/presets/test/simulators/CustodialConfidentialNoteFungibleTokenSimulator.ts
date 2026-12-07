@@ -294,19 +294,19 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     return this.circuits.impure.disallow(account, path, secretKey);
   }
 
-  /** Freezes the note with this nullifier. Gated by the issuer secret. */
-  public freeze(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
-    return this.circuits.impure.freeze(nullifier, secretKey);
+  /** Blocks the note with this nullifier. Gated by the issuer secret. */
+  public block(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.block(nullifier, secretKey);
   }
 
-  /** Unfreezes the note with this nullifier. Gated by the issuer secret. */
-  public unfreeze(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
-    return this.circuits.impure.unfreeze(nullifier, secretKey);
+  /** Unblocks the note with this nullifier. Gated by the issuer secret. */
+  public unblock(nullifier: Uint8Array, secretKey: Uint8Array): Promise<[]> {
+    return this.circuits.impure.unblock(nullifier, secretKey);
   }
 
-  /** Whether the note with this nullifier is frozen. */
-  public isFrozen(nullifier: Uint8Array): Promise<boolean> {
-    return this.circuits.impure.isFrozen(nullifier);
+  /** Whether the note with this nullifier is blocked. */
+  public isBlocked(nullifier: Uint8Array): Promise<boolean> {
+    return this.circuits.impure.isBlocked(nullifier);
   }
 
   /** Hands the issuer role to `newOwner`. Gated by the issuer secret. */

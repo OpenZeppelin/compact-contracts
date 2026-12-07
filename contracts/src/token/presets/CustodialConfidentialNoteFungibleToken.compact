@@ -8,9 +8,9 @@ pragma language_version >= 0.28.0;
  * @description A note-based confidential token managed by an issuer: only the
  * issuer mints, and any holder transfers or burns its own notes. Wires
  * `ConfidentialNoteFungibleToken`, `Ownable`, `AuthPrfPseudonym`,
- * `AllowlistPrivate`, `Freezelist`, `ConfidentialNoteFungibleTokenAudit` and
+ * `AllowlistPrivate`, `Blocklist`, `ConfidentialNoteFungibleTokenAudit` and
  * `ConfidentialNoteFungibleTokenDelivery`: `mint` and `transfer` accept only a
- * listed recipient, the issuer can freeze and seize a note, and every new note
+ * listed recipient, the issuer can block and seize a note, and every new note
  * is recorded for a registered auditor and delivered to its owner's
  * encryption key. The name, symbol and decimals are set once, at
  * construction.
@@ -55,7 +55,7 @@ pragma language_version >= 0.28.0;
  *
  * @dev Roles:
  * - Issuer: the `Ownable` owner. It mints, lists accounts with `allow` and
- *   `disallow`, freezes notes with `freeze` and `unfreeze`, takes a note with
+ *   `disallow`, blocks notes with `block` and `unblock`, takes a note with
  *   `seize`, registers auditors with `addAuditor` and `removeAuditor`, and
  *   hands the role over with `transferOwnership`. There is no renounce.
  * - Holder: whoever owns a note. It transfers and burns its own notes. It must
@@ -78,7 +78,7 @@ pragma language_version >= 0.28.0;
  * @notice Privacy:
  * - Public, as state: both salts, the owner id, the token metadata, the core's
  *   commitment tree, nullifier set and issued-nonce set, the allowlist tree,
- *   the live-leaf set, the frozen set, the auditor keys with the records
+ *   the live-leaf set, the blocked set, the auditor keys with the records
  *   written to each, and the delivery feed.
  * - Public, per tx: the entry point. The core adds one nullifier per note
  *   spent, one tag and one leaf per note created, and the root a spend proves
@@ -87,11 +87,11 @@ pragma language_version >= 0.28.0;
  *   and `seize`, two per `transfer`. An entry carries no owner, key, value or
  *   nonce in the clear.
  * - `mint` and `transfer` publish one allowlist root. `transfer` and `burn`
- *   read the frozen set under the nullifier the spend publishes anyway.
+ *   read the blocked set under the nullifier the spend publishes anyway.
  * - `allow` publishes the account's leaf. Leaves are unsalted, so whoever
  *   holds a candidate account can test whether it is listed.
- * - `freeze` publishes the nullifier, so a later spend attempt of that note
- *   links to the freeze.
+ * - `block` publishes the nullifier, so a later spend attempt of that note
+ *   links to the `block`.
  * - Every note created adds one encrypted record under the `auditKey` the
  *   caller passed, which is public.
  * - `seize` shows that the note behind the nullifier it publishes was seized.
@@ -116,11 +116,11 @@ pragma language_version >= 0.28.0;
  * - The allowlist gates the recipient of `mint` and `transfer` only. Change
  *   returns to the spender, listed or not. A removed account keeps its notes,
  *   and can still transfer them to listed accounts and burn them.
- * - The issuer can freeze or seize only a note it can open: one it minted,
+ * - The issuer can block or seize only a note it can open: one it minted,
  *   or one an auditor hands over. On its own it never learns a change note or
  *   a transferred note.
- * - `seize` takes a note with no signature from its owner, frozen or not. A
- *   frozen note leaves only by `unfreeze` or `seize`.
+ * - `seize` takes a note with no signature from its owner, blocked or not. A
+ *   blocked note leaves only by `unblock` or `seize`.
  * - The caller passes the `auditKey`. While one key is registered every note
  *   is recorded to it. With several, the caller chooses one.
  * - With no key registered, `mint`, `transfer`, `burn` and `seize` all fail:
@@ -132,8 +132,8 @@ pragma language_version >= 0.28.0;
  * - The issuer registers the auditors, so nothing here stops it from
  *   registering its own key. Keeping the auditor apart from the issuer is the
  *   deployer's arrangement.
- * - `freeze` stops a spend only once it has landed. A spend ordered before it
- *   still goes through, so check `_nullifiers` once the freeze lands: `seize`
+ * - `block` stops a spend only once it has landed. A spend ordered before it
+ *   still goes through, so check `_nullifiers` once the `block` lands: `seize`
  *   rejects a note already spent.
  *
  * @notice Concurrency:
@@ -154,15 +154,15 @@ pragma language_version >= 0.28.0;
  * - `name`, `symbol` and `decimals` read only what construction wrote, so
  *   they conflict with nothing.
  * - `seize` and the owner's spend of one note race, and the first to land
- *   wins. `freeze` the note first to settle it.
+ *   wins. `block` the note first to settle it.
  *
  * @dev Performance:
  * `CustodialConfidentialNoteFungibleTokenExample` fixes `depth` at 32. The
  * `@constraints` tags are measured there.
  *
  * @notice Client-side duties:
- * - Pass `mint`, `transfer`, `burn`, `seize`, `allow`, `disallow`, `freeze`,
- *   `unfreeze`, `addAuditor`, `removeAuditor` and `transferOwnership` the
+ * - Pass `mint`, `transfer`, `burn`, `seize`, `allow`, `disallow`, `block`,
+ *   `unblock`, `addAuditor`, `removeAuditor` and `transferOwnership` the
  *   caller's `secretKey`.
  * - Pass `mint`, `transfer`, `burn` and `seize` a `secretSeed` of 32 bytes
  *   from a CSPRNG, secret and fresh for each call: the audit and delivery
@@ -200,7 +200,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import "../utils/ConfidentialNoteFungibleTokenUtils" prefix ConfidentialNoteFungibleTokenUtils_;
   import "../../utils/Utils" prefix Utils_;
   import "../../security/AllowlistPrivate"<depth> prefix AllowlistPrivate_;
-  import "../../security/Freezelist" prefix Freezelist_;
+  import "../../security/Blocklist" prefix Blocklist_;
   import "../extensions/ConfidentialNoteFungibleTokenAudit" prefix Audit_;
   import "../extensions/ConfidentialNoteFungibleTokenDelivery" prefix Delivery_;
 
@@ -208,7 +208,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     from "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>>;
   import { _owner, _isInitialized } from "../../access/Ownable";
   import { _allowed, _members } from "../../security/AllowlistPrivate"<depth>;
-  import { _frozen } from "../../security/Freezelist";
+  import { _blocked } from "../../security/Blocklist";
   import { AuditRecord, RecoveredRecord, _auditTrails }
     from "../extensions/ConfidentialNoteFungibleTokenAudit";
   import { Delivery, RecoveredNote, _deliveries }
@@ -221,7 +221,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   // `Ownable`'s here.
   export { Note, _commitments, _nullifiers, _issuedNonces, _name, _symbol, _decimals };
   export { _owner, _isInitialized };
-  export { _allowed, _members, _frozen };
+  export { _allowed, _members, _blocked };
   export { AuditRecord, RecoveredRecord, _auditTrails };
   export { Delivery, RecoveredNote, _deliveries };
 
@@ -349,7 +349,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - `recipientEncPk` and `callerEncPk` are not the identity point.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
    *   allowlist root. The spender is not checked.
-   * - `note` is not frozen.
+   * - `note` is not blocked.
    * - `value <= note.value`.
    * - `auditKey` is registered.
    * - The seed is not zero.
@@ -394,8 +394,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
     const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
     AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
-    Freezelist_assertNotFrozen(
-      left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note)));
+    assert(!Blocklist_isBlocked(
+             left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note))),
+           "CustodialConfidentialNoteFungibleToken: note blocked");
     const notes = Core__transfer(caller.identifier, recipient, value, note, path, secretSeed);
     Audit__record(auditKey, recipient, notes[0].value, notes[0].nonce,
                   pad(32, "Custodial:transfer:out"), secretSeed);
@@ -420,7 +421,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `note` is not frozen.
+   * - `note` is not blocked.
    * - `value <= note.value`.
    * - `callerEncPk` is not the identity point.
    * - `auditKey` is registered.
@@ -452,8 +453,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
-    Freezelist_assertNotFrozen(
-      left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note)));
+    assert(!Blocklist_isBlocked(
+             left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note))),
+           "CustodialConfidentialNoteFungibleToken: note blocked");
     const change = Core__burn(caller.identifier, value, note, path, secretSeed);
     Audit__record(auditKey, caller.identifier, change.value, change.nonce,
                   pad(32, "Custodial:burn:change"), secretSeed);
@@ -464,7 +466,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
 
   /**
    * @description Spends `note`, owned by `targetPk`, with no signature from
-   * its owner, and mints its whole value to `recoveryPk`. Frozen or not.
+   * its owner, and mints its whole value to `recoveryPk`. Blocked or not.
    *
    * @constraints k=17, rows=89813
    *
@@ -575,7 +577,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   }
 
   /**
-   * @description Freezes the note whose nullifier is `nullifier`, so its
+   * @description Blocks the note whose nullifier is `nullifier`, so its
    * owner can neither transfer nor burn it. Idempotent.
    *
    * @constraints k=13, rows=4079
@@ -590,13 +592,13 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @param {Bytes<32>} secretKey - The issuer's secret key.
    * @return {[]} - Empty tuple.
    */
-  export circuit freeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  export circuit block(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
-    Freezelist__freeze(left<Bytes<32>, ContractAddress>(nullifier));
+    Blocklist__block(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**
-   * @description Unfreezes the note whose nullifier is `nullifier`.
+   * @description Unblocks the note whose nullifier is `nullifier`.
    * Idempotent.
    *
    * @constraints k=13, rows=4077
@@ -611,9 +613,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @param {Bytes<32>} secretKey - The issuer's secret key.
    * @return {[]} - Empty tuple.
    */
-  export circuit unfreeze(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  export circuit unblock(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
-    Freezelist__unfreeze(left<Bytes<32>, ContractAddress>(nullifier));
+    Blocklist__unblock(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**
@@ -662,15 +664,15 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
 
   /**
    * @description Returns whether the note whose nullifier is `nullifier` is
-   * frozen. The query publishes `nullifier`.
+   * blocked. The query publishes `nullifier`.
    *
    * @constraints k=8, rows=137
    *
    * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
-   * @return {Boolean} - True if the note is frozen.
+   * @return {Boolean} - True if the note is blocked.
    */
-  export circuit isFrozen(nullifier: Bytes<32>): Boolean {
-    return Freezelist_isFrozen(left<Bytes<32>, ContractAddress>(nullifier));
+  export circuit isBlocked(nullifier: Bytes<32>): Boolean {
+    return Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**

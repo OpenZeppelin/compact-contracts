@@ -40,7 +40,7 @@ export {
   Token__isInitialized,
   Token__allowed,
   Token__members,
-  Token__frozen,
+  Token__blocked,
   Token__auditTrails,
   Token__deliveries,
 };
@@ -256,36 +256,36 @@ export circuit disallow(
 }
 
 /**
- * @description Freezes the note whose nullifier is `nullifier`. Issuer only.
+ * @description Blocks the note whose nullifier is `nullifier`. Issuer only.
  * Reads `wit_SecretKey`.
  *
  * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
  * @return {[]} - Empty tuple.
  */
-export circuit freeze(nullifier: Bytes<32>): [] {
-  Token_freeze(nullifier, wit_SecretKey());
+export circuit block(nullifier: Bytes<32>): [] {
+  Token_block(nullifier, wit_SecretKey());
 }
 
 /**
- * @description Unfreezes the note whose nullifier is `nullifier`. Issuer
+ * @description Unblocks the note whose nullifier is `nullifier`. Issuer
  * only. Reads `wit_SecretKey`.
  *
  * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
  * @return {[]} - Empty tuple.
  */
-export circuit unfreeze(nullifier: Bytes<32>): [] {
-  Token_unfreeze(nullifier, wit_SecretKey());
+export circuit unblock(nullifier: Bytes<32>): [] {
+  Token_unblock(nullifier, wit_SecretKey());
 }
 
 /**
- * @description Whether the note whose nullifier is `nullifier` is frozen.
+ * @description Whether the note whose nullifier is `nullifier` is blocked.
  * Reads no witness.
  *
  * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
- * @return {Boolean} - True if the note is frozen.
+ * @return {Boolean} - True if the note is blocked.
  */
-export circuit isFrozen(nullifier: Bytes<32>): Boolean {
-  return Token_isFrozen(nullifier);
+export circuit isBlocked(nullifier: Bytes<32>): Boolean {
+  return Token_isBlocked(nullifier);
 }
 
 /**

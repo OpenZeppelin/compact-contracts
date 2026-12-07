@@ -1,15 +1,16 @@
 /**
- * Stateful invariants of the core + `Freezelist` composition, over generated
+ * Stateful invariants of the core + `Blocklist` composition, over generated
  * operation sequences.
  *
  * The unit suite pins each rule on one note. This suite checks that the rules
- * hold together after any interleaving of mint, transfer, burn, seize, freeze
- * and unfreeze between two holders: the frozen set is exactly the model's
- * set, an owner never moves a frozen note, a seize always does, value is
+ * hold together after any interleaving of mint, transfer, burn, seize, block
+ * and unblock between two holders: the blocked set is exactly the model's
+ * set, an owner never moves a blocked note, a seize always does, value is
  * conserved per operation and no note is spent twice.
  *
- * Freezes name notes of either holder, spent ones included, and nullifiers no
- * note derives. Nothing is removed from the model's set by a spend or a seize.
+ * `_block` calls name notes of either holder, spent ones included, and
+ * nullifiers no note derives. Nothing is removed from the model's set by a
+ * spend or a seize.
  *
  * DRY ONLY. Each operation is a transaction on live.
  */
@@ -22,13 +23,13 @@ import { expectRejection } from '#test-utils/assertions/rejection.js';
 import {
   pureCircuits as composed,
   type Ledger,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
+} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
 import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
-  ConfidentialNoteFungibleTokenFreezableSimulator,
+  ConfidentialNoteFungibleTokenBlocklistedSimulator,
   type Identifier,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenFreezableSimulator.js';
+} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Parties
@@ -66,14 +67,14 @@ const other = (name: Name): Name => (name === 'ALICE' ? 'BOB' : 'ALICE');
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
-/** The canonical `_frozen` entry of a nullifier: `left(nf)`, right arm zero. */
-const frozenEntryOf = (nf: Uint8Array): Identifier => ({
+/** The canonical `_blocked` entry of a nullifier: `left(nf)`, right arm zero. */
+const blockedEntryOf = (nf: Uint8Array): Identifier => ({
   is_left: true,
   left: nf,
   right: { bytes: new Uint8Array(32) },
 });
 
-/** The nullifier a `_frozen` entry holds, as hex. Throws on a non-canonical entry. */
+/** The nullifier a `_blocked` entry holds, as hex. Throws on a non-canonical entry. */
 const nullifierIn = (entry: Identifier): string => {
   if (!entry.is_left || entry.right.bytes.some((byte) => byte !== 0)) {
     throw new Error(`not a canonical left entry: ${hex(entry.right.bytes)}`);
@@ -82,7 +83,7 @@ const nullifierIn = (entry: Identifier): string => {
 };
 
 const ERR = {
-  frozen: 'Freezelist: frozen',
+  blocked: 'MockBlocklisted: note blocked',
   insufficient: 'ConfidentialNoteFungibleToken: insufficient note value',
   spent: 'ConfidentialNoteFungibleToken: note already spent',
 } as const;
@@ -93,7 +94,7 @@ const ERR = {
 
 /**
  * `pick` selects a note by index, modulo the candidates when the op runs, so
- * a sequence stays valid whatever the state. A freeze or unfreeze with an
+ * a sequence stays valid whatever the state. A `_block` or `_unblock` with an
  * index past the notes names a nullifier no note derives.
  */
 type Op =
@@ -105,7 +106,7 @@ type Op =
     }
   | { readonly kind: 'seize'; readonly pick: number }
   | {
-      readonly kind: '_freeze' | '_unfreeze';
+      readonly kind: '_block' | '_unblock';
       readonly pick: number;
       readonly unknown: boolean;
     };
@@ -132,7 +133,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({ kind: fc.constant('seize' as const), pick: pick() }),
   {
     arbitrary: fc.record({
-      kind: fc.constantFrom('_freeze' as const, '_unfreeze' as const),
+      kind: fc.constantFrom('_block' as const, '_unblock' as const),
       pick: pick(),
       unknown: fc.boolean(),
     }),
@@ -160,8 +161,8 @@ interface Held {
 interface Model {
   /** Every note ever created, oldest first. */
   notes: Held[];
-  /** The frozen nullifiers, hex. A spend or seize removes none. */
-  frozen: Set<string>;
+  /** The blocked nullifiers, hex. A spend or seize removes none. */
+  blocked: Set<string>;
   /** Value minted and not burned. */
   supply: bigint;
 }
@@ -169,9 +170,9 @@ interface Model {
 const nfOf = (note: Note): string => hex(composed.nullifierOf(note));
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable: invariants under generated op sequences',
+  'ConfidentialNoteFungibleTokenBlocklisted: invariants under generated op sequences',
   () => {
-    let token: ConfidentialNoteFungibleTokenFreezableSimulator;
+    let token: ConfidentialNoteFungibleTokenBlocklistedSimulator;
 
     const state = (): Promise<Ledger> => token.getPublicState();
 
@@ -182,7 +183,7 @@ describe.skipIf(isLiveBackend())(
         commitments: ledgerState.Core__commitments.firstFree(),
         nullifiers: [...ledgerState.Core__nullifiers].map(hex).sort(),
         issuedNonces: ledgerState.Core__issuedNonces.size(),
-        frozen: [...ledgerState.Freeze__frozen].map(nullifierIn).sort(),
+        blocked: [...ledgerState.Blocklist__blocked].map(nullifierIn).sort(),
       };
     };
 
@@ -190,11 +191,11 @@ describe.skipIf(isLiveBackend())(
       token.pathOf(held.note, PARTIES[held.owner].pk);
 
     const deploy = async (opening: bigint): Promise<Model> => {
-      token = await ConfidentialNoteFungibleTokenFreezableSimulator.create();
+      token = await ConfidentialNoteFungibleTokenBlocklistedSimulator.create();
       const note = await token.mint(PARTIES.ALICE.pk, opening, freshSeed());
       return {
         notes: [{ owner: 'ALICE', note, spent: false }],
-        frozen: new Set(),
+        blocked: new Set(),
         supply: opening,
       };
     };
@@ -210,7 +211,7 @@ describe.skipIf(isLiveBackend())(
     const checkInvariants = async (model: Model): Promise<void> => {
       const ledgerState = await state();
 
-      expect((await cells()).frozen).toStrictEqual([...model.frozen].sort());
+      expect((await cells()).blocked).toStrictEqual([...model.blocked].sort());
       expect(ledgerState.Core__nullifiers.size()).toBe(
         BigInt(model.notes.filter(({ spent }) => spent).length),
       );
@@ -221,8 +222,8 @@ describe.skipIf(isLiveBackend())(
       for (const held of model.notes) {
         const nf = composed.nullifierOf(held.note);
         expect(ledgerState.Core__nullifiers.member(nf)).toBe(held.spent);
-        expect(ledgerState.Freeze__frozen.member(frozenEntryOf(nf))).toBe(
-          model.frozen.has(hex(nf)),
+        expect(ledgerState.Blocklist__blocked.member(blockedEntryOf(nf))).toBe(
+          model.blocked.has(hex(nf)),
         );
         expect(
           ledgerState.Core__commitments.findPathForLeaf(
@@ -252,19 +253,19 @@ describe.skipIf(isLiveBackend())(
           model.supply += op.value;
           return;
         }
-        case '_freeze':
-        case '_unfreeze': {
+        case '_block':
+        case '_unblock': {
           const nf = op.unknown
             ? bytes32(`UNKNOWN-${op.pick}`)
             : composed.nullifierOf(
                 model.notes[op.pick % model.notes.length].note,
               );
-          if (op.kind === '_freeze') {
-            await token._freeze(nf);
-            model.frozen.add(hex(nf));
+          if (op.kind === '_block') {
+            await token._block(nf);
+            model.blocked.add(hex(nf));
           } else {
-            await token._unfreeze(nf);
-            model.frozen.delete(hex(nf));
+            await token._unblock(nf);
+            model.blocked.delete(hex(nf));
           }
           return;
         }
@@ -282,8 +283,8 @@ describe.skipIf(isLiveBackend())(
 
           expect(seized.value).toBe(held.note.value);
           expect(
-            (await state()).Freeze__frozen.member(
-              frozenEntryOf(composed.nullifierOf(seized)),
+            (await state()).Blocklist__blocked.member(
+              blockedEntryOf(composed.nullifierOf(seized)),
             ),
           ).toBe(false);
           held.spent = true;
@@ -311,13 +312,13 @@ describe.skipIf(isLiveBackend())(
                 )
               : token.burn(value, input, path, sk, freshSeed());
 
-          // The freeze check runs first, so a frozen note fails on it whatever
+          // The block check runs first, so a blocked note fails on it whatever
           // the value asked for.
-          if (model.frozen.has(nfOf(input)) || value > input.value) {
+          if (model.blocked.has(nfOf(input)) || value > input.value) {
             const before = await cells();
             await expectRejection(
               spend(),
-              model.frozen.has(nfOf(input)) ? ERR.frozen : ERR.insufficient,
+              model.blocked.has(nfOf(input)) ? ERR.blocked : ERR.insufficient,
             );
             expect(await cells()).toStrictEqual(before);
             return;
@@ -366,8 +367,8 @@ describe.skipIf(isLiveBackend())(
           const spent = model.notes.filter((held) => held.spent);
           fc.pre(spent.length > 0);
 
-          // A seize skips the freeze check, so the core's nullifier check is
-          // what refuses it. An owner spend meets the freeze check first.
+          // A seize skips the block check, so the core's nullifier check is
+          // what refuses it. An owner spend meets the block check first.
           for (const held of spent) {
             const path = await pathOf(held);
             await expectRejection(
@@ -388,7 +389,7 @@ describe.skipIf(isLiveBackend())(
                 PARTIES[held.owner].sk,
                 freshSeed(),
               ),
-              model.frozen.has(nfOf(held.note)) ? ERR.frozen : ERR.spent,
+              model.blocked.has(nfOf(held.note)) ? ERR.blocked : ERR.spent,
             );
           }
         }),
@@ -396,7 +397,7 @@ describe.skipIf(isLiveBackend())(
       );
     }, 180_000);
 
-    it('should hold every frozen note against its owner until it is unfrozen', async () => {
+    it('should hold every blocked note against its owner until it is unblocked', async () => {
       await fc.assert(
         fc.asyncProperty(sequence(8), async ([opening, ops]) => {
           const model = await deploy(opening);
@@ -409,14 +410,15 @@ describe.skipIf(isLiveBackend())(
           for (const target of held) {
             await step(
               {
-                kind: '_freeze',
+                kind: '_block',
                 pick: model.notes.indexOf(target),
                 unknown: false,
               },
               model,
             );
           }
-          // Each spend is rejected on the freeze, with the ledger unchanged.
+          // Each spend is rejected on the blocklist check, with the ledger
+          // unchanged.
           for (const target of held) {
             await step(
               { kind: 'transfer', pick: indexOf(target), pct: 50n },
@@ -433,7 +435,7 @@ describe.skipIf(isLiveBackend())(
           for (const target of held) {
             await step(
               {
-                kind: '_unfreeze',
+                kind: '_unblock',
                 pick: model.notes.indexOf(target),
                 unknown: false,
               },
@@ -451,7 +453,7 @@ describe.skipIf(isLiveBackend())(
       );
     }, 180_000);
 
-    it('should let a seize move every unspent note, frozen or not, to its recovery key', async () => {
+    it('should let a seize move every unspent note, blocked or not, to its recovery key', async () => {
       await fc.assert(
         fc.asyncProperty(sequence(8), async ([opening, ops]) => {
           const model = await deploy(opening);

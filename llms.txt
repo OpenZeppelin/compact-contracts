@@ -27,7 +27,7 @@ describes the layout of each module directory.
 - [identifier](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/identifier): the identifier type modules store and take, and a hiding commitment to an account's key
 - [math](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/math): wrapping arithmetic on `Uint<N>` at any width
 - [multisig](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/multisig): signer registry, threshold approvals, proposals, treasuries, forwarders, presets
-- [security](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/security): initialization, pausing, allowlists, blocklists and freeze lists
+- [security](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/security): initialization, pausing, allowlists and blocklists
 - [token](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/token): transparent, confidential and native shielded tokens, extensions, presets
 - [utils](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/utils): shared helpers and EVM ABI word encoding
 

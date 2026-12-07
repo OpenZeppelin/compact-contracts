@@ -1,5 +1,5 @@
 /**
- * Concurrency claims for the core + `Freezelist` composition.
+ * Concurrency claims for the core + `Blocklist` composition.
  *
  * Every case builds two calls against one snapshot, lands the first, then
  * applies the second. See `#test-utils/concurrency/types.ts` for why that
@@ -7,18 +7,18 @@
  *
  * What each operation pins, per note:
  *
- *   `transfer`, `burn`   read the note's membership in `_frozen` and in the
+ *   `transfer`, `burn`   read the note's membership in `_blocked` and in the
  *                        core's nullifiers, then insert its nullifier.
- *   `seize`              reads and inserts the nullifier. No freeze read.
- *   `isFrozen`           reads the membership in `_frozen`.
- *   `_freeze`,           write the membership in `_frozen` and read nothing.
- *   `_unfreeze`
+ *   `seize`              reads and inserts the nullifier. No blocklist read.
+ *   `isBlocked`          reads the membership in `_blocked`.
+ *   `_block`,            write the membership in `_blocked` and read nothing.
+ *   `_unblock`
  *   `mint`               pins only a fresh issued-nonce tag.
  *
  * So the second call fails when both spend one note, or when the first changed
- * a frozen state the second read. A freeze or unfreeze that leaves the state
- * as it was fails nothing. The first matrix starts from two unfrozen notes;
- * the second from a frozen note, where a spend of it cannot be built.
+ * a blocked state the second read. A `_block` or `_unblock` that leaves the
+ * state as it was fails nothing. The first matrix starts from two unblocked
+ * notes; the second from a blocked note, where a spend of it cannot be built.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -36,13 +36,13 @@ import type {
 import {
   pureCircuits as composed,
   ledger,
-  Contract as MockFreezable,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenFreezable/contract/index.js';
+  Contract as MockBlocklisted,
+} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenBlocklisted/contract/index.js';
 import { NOTE_SALT } from '../../presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import type {
   Identifier,
   Note,
-} from './simulators/ConfidentialNoteFungibleTokenFreezableSimulator.js';
+} from './simulators/ConfidentialNoteFungibleTokenBlocklistedSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Parties and keys
@@ -76,11 +76,11 @@ const SPEND_VALUE = 30n;
 /** One instance per actor; the mock reads no witness, so they are identical. */
 const contracts = (): Record<
   (typeof NAMES)[number],
-  MockFreezable<PrivateState>
+  MockBlocklisted<PrivateState>
 > =>
   Object.fromEntries(
-    NAMES.map((name) => [name, new MockFreezable<PrivateState>({})]),
-  ) as Record<(typeof NAMES)[number], MockFreezable<PrivateState>>;
+    NAMES.map((name) => [name, new MockBlocklisted<PrivateState>({})]),
+  ) as Record<(typeof NAMES)[number], MockBlocklisted<PrivateState>>;
 
 /** A fresh nonce seed per call, so two mints never collide on a nonce. */
 const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
@@ -94,9 +94,9 @@ const OPERATIONS = [
   'transfer',
   'burn',
   'seize',
-  '_freeze',
-  '_unfreeze',
-  'isFrozen',
+  '_block',
+  '_unblock',
+  'isBlocked',
 ] as const;
 
 type Operation = (typeof OPERATIONS)[number];
@@ -107,20 +107,20 @@ const ON_NOTE: Readonly<Record<Operation, boolean>> = {
   transfer: true,
   burn: true,
   seize: true,
-  _freeze: true,
-  _unfreeze: true,
-  isFrozen: true,
+  _block: true,
+  _unblock: true,
+  isBlocked: true,
 };
 
-/** Whether the call's transcript pins the note's membership in `_frozen`. */
-const READS_FROZEN: Readonly<Record<Operation, boolean>> = {
+/** Whether the call's transcript pins the note's membership in `_blocked`. */
+const READS_BLOCKED: Readonly<Record<Operation, boolean>> = {
   mint: false,
   transfer: true,
   burn: true,
   seize: false,
-  _freeze: false,
-  _unfreeze: false,
-  isFrozen: true,
+  _block: false,
+  _unblock: false,
+  isBlocked: true,
 };
 
 /** Whether the call consumes the note: pins and inserts its nullifier. */
@@ -129,61 +129,61 @@ const SPENDS: Readonly<Record<Operation, boolean>> = {
   transfer: true,
   burn: true,
   seize: true,
-  _freeze: false,
-  _unfreeze: false,
-  isFrozen: false,
+  _block: false,
+  _unblock: false,
+  isBlocked: false,
 };
 
-/** The frozen state the call leaves the note in, or undefined if it writes none. */
-const SETS_FROZEN: Readonly<Record<Operation, boolean | undefined>> = {
+/** The blocked state the call leaves the note in, or undefined if it writes none. */
+const SETS_BLOCKED: Readonly<Record<Operation, boolean | undefined>> = {
   mint: undefined,
   transfer: undefined,
   burn: undefined,
   seize: undefined,
-  _freeze: true,
-  _unfreeze: false,
-  isFrozen: undefined,
+  _block: true,
+  _unblock: false,
+  isBlocked: undefined,
 };
 
-/** Whether `operation` moves the frozen state of a note that starts `frozen`. */
-const changesFrozen = (operation: Operation, frozen: boolean): boolean =>
-  SETS_FROZEN[operation] !== undefined && SETS_FROZEN[operation] !== frozen;
+/** Whether `operation` moves the blocked state of a note that starts `blocked`. */
+const changesBlocked = (operation: Operation, blocked: boolean): boolean =>
+  SETS_BLOCKED[operation] !== undefined && SETS_BLOCKED[operation] !== blocked;
 
 /**
  * The second call fails only when both act on one note and either both spend
- * it, or the first moved a frozen state the second read.
+ * it, or the first moved a blocked state the second read.
  */
 const predict = (
   first: Operation,
   second: Operation,
   sameNote: boolean,
-  startFrozen: boolean,
+  startBlocked: boolean,
 ): Outcome =>
   sameNote &&
   ((SPENDS[first] && SPENDS[second]) ||
-    (changesFrozen(first, startFrozen) && READS_FROZEN[second]))
+    (changesBlocked(first, startBlocked) && READS_BLOCKED[second]))
     ? 'second-rejected'
     : 'both-landed';
 
 interface NoteState {
-  readonly frozen: boolean;
+  readonly blocked: boolean;
   readonly spent: boolean;
 }
 
-/** The frozen and spent state of one note after a list of landed calls. */
+/** The blocked and spent state of one note after a list of landed calls. */
 const stateAfter = (
   landed: readonly Operation[],
-  startFrozen: boolean,
+  startBlocked: boolean,
 ): NoteState =>
   landed.reduce<NoteState>(
     (state, operation) => ({
-      frozen: SETS_FROZEN[operation] ?? state.frozen,
+      blocked: SETS_BLOCKED[operation] ?? state.blocked,
       spent: state.spent || SPENDS[operation],
     }),
-    { frozen: startFrozen, spent: false },
+    { blocked: startBlocked, spent: false },
   );
 
-/** Each case runs two mints, an optional freeze and two builds. */
+/** Each case runs two mints, an optional `_block` and two builds. */
 const CASE_TIMEOUT = 30_000;
 
 interface MatrixCase {
@@ -214,13 +214,13 @@ const describeCase = (
 
 const matrix = (
   operations: readonly Operation[],
-  startFrozen: boolean,
+  startBlocked: boolean,
   sharings: (first: Operation, second: Operation) => boolean[],
 ): readonly MatrixCase[] =>
   operations.flatMap((first) =>
     operations.flatMap((second) =>
       sharings(first, second).map((sameNote) => {
-        const expected = predict(first, second, sameNote, startFrozen);
+        const expected = predict(first, second, sameNote, startBlocked);
         return {
           first,
           second,
@@ -232,18 +232,18 @@ const matrix = (
     ),
   );
 
-/** From unfrozen notes: every ordered pair, split on "same note" where it applies. */
-const UNFROZEN_MATRIX = matrix(OPERATIONS, false, (first, second) =>
+/** From unblocked notes: every ordered pair, split on "same note" where it applies. */
+const UNBLOCKED_MATRIX = matrix(OPERATIONS, false, (first, second) =>
   ON_NOTE[first] && ON_NOTE[second] ? [true, false] : [false],
 );
 
-/** The calls that can be built on a frozen note. */
-const ON_FROZEN: readonly Operation[] = OPERATIONS.filter(
-  (operation) => !READS_FROZEN[operation] || operation === 'isFrozen',
+/** The calls that can be built on a blocked note. */
+const ON_BLOCKED: readonly Operation[] = OPERATIONS.filter(
+  (operation) => !READS_BLOCKED[operation] || operation === 'isBlocked',
 );
 
-/** From a frozen note, both calls on it. */
-const FROZEN_MATRIX = matrix(ON_FROZEN, true, (first, second) =>
+/** From a blocked note, both calls on it. */
+const BLOCKED_MATRIX = matrix(ON_BLOCKED, true, (first, second) =>
   ON_NOTE[first] && ON_NOTE[second] ? [true] : [false],
 );
 
@@ -252,7 +252,7 @@ const FROZEN_MATRIX = matrix(ON_FROZEN, true, (first, second) =>
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'ConfidentialNoteFungibleTokenFreezable: concurrency',
+  'ConfidentialNoteFungibleTokenBlocklisted: concurrency',
   () => {
     let harness: ConcurrencyHarness;
 
@@ -326,9 +326,9 @@ describe.skipIf(isLiveBackend())(
               freshSeed(),
             ],
           };
-        case '_freeze':
-        case '_unfreeze':
-        case 'isFrozen':
+        case '_block':
+        case '_unblock':
+        case 'isBlocked':
           return { actor: 'admin', circuitId: operation, args: [nf] };
       }
     };
@@ -337,7 +337,7 @@ describe.skipIf(isLiveBackend())(
       const state = await view();
       const nf = composed.nullifierOf(note);
       return {
-        frozen: state.Freeze__frozen.member({
+        blocked: state.Blocklist__blocked.member({
           is_left: true,
           left: nf,
           right: { bytes: new Uint8Array(32) },
@@ -349,14 +349,14 @@ describe.skipIf(isLiveBackend())(
     /** Races one case; alice's note is the first call's, the second's is alice's or bob's. */
     const runCase = async (
       testCase: MatrixCase,
-      startFrozen: boolean,
+      startBlocked: boolean,
     ): Promise<void> => {
       const aliceNote = await arm('alice');
       const bobNote = await arm('bob');
-      if (startFrozen) {
+      if (startBlocked) {
         await harness.apply({
           actor: 'admin',
-          circuitId: '_freeze',
+          circuitId: '_block',
           args: [composed.nullifierOf(aliceNote)],
         });
       }
@@ -386,7 +386,7 @@ describe.skipIf(isLiveBackend())(
       expect(await stateOf(aliceNote)).toStrictEqual(
         stateAfter(
           onAlice.filter((operation) => ON_NOTE[operation]),
-          startFrozen,
+          startBlocked,
         ),
       );
       expect(await stateOf(bobNote)).toStrictEqual(stateAfter(onBob, false));
@@ -400,8 +400,8 @@ describe.skipIf(isLiveBackend())(
       });
     });
 
-    describe('from unfrozen notes', () => {
-      for (const testCase of UNFROZEN_MATRIX) {
+    describe('from unblocked notes', () => {
+      for (const testCase of UNBLOCKED_MATRIX) {
         it(
           testCase.name,
           async () => {
@@ -412,8 +412,8 @@ describe.skipIf(isLiveBackend())(
       }
     });
 
-    describe('from a frozen note', () => {
-      for (const testCase of FROZEN_MATRIX) {
+    describe('from a blocked note', () => {
+      for (const testCase of BLOCKED_MATRIX) {
         it(
           testCase.name,
           async () => {

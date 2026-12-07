@@ -13,7 +13,7 @@
  * issuer's note key, its account under the other salt, is never published
  * next to its id. What the core publishes per note is the core suite's claim.
  * `mint` and `transfer` publish one allowlist root and never the recipient's
- * leaf, and a spend reads the frozen set only under its own nullifier. Every
+ * leaf, and a spend reads the blocked set only under its own nullifier. Every
  * new note adds one encrypted record under the audit key the caller passed,
  * which is public, and no owner, value or nonce in the clear. Every new note
  * also adds one delivery entry, carrying no owner, key, value or nonce in the
@@ -274,9 +274,9 @@ class Probe {
     );
   }
 
-  freeze(nullifier: Uint8Array): Promise<[[], Trace]> {
+  block(nullifier: Uint8Array): Promise<[[], Trace]> {
     return this.run((ctx) =>
-      this.contract.impureCircuits.freeze(ctx, nullifier, this.secretKey),
+      this.contract.impureCircuits.block(ctx, nullifier, this.secretKey),
     );
   }
 
@@ -395,10 +395,10 @@ const limbsOf = (bytes: Uint8Array): bigint[] =>
   );
 
 /**
- * The atoms a `_frozen` key publishes: `is_left` (true), the nullifier, then
+ * The atoms a `_blocked` key publishes: `is_left` (true), the nullifier, then
  * the zero right arm, trimmed to empty.
  */
-const frozenKey = (nullifier: Uint8Array): string[] => [
+const blockedKey = (nullifier: Uint8Array): string[] => [
   '01',
   encoded(nullifier),
   '',
@@ -466,8 +466,8 @@ const CELL_INDICES = [
   '0e',
 ];
 
-/** The published path of `Freezelist`'s `_frozen`. */
-const FROZEN_CELL = '01.0c';
+/** The published path of `Blocklist`'s `_blocked`. */
+const BLOCKED_CELL = '01.0c';
 
 /** The published path of the audit module's `_auditTrails`. */
 const AUDIT_CELL = '01.0d';
@@ -731,11 +731,11 @@ describe.skipIf(isLiveBackend())(
 );
 
 // ---------------------------------------------------------------------------
-// The allowlist and the freeze list
+// The allowlist and the blocklist
 // ---------------------------------------------------------------------------
 
 describe.skipIf(isLiveBackend())(
-  'CustodialConfidentialNoteFungibleToken privacy: the allowlist and the freeze list',
+  'CustodialConfidentialNoteFungibleToken privacy: the allowlist and the blocklist',
   () => {
     it.each([
       {
@@ -778,15 +778,15 @@ describe.skipIf(isLiveBackend())(
         spend: (probe: Probe, note: Note) => probe.burn(30n, note),
       },
     ])(
-      "should read the frozen set only under the note's nullifier in a $circuit",
+      "should read the blocked set only under the note's nullifier in a $circuit",
       async ({ spend }) => {
         const [probe, note] = await aliceHolding();
         const [, trace] = await spend(probe, note);
 
-        // One lookup: the nullifier's key, then "not frozen" (false, trimmed
+        // One lookup: the nullifier's key, then "not blocked" (false, trimmed
         // to empty).
-        expect(accessesOf(trace.transcript, FROZEN_CELL)).toStrictEqual([
-          [...frozenKey(preset.nullifierOf(note)), ''],
+        expect(accessesOf(trace.transcript, BLOCKED_CELL)).toStrictEqual([
+          [...blockedKey(preset.nullifierOf(note)), ''],
         ]);
       },
     );
@@ -800,15 +800,15 @@ describe.skipIf(isLiveBackend())(
       expect(published).not.toContain(encoded(CAROL.left));
     });
 
-    it('should publish the nullifier on freeze', async () => {
+    it('should publish the nullifier on block', async () => {
       const [probe, note] = await aliceHolding();
       probe.actAs(ISSUER_SK);
       const nullifier = preset.nullifierOf(note);
 
-      const [, trace] = await probe.freeze(nullifier);
+      const [, trace] = await probe.block(nullifier);
 
-      expect(accessesOf(trace.transcript, FROZEN_CELL)).toStrictEqual([
-        frozenKey(nullifier),
+      expect(accessesOf(trace.transcript, BLOCKED_CELL)).toStrictEqual([
+        blockedKey(nullifier),
       ]);
     });
   },
@@ -1436,7 +1436,7 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(11);
       expect(messages).toStrictEqual([
         'CustodialConfidentialNoteFungibleToken: issuer salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: note salt must not be zero',
@@ -1444,7 +1444,9 @@ describe.skipIf(isLiveBackend())(
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
+        'CustodialConfidentialNoteFungibleToken: note blocked',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
+        'CustodialConfidentialNoteFungibleToken: note blocked',
         'CustodialConfidentialNoteFungibleToken: contract recipient',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
       ]);

@@ -124,7 +124,7 @@ const ERR = {
   nonceAlreadyIssued: 'ConfidentialNoteFungibleToken: nonce already issued',
   zeroSeed: 'ConfidentialNoteFungibleToken: zero seed',
   notAllowed: 'AllowlistPrivate: account not allowed',
-  frozen: 'Freezelist: frozen',
+  blocked: 'CustodialConfidentialNoteFungibleToken: note blocked',
   unknownAuditor: 'ConfidentialNoteFungibleTokenAudit: unknown auditor',
   identityKey: 'ConfidentialNoteFungibleTokenAudit: identity audit key',
   alreadyRegistered:
@@ -286,14 +286,14 @@ const isSpent = async (note: Note): Promise<boolean> =>
     preset.nullifierOf(note),
   );
 
-/** The allowlist and freeze cells, kept apart from {@link cells}. */
+/** The allowlist and blocklist cells, kept apart from {@link cells}. */
 const listCells = async (sim = token) => {
   const state = await sim.getPublicState();
   return {
     allowed: state.Token__allowed.firstFree(),
     allowedRoot: state.Token__allowed.root(),
     members: [...state.Token__members].map(hex).sort(),
-    frozen: [...state.Token__frozen],
+    blocked: [...state.Token__blocked],
   };
 };
 
@@ -315,8 +315,8 @@ const expectCoreNotInitialized = async (call: Promise<unknown>) => {
   expect(rejectionIncludes(rejection, ERR.notInitialized)).toBe(false);
 };
 
-/** The `_frozen` entry of a note: the left arm of its nullifier. */
-const frozenEntryOf = (nullifier: Uint8Array): Identifier => ({
+/** The `_blocked` entry of a note: the left arm of its nullifier. */
+const blockedEntryOf = (nullifier: Uint8Array): Identifier => ({
   is_left: true,
   left: nullifier,
   right: { bytes: ZERO },
@@ -1401,10 +1401,10 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The freeze list: which notes can move
+// The blocklist: which notes can move
 // ---------------------------------------------------------------------------
 
-describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
+describe('CustodialConfidentialNoteFungibleToken: block', () => {
   let note: Note;
 
   beforeEach(async () => {
@@ -1412,28 +1412,28 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
     note = await issue(ALICE, 100n);
   });
 
-  it('should freeze a note under the left arm of its nullifier', async () => {
+  it('should block a note under the left arm of its nullifier', async () => {
     const nullifier = preset.nullifierOf(note);
 
-    await token.freeze(nullifier, ISSUER_SK);
+    await token.block(nullifier, ISSUER_SK);
 
-    expect((await listCells()).frozen).toStrictEqual([
-      frozenEntryOf(nullifier),
+    expect((await listCells()).blocked).toStrictEqual([
+      blockedEntryOf(nullifier),
     ]);
   });
 
-  it('should not let the owner transfer or burn a frozen note', async () => {
+  it('should not let the owner transfer or burn a blocked note', async () => {
     const path = await token.pathOf(note, ALICE);
-    await token.freeze(preset.nullifierOf(note), ISSUER_SK);
+    await token.block(preset.nullifierOf(note), ISSUER_SK);
     const before = await cells();
 
     await expectRejection(
       transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
-      ERR.frozen,
+      ERR.blocked,
     );
     await expectRejection(
       burnAs(30n, note, path, ALICE_SK, freshSeed()),
-      ERR.frozen,
+      ERR.blocked,
     );
     expect(await cells()).toStrictEqual(before);
   });
@@ -1449,20 +1449,20 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
       spend: (path: MerkleTreePathEntry[]) =>
         burnAs(30n, note, path, ALICE_SK, freshSeed()),
     },
-  ])('should restore $circuit of the note on unfreeze', async ({ spend }) => {
+  ])('should restore $circuit of the note on unblock', async ({ spend }) => {
     const nullifier = preset.nullifierOf(note);
-    await token.freeze(nullifier, ISSUER_SK);
-    await token.unfreeze(nullifier, ISSUER_SK);
+    await token.block(nullifier, ISSUER_SK);
+    await token.unblock(nullifier, ISSUER_SK);
 
     await spend(await token.pathOf(note, ALICE));
 
     expect(await isSpent(note)).toBe(true);
-    expect((await listCells()).frozen).toStrictEqual([]);
+    expect((await listCells()).blocked).toStrictEqual([]);
   });
 
   it('should not stop another note of the same owner', async () => {
     const other = await issue(ALICE, 50n);
-    await token.freeze(preset.nullifierOf(note), ISSUER_SK);
+    await token.block(preset.nullifierOf(note), ISSUER_SK);
 
     const [, change] = await transferAs(
       BOB,
@@ -1485,28 +1485,28 @@ describe('CustodialConfidentialNoteFungibleToken: freeze', () => {
     expect(await isSpent(note)).toBe(false);
   });
 
-  it('should report the frozen set through isFrozen', async () => {
+  it('should report the blocked set through isBlocked', async () => {
     const nullifier = preset.nullifierOf(note);
     const member = async () =>
-      (await token.getPublicState()).Token__frozen.member(
-        frozenEntryOf(nullifier),
+      (await token.getPublicState()).Token__blocked.member(
+        blockedEntryOf(nullifier),
       );
 
-    expect(await token.isFrozen(nullifier)).toBe(false);
+    expect(await token.isBlocked(nullifier)).toBe(false);
     expect(await member()).toBe(false);
-    await token.freeze(nullifier, ISSUER_SK);
-    expect(await token.isFrozen(nullifier)).toBe(true);
+    await token.block(nullifier, ISSUER_SK);
+    expect(await token.isBlocked(nullifier)).toBe(true);
     expect(await member()).toBe(true);
-    await token.unfreeze(nullifier, ISSUER_SK);
-    expect(await token.isFrozen(nullifier)).toBe(false);
+    await token.unblock(nullifier, ISSUER_SK);
+    expect(await token.isBlocked(nullifier)).toBe(false);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Abnormal callers of the issuer's list and freeze circuits
+// Abnormal callers of the issuer's list and block circuits
 // ---------------------------------------------------------------------------
 
-describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, disallow, freeze and unfreeze', () => {
+describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, disallow, block and unblock', () => {
   const NULLIFIER = secretKey('NULLIFIER');
 
   /** Each issuer circuit, called on a deployment that lists alice and bob. */
@@ -1515,8 +1515,8 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
     call: (path: MerkleTreePathEntry[], sk: Uint8Array) => Promise<[]>;
     /** The live leaves after the issuer's call, from those before it. */
     after: (members: string[]) => string[];
-    /** The frozen-set size after the issuer's call. */
-    frozen: number;
+    /** The blocked-set size after the issuer's call. */
+    blocked: number;
     /** Seeds the state the issuer's call starts from. */
     setup?: () => Promise<[]>;
   }> = [
@@ -1524,33 +1524,33 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
       circuit: 'allow',
       call: (_, sk) => token.allow(CAROL, sk),
       after: (members) => [...members, hex(preset.leafOf(CAROL))].sort(),
-      frozen: 0,
+      blocked: 0,
     },
     {
       circuit: 'disallow',
       call: (path, sk) => token.disallow(ALICE, path, sk),
       after: (members) =>
         members.filter((leaf) => leaf !== hex(preset.leafOf(ALICE))),
-      frozen: 0,
+      blocked: 0,
     },
     {
-      circuit: 'freeze',
-      call: (_, sk) => token.freeze(NULLIFIER, sk),
+      circuit: 'block',
+      call: (_, sk) => token.block(NULLIFIER, sk),
       after: (members) => members,
-      frozen: 1,
+      blocked: 1,
     },
     {
-      circuit: 'unfreeze',
-      call: (_, sk) => token.unfreeze(NULLIFIER, sk),
+      circuit: 'unblock',
+      call: (_, sk) => token.unblock(NULLIFIER, sk),
       after: (members) => members,
-      frozen: 0,
-      setup: () => token.freeze(NULLIFIER, ISSUER_SK),
+      blocked: 0,
+      setup: () => token.block(NULLIFIER, ISSUER_SK),
     },
   ];
 
   it.each(GATED)(
     'should run $circuit for the issuer',
-    async ({ call, after, frozen, setup }) => {
+    async ({ call, after, blocked, setup }) => {
       token = await deployAs(ISSUER_SK);
       await setup?.();
       const before = await listCells();
@@ -1559,7 +1559,7 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
 
       const state = await listCells();
       expect(state.members).toStrictEqual(after(before.members));
-      expect(state.frozen).toHaveLength(frozen);
+      expect(state.blocked).toHaveLength(blocked);
     },
   );
 
@@ -1845,18 +1845,18 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     },
   );
 
-  // Seizing does not unfreeze: the spent note's entry stays in the frozen set.
-  it('should seize a frozen note and leave its freeze entry', async () => {
+  // Seizing does not unblock: the spent note's entry stays in the blocked set.
+  it('should seize a blocked note and leave its blocklist entry', async () => {
     const nullifier = preset.nullifierOf(note);
-    await token.freeze(nullifier, ISSUER_SK);
+    await token.block(nullifier, ISSUER_SK);
 
     const seized = await seizeTo(CAROL);
 
     expect(await isSpent(note)).toBe(true);
-    expect((await listCells()).frozen).toStrictEqual([
-      frozenEntryOf(nullifier),
+    expect((await listCells()).blocked).toStrictEqual([
+      blockedEntryOf(nullifier),
     ]);
-    expect(await token.isFrozen(preset.nullifierOf(seized))).toBe(false);
+    expect(await token.isBlocked(preset.nullifierOf(seized))).toBe(false);
   });
 });
 
@@ -1880,7 +1880,7 @@ describe('CustodialConfidentialNoteFungibleToken: a contract recipient', () => {
     await token.allow(CONTRACT, ISSUER_SK);
   });
 
-  /** Every cell, the list and freeze cells, each delivery and each record. */
+  /** Every cell, the list and blocklist cells, each delivery and each record. */
   const everything = async () => [
     await cells(),
     await listCells(),
@@ -2504,11 +2504,11 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       },
     },
     {
-      label: 'a transfer of a frozen note',
-      err: ERR.frozen,
+      label: 'a transfer of a blocked note',
+      err: ERR.blocked,
       call: async () => {
         const path = await token.pathOf(note, ALICE);
-        await token.freeze(preset.nullifierOf(note), ISSUER_SK);
+        await token.block(preset.nullifierOf(note), ISSUER_SK);
         return transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed());
       },
     },
@@ -2567,10 +2567,10 @@ describe('CustodialConfidentialNoteFungibleToken: deliveries', () => {
       },
     },
     {
-      label: 'a burn of a frozen note',
-      err: ERR.frozen,
+      label: 'a burn of a blocked note',
+      err: ERR.blocked,
       call: async () => {
-        await token.freeze(preset.nullifierOf(note), ISSUER_SK);
+        await token.block(preset.nullifierOf(note), ISSUER_SK);
         return burnFromAlice();
       },
     },

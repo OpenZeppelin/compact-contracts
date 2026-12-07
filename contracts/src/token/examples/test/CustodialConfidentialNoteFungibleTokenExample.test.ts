@@ -227,41 +227,41 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     ).toStrictEqual(1n);
   });
 
-  it('should surface the allowlist and the frozen set in ledger()', async () => {
+  it('should surface the allowlist and the blocked set in ledger()', async () => {
     const nullifier = secretKey('NULLIFIER');
 
     await ex.circuits.impure.allow(ALICE);
-    await ex.circuits.impure.freeze(nullifier);
+    await ex.circuits.impure.block(nullifier);
 
     const state = await ex.getPublicState();
     expect(state.Token__allowed.firstFree()).toStrictEqual(1n);
     expect([...state.Token__members]).toStrictEqual([
       pureCircuits.leafOf(ALICE),
     ]);
-    expect([...state.Token__frozen]).toStrictEqual([
+    expect([...state.Token__blocked]).toStrictEqual([
       { is_left: true, left: nullifier, right: { bytes: new Uint8Array(32) } },
     ]);
-    expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(true);
+    expect(await ex.circuits.impure.isBlocked(nullifier)).toStrictEqual(true);
   });
 
-  it('should not let the holder burn a frozen note', async () => {
+  it('should not let the holder burn a blocked note', async () => {
     const note = await mintTo(ALICE);
     const path = await pathOf(note, ALICE);
-    await ex.circuits.impure.freeze(pureCircuits.nullifierOf(note));
+    await ex.circuits.impure.block(pureCircuits.nullifierOf(note));
     wallet.secretKey = ALICE_SK;
 
     await expectRejection(
       ex.circuits.impure.burn(100n, note, path, ENC_PK, AUDIT_KEY),
-      'Freezelist: frozen',
+      'CustodialConfidentialNoteFungibleToken: note blocked',
     );
   });
 
-  it('should let the holder burn a note the issuer unfreezes', async () => {
+  it('should let the holder burn a note the issuer unblocks', async () => {
     const note = await mintTo(ALICE);
     const path = await pathOf(note, ALICE);
     const nullifier = pureCircuits.nullifierOf(note);
-    await ex.circuits.impure.freeze(nullifier);
-    await ex.circuits.impure.unfreeze(nullifier);
+    await ex.circuits.impure.block(nullifier);
+    await ex.circuits.impure.unblock(nullifier);
     wallet.secretKey = ALICE_SK;
 
     const change = await ex.circuits.impure.burn(
@@ -273,7 +273,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     );
 
     expect(change.value).toStrictEqual(70n);
-    expect(await ex.circuits.impure.isFrozen(nullifier)).toStrictEqual(false);
+    expect(await ex.circuits.impure.isBlocked(nullifier)).toStrictEqual(false);
   });
 
   it('should not mint to an account the issuer disallows', async () => {
