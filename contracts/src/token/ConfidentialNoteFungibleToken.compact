@@ -140,10 +140,11 @@ pragma language_version >= 0.28.0;
  * - `initialize` sets a name, a symbol and a decimals count from the
  *   constructor. The fields are `sealed`: no circuit changes them afterwards,
  *   and a wrong value needs a new deployment.
- * - The three values are public constants.
- * - Presentational only: no circuit scales a value by `decimals`.
- * - A deployment that skips `initialize` has no metadata: `name`, `symbol`
- *   and `decimals` fail, and the note circuits work as usual.
+ * - The three values are public constants in the sealed ledger fields
+ *   `_name`, `_symbol` and `_decimals`. No circuit reads them: clients read
+ *   them from the ledger off-chain.
+ * - A deployment that skips `initialize` has no metadata, and the note
+ *   circuits work as usual.
  *
  * @notice Client-side duties:
  * - Identity: derive `pk` the way the composing contract documents, and share
@@ -308,19 +309,6 @@ module ConfidentialNoteFungibleToken<#depth, T> {
   }
 
   /**
-   * @description Asserts that the contract is initialized.
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {[]} - Empty tuple.
-   */
-  circuit assertInitialized(): [] {
-    assert(_isInitialized, "ConfidentialNoteFungibleToken: contract not initialized");
-  }
-
-  /**
    * @description Asserts that the contract is not initialized.
    *
    * Requirements:
@@ -331,55 +319,6 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    */
   circuit assertNotInitialized(): [] {
     assert(!_isInitialized, "ConfidentialNoteFungibleToken: contract already initialized");
-  }
-
-  /**
-   * @description Returns the token name.
-   *
-   * @constraints k=6, rows=45
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Opaque<"string">} - The token name.
-   */
-  export circuit name(): Opaque<"string"> {
-    assertInitialized();
-    return _name;
-  }
-
-  /**
-   * @description Returns the token symbol.
-   *
-   * @constraints k=6, rows=45
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Opaque<"string">} - The token symbol.
-   */
-  export circuit symbol(): Opaque<"string"> {
-    assertInitialized();
-    return _symbol;
-  }
-
-  /**
-   * @description Returns the number of decimals a wallet displays a value
-   * with.
-   *
-   * @constraints k=6, rows=45
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Uint<8>} - The display decimals.
-   */
-  export circuit decimals(): Uint<8> {
-    assertInitialized();
-    return _decimals;
   }
 
   /**

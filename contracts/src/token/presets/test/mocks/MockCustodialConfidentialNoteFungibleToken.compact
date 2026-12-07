@@ -163,18 +163,6 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
   return Token_owner();
 }
 
-export circuit name(): Opaque<"string"> {
-  return Token_name();
-}
-
-export circuit symbol(): Opaque<"string"> {
-  return Token_symbol();
-}
-
-export circuit decimals(): Uint<8> {
-  return Token_decimals();
-}
-
 export pure circuit deriveIdentifier(
   salt: Bytes<32>,
   secretKey: Bytes<32>,

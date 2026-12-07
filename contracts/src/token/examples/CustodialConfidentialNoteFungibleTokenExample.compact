@@ -312,34 +312,6 @@ export circuit owner(): Either<Bytes<32>, ContractAddress> {
 }
 
 /**
- * @description The token name. Reads no witness.
- *
- * @return {Opaque<"string">} - The token name.
- */
-export circuit name(): Opaque<"string"> {
-  return Token_name();
-}
-
-/**
- * @description The token symbol. Reads no witness.
- *
- * @return {Opaque<"string">} - The token symbol.
- */
-export circuit symbol(): Opaque<"string"> {
-  return Token_symbol();
-}
-
-/**
- * @description The number of decimals a wallet displays a value with. Reads
- * no witness.
- *
- * @return {Uint<8>} - The display decimals.
- */
-export circuit decimals(): Uint<8> {
-  return Token_decimals();
-}
-
-/**
  * @description The account behind `secretKey` under `salt`. Pass
  * `_noteSalt` for a note-owner key and `_issuerSalt` for an issuer id.
  *

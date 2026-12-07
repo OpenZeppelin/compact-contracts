@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { ConfidentialNoteFungibleTokenMetadataSimulator } from './simulators/ConfidentialNoteFungibleTokenMetadataSimulator.js';
 
@@ -62,64 +62,19 @@ describe('ConfidentialNoteFungibleToken metadata: initialize', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Getters
+// Before initialize
 // ---------------------------------------------------------------------------
 
 describe('ConfidentialNoteFungibleToken metadata: before initialized', () => {
-  beforeEach(async () => {
+  it('should leave the flag unset', async () => {
     token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
       NAME,
       SYMBOL,
       DECIMALS,
       isBadInit,
     );
-  });
 
-  it('should leave the flag unset', async () => {
     expect((await fieldsOf()).isInitialized).toBe(false);
-  });
-
-  it.each(['name', 'symbol', 'decimals'] as const)(
-    'should fail when calling "%s"',
-    async (getter) => {
-      await expectRejection(
-        token[getter](),
-        'ConfidentialNoteFungibleToken: contract not initialized',
-      );
-    },
-  );
-});
-
-describe('ConfidentialNoteFungibleToken metadata: when initialized', () => {
-  beforeEach(async () => {
-    token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
-      NAME,
-      SYMBOL,
-      DECIMALS,
-      isInit,
-    );
-  });
-
-  it('should return the name', async () => {
-    expect(await token.name()).toBe(NAME);
-  });
-
-  it('should return the symbol', async () => {
-    expect(await token.symbol()).toBe(SYMBOL);
-  });
-
-  it('should return the decimals', async () => {
-    expect(await token.decimals()).toBe(DECIMALS);
-  });
-
-  it('should leave the ledger unchanged across the getters', async () => {
-    const before = await fieldsOf();
-
-    await token.name();
-    await token.symbol();
-    await token.decimals();
-
-    expect(await fieldsOf()).toStrictEqual(before);
   });
 });
 
@@ -132,7 +87,7 @@ describe('ConfidentialNoteFungibleToken metadata: edge values', () => {
     ['empty strings and zero decimals', '', '', 0n],
     ['non-ASCII strings', 'Jeton à note ✓ 🪙', 'ÑØT€', 6n],
     ['the widest decimals', NAME, SYMBOL, 255n],
-  ] as const)('should round-trip %s', async (_, name, symbol, decimals) => {
+  ] as const)('should store %s', async (_, name, symbol, decimals) => {
     token = await ConfidentialNoteFungibleTokenMetadataSimulator.create(
       name,
       symbol,
@@ -140,9 +95,6 @@ describe('ConfidentialNoteFungibleToken metadata: edge values', () => {
       isInit,
     );
 
-    expect(await token.name()).toBe(name);
-    expect(await token.symbol()).toBe(symbol);
-    expect(await token.decimals()).toBe(decimals);
     expect(await fieldsOf()).toStrictEqual({
       isInitialized: true,
       name,

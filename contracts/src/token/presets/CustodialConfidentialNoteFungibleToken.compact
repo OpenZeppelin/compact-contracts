@@ -13,7 +13,8 @@ pragma language_version >= 0.28.0;
  * listed recipient, the issuer can block and seize a note, and every new note
  * is recorded for a registered auditor and delivered to its owner's
  * encryption key. The name, symbol and decimals are set once, at
- * construction.
+ * construction, in the sealed `_name`, `_symbol` and `_decimals`, which
+ * clients read from the ledger off-chain.
  *
  * ```compact
  * import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
@@ -146,8 +147,6 @@ pragma language_version >= 0.28.0;
  *   `seize` that passes the removed key, unless `addAuditor` registers it
  *   again before the call lands: its record then joins the new, empty list.
  * - A delivery reads and pins nothing, so it adds no conflict.
- * - `name`, `symbol` and `decimals` read only what construction wrote, so
- *   they conflict with nothing.
  * - `seize` and the owner's spend of one note race, and the first to land
  *   wins. `block` the note first to settle it.
  *
@@ -712,52 +711,6 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit owner(): Identifier {
     return Ownable_owner();
-  }
-
-  /**
-   * @description Returns the token name.
-   *
-   * @constraints k=6, rows=51
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Opaque<"string">} - The token name.
-   */
-  export circuit name(): Opaque<"string"> {
-    return Core_name();
-  }
-
-  /**
-   * @description Returns the token symbol.
-   *
-   * @constraints k=6, rows=51
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Opaque<"string">} - The token symbol.
-   */
-  export circuit symbol(): Opaque<"string"> {
-    return Core_symbol();
-  }
-
-  /**
-   * @description Returns the number of decimals a wallet displays a value
-   * with.
-   *
-   * @constraints k=6, rows=51
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @return {Uint<8>} - The display decimals.
-   */
-  export circuit decimals(): Uint<8> {
-    return Core_decimals();
   }
 
   /**

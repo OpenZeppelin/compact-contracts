@@ -322,18 +322,6 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     return this.circuits.impure.owner();
   }
 
-  public name(): Promise<string> {
-    return this.circuits.impure.name();
-  }
-
-  public symbol(): Promise<string> {
-    return this.circuits.impure.symbol();
-  }
-
-  public decimals(): Promise<bigint> {
-    return this.circuits.impure.decimals();
-  }
-
   public deriveIdentifier(
     salt: Uint8Array,
     secretKey: Uint8Array,

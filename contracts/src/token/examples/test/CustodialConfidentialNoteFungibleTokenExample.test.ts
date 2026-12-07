@@ -149,14 +149,6 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     expect(await ex.circuits.impure.owner()).toStrictEqual(ISSUER);
   });
 
-  it('should report the metadata the constructor set', async () => {
-    expect([
-      await ex.circuits.impure.name(),
-      await ex.circuits.impure.symbol(),
-      await ex.circuits.impure.decimals(),
-    ]).toStrictEqual([TOKEN_NAME, TOKEN_SYMBOL, TOKEN_DECIMALS]);
-  });
-
   it('should mint for the issuer and let the holder transfer the note', async () => {
     await ex.circuits.impure.allow(BOB);
     const note = await mintTo(ALICE);

@@ -19,7 +19,7 @@ const CORE_SOURCE = readFileSync(
 
 /**
  * The metadata part of the core: from the `_isInitialized` declaration to the
- * end of the `decimals` circuit. Throws if a marker is missing, so an empty
+ * end of `assertNotInitialized`. Throws if a marker is missing, so an empty
  * slice cannot pass a negative check.
  */
 const metadataSource = (source: string): string => {
@@ -27,13 +27,13 @@ const metadataSource = (source: string): string => {
   const start = lines.findIndex(
     (line) => line.trim() === 'export ledger _isInitialized: Boolean;',
   );
-  const getter = lines.findIndex((line) =>
-    line.trim().startsWith('export circuit decimals(): Uint<8> {'),
+  const guard = lines.findIndex((line) =>
+    line.trim().startsWith('circuit assertNotInitialized(): [] {'),
   );
   const end = lines.findIndex(
-    (line, index) => index > getter && line.trim() === '}',
+    (line, index) => index > guard && line.trim() === '}',
   );
-  if (start < 0 || getter < start || end < 0) {
+  if (start < 0 || guard < start || end < 0) {
     throw new Error('metadata markers not found in the core source');
   }
   return lines.slice(start, end + 1).join('\n');
@@ -81,7 +81,7 @@ describe.skipIf(isLiveBackend())(
       ]);
     });
 
-    it('should assert only the two init reasons', () => {
+    it('should assert only the second-init reason', () => {
       const reasons = new Set(
         [
           ...CODE.join('\n').matchAll(
@@ -90,9 +90,7 @@ describe.skipIf(isLiveBackend())(
         ].map((match) => match[1]),
       );
 
-      expect(reasons).toStrictEqual(
-        new Set(['contract already initialized', 'contract not initialized']),
-      );
+      expect(reasons).toStrictEqual(new Set(['contract already initialized']));
     });
 
     it("should keep the core's metadata free of branches and loops", () => {

@@ -1,6 +1,7 @@
 // TEST-ONLY. Mock for the ConfidentialNoteFungibleToken core's metadata. It
-// calls no note circuit. The constructor can skip `initialize` or call it
-// twice, so a spec reaches both init guards. DO NOT deploy this mock.
+// exports no circuit. The constructor can skip `initialize` or call it twice,
+// so a spec reaches the unset state and the second-call guard. DO NOT deploy
+// this mock.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -18,16 +19,4 @@ constructor(name_: Opaque<"string">, symbol_: Opaque<"string">, decimals_: Uint<
   if (disclose(inits) >= 2) {
     Core_initialize(name_, symbol_, decimals_);
   }
-}
-
-export circuit name(): Opaque<"string"> {
-  return Core_name();
-}
-
-export circuit symbol(): Opaque<"string"> {
-  return Core_symbol();
-}
-
-export circuit decimals(): Uint<8> {
-  return Core_decimals();
 }
