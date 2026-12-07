@@ -153,8 +153,6 @@ Test commands are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 - **Contract-to-contract calls are not used yet.** The modules still reject contract recipients
   and role grantees. `ConfidentialFungibleToken` is EOA-only anyway: contracts hold no private key.
-  `CustodialConfidentialNoteFungibleToken` accepts a listed contract recipient, but no circuit
-  lets a contract spend its note.
 - **No `Uint<256>`, dynamic arrays, events or introspection.** `MultiToken` has no batch operations,
   and neither `FungibleToken` nor `MultiToken` claims ERC-20 or ERC-1155 compatibility.
 - **Compiler and backend issues.** The shared init flags above, the newer backend's blockers in

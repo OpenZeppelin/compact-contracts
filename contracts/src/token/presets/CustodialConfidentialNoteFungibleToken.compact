@@ -45,13 +45,8 @@ pragma language_version >= 0.28.0;
  * ```
  *
  * The snippet re-exports `mint` only. A first mint needs `allow` and
- * `addAuditor`, and a contract's note moves only by `seize`:
- * `CustodialConfidentialNoteFungibleTokenExample` re-exports every circuit.
- *
- * @warning Contract recipients:
- * A listed contract can hold a note, but no circuit here lets a contract spend
- * one: only `seize` moves it. The caller passes the encryption key of whoever
- * operates the contract.
+ * `addAuditor`: `CustodialConfidentialNoteFungibleTokenExample` re-exports
+ * every circuit.
  *
  * @dev Roles:
  * - Issuer: the `Ownable` owner. It mints, lists accounts with `allow` and
@@ -108,9 +103,9 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - Secret-key requirements are `AuthPrfPseudonym`'s. A lost issuer key, or a
  *   handover to a wrong id, ends minting for good.
- * - `mint` and `transfer` reject a zero recipient. `seize` also rejects a
- *   contract recovery account: no circuit here could spend its note.
- * - A recipient is committed in canonical form, its unused arm zeroed.
+ * - `mint`, `transfer` and `seize` reject a contract or zero recipient: no
+ *   circuit here could spend its note.
+ * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts and the metadata
  *   are `sealed`.
  * - The allowlist gates the recipient of `mint` and `transfer` only. Change
@@ -174,10 +169,7 @@ pragma language_version >= 0.28.0;
  * - Get the auditor key from the issuer, check it with
  *   `_auditTrails.member(auditKey)` and pass it as `auditKey`.
  * - An auditor reads its list in `_auditTrails` and opens each record with
- *   `readAuditRecord`: see `ConfidentialNoteFungibleTokenAudit`. A record
- *   carries the owner's 32 bytes, not its arm: the auditor keeps the arm
- *   whose `commitOf(note, owner)` is a leaf, and drops the record if neither
- *   is.
+ *   `readAuditRecord`: see `ConfidentialNoteFungibleTokenAudit`.
  * - Get the recipient's encryption key with its account and pass it as
  *   `recipientEncPk`, the recovery account's as `recoveryEncPk`. Pass the
  *   caller's own as `callerEncPk`.
@@ -282,14 +274,14 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   /**
    * @description Mints a note of `value` to `recipientPk` and returns it.
    *
-   * @constraints k=17, rows=83666
+   * @constraints k=17, rows=83667
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - The secret key is not zero.
    * - The caller is the issuer.
-   * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
+   * - `recipientPk` is not a ContractAddress and not zero.
    * - `recipientEncPk` is not the identity point.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
    *   allowlist root.
@@ -297,7 +289,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The seed is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
-   * account under `_noteSalt`, or a contract address.
+   * account under `_noteSalt`.
    * @param {JubjubPoint} recipientEncPk - The recipient's encryption key the
    * note is delivered to.
    * @param {Uint<128>} value - The amount to create.
@@ -321,6 +313,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    ): Note {
     const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
     Ownable_assertOnlyOwner(caller);
+    assert(recipientPk.is_left,
+           "CustodialConfidentialNoteFungibleToken: contract recipients not supported");
     assert(!Utils_isTargetZero(recipientPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
     const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
@@ -337,7 +331,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Spends the caller's `note` and creates a recipient
    * note of `value` plus a change note back to the caller.
    *
-   * @constraints k=18, rows=174606
+   * @constraints k=18, rows=174607
    *
    * Requirements:
    *
@@ -345,7 +339,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
-   * - `recipientPk` is not zero. A ContractAddress is accepted when listed.
+   * - `recipientPk` is not a ContractAddress and not zero.
    * - `recipientEncPk` and `callerEncPk` are not the identity point.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
    *   allowlist root. The spender is not checked.
@@ -355,7 +349,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The seed is not zero.
    *
    * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
-   * account under `_noteSalt`, or a contract address.
+   * account under `_noteSalt`.
    * @param {JubjubPoint} recipientEncPk - The recipient's encryption key its
    * note is delivered to.
    * @param {JubjubPoint} callerEncPk - The caller's encryption key the change
@@ -387,6 +381,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
                    ): [Note, Note] {
+    assert(recipientPk.is_left,
+           "CustodialConfidentialNoteFungibleToken: contract recipients not supported");
     assert(!Utils_isTargetZero(recipientPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
     assert(_noteSalt != default<Bytes<32>>,
@@ -512,7 +508,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    ): Note {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
     assert(recoveryPk.is_left,
-           "CustodialConfidentialNoteFungibleToken: contract recipient");
+           "CustodialConfidentialNoteFungibleToken: contract recipients not supported");
     assert(!Utils_isTargetZero(recoveryPk),
            "CustodialConfidentialNoteFungibleToken: invalid recipient");
     const recovery = Utils_canonicalize<Bytes<32>, ContractAddress>(recoveryPk);
@@ -538,7 +534,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - `account` is not the zero account and is not already listed.
    *
    * @param {Either<Bytes<32>, ContractAddress>} account - The account under
-   * `_noteSalt`, or a contract address.
+   * `_noteSalt`.
    * @param {Bytes<32>} secretKey - The issuer's secret key.
    * @return {[]} - Empty tuple.
    */

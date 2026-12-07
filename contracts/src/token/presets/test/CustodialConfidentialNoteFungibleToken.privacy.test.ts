@@ -23,7 +23,7 @@
  * live and scans the transaction as the indexer stored it.
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type {
   AlignedValue,
@@ -979,117 +979,6 @@ describe.skipIf(isLiveBackend())(
 );
 
 // ---------------------------------------------------------------------------
-// A contract recipient
-// ---------------------------------------------------------------------------
-
-describe.skipIf(isLiveBackend())(
-  'CustodialConfidentialNoteFungibleToken privacy: a contract recipient',
-  () => {
-    // High-entropy, so no short encoding matches another published value.
-    const ADDRESS = new Uint8Array(
-      createHash('sha256').update('VAULT').digest(),
-    );
-    const VAULT: Identifier = {
-      is_left: false,
-      left: new Uint8Array(32),
-      right: { bytes: ADDRESS },
-    };
-
-    const LIMBS = limbsOf(ADDRESS);
-
-    // Above 2^64, so no cell index, tree index or counter shares an encoding.
-    const HELD = 10n ** 21n + 1n;
-    const SENT = 3n * 10n ** 20n;
-
-    /** A mint of `value` to the listed `recipientPk`, alice also listed. */
-    const mintTo = async (
-      recipientPk: Identifier,
-      value = HELD,
-    ): Promise<[Probe, Trace, Note[]]> => {
-      const probe = await Probe.create(ISSUER_SK, [ALICE, recipientPk]);
-      const [note, trace] = await probe.mint(recipientPk, value);
-      return [probe, trace, [note]];
-    };
-
-    /** A transfer of `value` to the listed `recipientPk` out of alice's note. */
-    const transferTo = async (
-      recipientPk: Identifier,
-      value = SENT,
-    ): Promise<[Probe, Trace, Note[]]> => {
-      const probe = await Probe.create(ISSUER_SK, [ALICE, recipientPk]);
-      const [note] = await probe.mint(ALICE, HELD);
-      probe.actAs(ALICE_SK);
-      const [[out, change], trace] = await probe.transfer(
-        recipientPk,
-        value,
-        note,
-      );
-      return [probe, trace, [out, change]];
-    };
-
-    it.each([
-      { circuit: 'mint', call: () => mintTo(VAULT) },
-      { circuit: 'transfer', call: () => transferTo(VAULT) },
-    ])(
-      'should publish and store no form of the address in a $circuit to a contract',
-      async ({ call }) => {
-        const [probe, trace, notes] = await call();
-        const published = bytesIn(trace.transcript);
-        const records = [...probe.state.Token__auditTrails.lookup(AUDIT_KEY)]
-          .slice(0, notes.length)
-          .flatMap((record) => [
-            record.ephemeralPk.x,
-            record.ephemeralPk.y,
-            record.valueCt,
-            record.nonceCt,
-            record.ownerLoCt,
-            record.ownerHiCt,
-          ]);
-        const deliveries = [...probe.state.Token__deliveries]
-          .slice(0, notes.length)
-          .flatMap((entry) => [
-            entry.ephemeralPk.x,
-            entry.ephemeralPk.y,
-            entry.valueCt,
-            entry.nonceCt,
-          ]);
-
-        // The control: the new records are on the wire.
-        for (const atom of records) {
-          expect(fieldAppearsIn(published, atom)).toBe(true);
-        }
-        for (const form of encodingsOfBytes(ADDRESS)) {
-          expect(published).not.toContain(form);
-          expect(storedOf(trace.transcript)).not.toContain(form);
-        }
-        for (const limb of LIMBS) {
-          expect(fieldAppearsIn(published, limb)).toBe(false);
-          expect([...records, ...deliveries]).not.toContain(limb);
-        }
-      },
-    );
-
-    it.each([
-      { circuit: 'mint', call: mintTo },
-      { circuit: 'transfer', call: transferTo },
-    ])(
-      'should $circuit to a contract with the transcript shape and widths of a key',
-      async ({ call }) => {
-        const [, toContract] = await call(VAULT);
-        const [, toKey] = await call(BOB);
-
-        expect(shapeOf(toContract.transcript)).toStrictEqual(
-          shapeOf(toKey.transcript),
-        );
-        expect(bytesIn(toContract.transcript).map(widthOf)).toStrictEqual(
-          bytesIn(toKey.transcript).map(widthOf),
-        );
-      },
-    );
-  },
-);
-
-// ---------------------------------------------------------------------------
 // The delivery feed
 // ---------------------------------------------------------------------------
 
@@ -1436,18 +1325,20 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(11);
+      expect(calls).toHaveLength(13);
       expect(messages).toStrictEqual([
         'CustodialConfidentialNoteFungibleToken: issuer salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: note salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: salts must differ',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
         'CustodialConfidentialNoteFungibleToken: note blocked',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
         'CustodialConfidentialNoteFungibleToken: note blocked',
-        'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
       ]);
     });
