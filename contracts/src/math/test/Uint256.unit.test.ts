@@ -31,6 +31,21 @@ const LIMB_OUT_OF_RANGE = 'expected value of type struct Uint256';
 /** `n` as two limbs. */
 const u = (n: bigint): Uint256 => ({ lo: n & MAX128, hi: n >> 128n });
 
+/**
+ * The message a wrong product of `a` and `b` fails with. The module splits
+ * the product into the narrow factor `x` times the wide factor's limbs and
+ * checks the cross term `x * y.hi` itself: a cross term above a limb, or a
+ * claimed high limb below it, fails here. The rest is the full product of
+ * two limbs, checked in `Uint128`.
+ */
+const invalidProduct = (a: bigint, b: bigint, claim: bigint): string => {
+  const [x, y] = a < M128 ? [a, b] : [b, a];
+  const cross = x * (y >> 128n);
+  return cross >= M128 || claim >> 128n < cross
+    ? 'Uint256: invalid product'
+    : 'Uint128: invalid product';
+};
+
 /** The floor of the square root of `n`. */
 const isqrt = (n: bigint): bigint => {
   if (n < 2n) {
@@ -106,21 +121,6 @@ const UNDERFLOWING_DIFFERENCES: readonly (readonly [bigint, bigint])[] = [
   [M128, M128 + 1n],
   [(1n << 255n) - 1n, 1n << 255n],
   [MAX256 - 1n, MAX256],
-];
-
-/** `[a, b]`, factors of `mulWide`. */
-const WIDE_FACTORS: readonly (readonly [bigint, bigint])[] = [
-  [0n, 0n],
-  [0n, MAX128],
-  [1n, MAX128],
-  [3n, 5n],
-  [M64, M64],
-  [M64 - 1n, M64 - 1n],
-  [M64, MAX128],
-  [1n << 127n, 2n],
-  [1n << 127n, 1n << 127n],
-  [MAX128 - 1n, MAX128],
-  [MAX128, MAX128],
 ];
 
 /** `[a, b]` with `a * b` below `2^256`, one factor narrow. */
@@ -274,86 +274,44 @@ describe('Uint256', () => {
     }
   });
 
-  describe('mulWide', () => {
-    for (const [a, b] of WIDE_FACTORS) {
-      it(`should return ${a * b} for ${a} * ${b}`, async () => {
-        expect(await uint256.mulWide(a, b)).toStrictEqual(u(a * b));
-      });
-    }
-
-    it('should reject 2^128 as a factor', async () => {
-      await expectRejection(
-        uint256.mulWide(M128, 1n),
-        `expected value of type Uint<0..${M128}> but received ${M128}n`,
-      );
-    });
-  });
-
-  describe('verifyMulWide', () => {
-    for (const [a, b] of WIDE_FACTORS) {
-      it(`should accept ${a * b} for ${a} * ${b}`, async () => {
-        expect(await uint256.verifyMulWide(a, b, u(a * b))).toStrictEqual([]);
-      });
-    }
-
-    // The claims that satisfy the Field equation but not the bound, and
-    // those off by one or by a limb.
-    for (const [a, b] of WIDE_FACTORS) {
-      const product = a * b;
-      const lies = [
-        product + P,
-        product - P,
-        product + 1n,
-        product - 1n,
-        product + M128,
-      ].filter((w) => w >= 0n && w <= MAX256 && w !== product);
-
-      for (const lie of lies) {
-        it(`should reject ${lie} for ${a} * ${b}`, async () => {
-          await expectRejection(
-            uint256.verifyMulWide(a, b, u(lie)),
-            'Uint256: invalid product',
-          );
-        });
-      }
-    }
-
-    it('should reject the swapped limbs of a product', async () => {
-      const product = u(MAX128 * MAX128);
-
-      await expectRejection(
-        uint256.verifyMulWide(MAX128, MAX128, {
-          lo: product.hi,
-          hi: product.lo,
-        }),
-        'Uint256: invalid product',
-      );
-    });
-  });
-
-  describe('mul', () => {
+  describe('mulChecked', () => {
     for (const [a, b] of PRODUCTS) {
       it(`should return ${a * b} for ${a} * ${b}`, async () => {
-        expect(await uint256.mul(u(a), u(b))).toStrictEqual(u(a * b));
+        expect(await uint256.mulChecked(u(a), u(b))).toStrictEqual(u(a * b));
       });
     }
 
     for (const [a, b] of OVERFLOWING_PRODUCTS) {
       it(`should fail on ${a} * ${b}`, async () => {
         await expectRejection(
-          uint256.mul(u(a), u(b)),
+          uint256.mulChecked(u(a), u(b)),
           'Uint256: multiplication overflow',
         );
       });
     }
   });
 
-  describe('verifyMul', () => {
+  describe('verifyMulChecked', () => {
     for (const [a, b] of PRODUCTS) {
       it(`should accept ${a * b} for ${a} * ${b}`, async () => {
-        expect(await uint256.verifyMul(u(a), u(b), u(a * b))).toStrictEqual([]);
+        expect(
+          await uint256.verifyMulChecked(u(a), u(b), u(a * b)),
+        ).toStrictEqual([]);
       });
     }
+
+    it('should fail in the module whose check the lie reaches', async () => {
+      // A high limb below the cross term fails here; a wrong full product
+      // of the limbs fails in Uint128.
+      await expectRejection(
+        uint256.verifyMulChecked(u(3n), u(1n << 200n), u(0n)),
+        'Uint256: invalid product',
+      );
+      await expectRejection(
+        uint256.verifyMulChecked(u(3n), u(1n << 200n), u((3n << 200n) + 1n)),
+        'Uint128: invalid product',
+      );
+    });
 
     for (const [a, b] of PRODUCTS) {
       const product = a * b;
@@ -368,8 +326,8 @@ describe('Uint256', () => {
       for (const lie of lies) {
         it(`should reject ${lie} for ${a} * ${b}`, async () => {
           await expectRejection(
-            uint256.verifyMul(u(a), u(b), u(lie)),
-            'Uint256: invalid product',
+            uint256.verifyMulChecked(u(a), u(b), u(lie)),
+            invalidProduct(a, b, lie),
           );
         });
       }
@@ -378,7 +336,7 @@ describe('Uint256', () => {
     for (const [a, b] of OVERFLOWING_PRODUCTS) {
       it(`should reject the reduced product of ${a} * ${b}`, async () => {
         await expectRejection(
-          uint256.verifyMul(u(a), u(b), u((a * b) % M256)),
+          uint256.verifyMulChecked(u(a), u(b), u((a * b) % M256)),
           'Uint256: invalid product',
         );
       });
@@ -420,7 +378,7 @@ describe('Uint256', () => {
             }),
             remainder + 1n > a
               ? 'Uint256: invalid remainder'
-              : 'Uint256: invalid product',
+              : invalidProduct(quotient, b, a - remainder - 1n),
           );
         });
       }
@@ -432,7 +390,7 @@ describe('Uint256', () => {
               quotient: u(quotient - 1n),
               remainder: u(remainder),
             }),
-            'Uint256: invalid product',
+            invalidProduct(quotient - 1n, b, a - remainder),
           );
         });
       }
@@ -446,7 +404,7 @@ describe('Uint256', () => {
             }),
             quotient + 1n >= M128 && b >= M128
               ? 'Uint256: invalid quotient'
-              : 'Uint256: invalid product',
+              : invalidProduct(quotient + 1n, b, a - remainder),
           );
         });
       }
@@ -501,10 +459,11 @@ describe('Uint256', () => {
         });
       }
 
+      // The square is the full product of two limbs, checked in Uint128.
       it(`should reject a wrong square for ${n}`, async () => {
         await expectRejection(
           uint256.verifySqrt(u(n), root, u((root * root + 1n) % M256)),
-          'Uint256: invalid product',
+          'Uint128: invalid product',
         );
       });
     }
@@ -512,7 +471,7 @@ describe('Uint256', () => {
     it('should reject a root paired with the square of another root', async () => {
       await expectRejection(
         uint256.verifySqrt(u(16n), 4n, u(9n)),
-        'Uint256: invalid product',
+        'Uint128: invalid product',
       );
     });
 
@@ -531,10 +490,7 @@ describe('Uint256', () => {
       expect(await pure.Uint256_fromUint128(7n)).toStrictEqual(u(7n));
       expect(await pure.Uint256_add(u(MAX128), u(1n))).toStrictEqual(u(M128));
       expect(await pure.Uint256_sub(u(M128), u(1n))).toStrictEqual(u(MAX128));
-      expect(await pure.Uint256_mulWide(MAX128, MAX128)).toStrictEqual(
-        u(MAX128 * MAX128),
-      );
-      expect(await pure.Uint256_mul(u(3n), u(1n << 200n))).toStrictEqual(
+      expect(await pure.Uint256_mulChecked(u(3n), u(1n << 200n))).toStrictEqual(
         u(3n << 200n),
       );
       expect(await pure.Uint256_lt(u(1n), u(M128))).toBe(true);
@@ -545,7 +501,11 @@ describe('Uint256', () => {
       const pure = uint256.circuits.pure;
 
       expect(
-        await pure.Uint256_verifyMulWide(MAX128, MAX128, u(MAX128 * MAX128)),
+        await pure.Uint256_verifyMulChecked(
+          u(3n),
+          u(1n << 200n),
+          u(3n << 200n),
+        ),
       ).toStrictEqual([]);
       expect(
         await pure.Uint256_verifyDivRem(u(7n), u(3n), {
@@ -558,15 +518,19 @@ describe('Uint256', () => {
       );
 
       await expectRejection(
-        pure.Uint256_verifyMulWide(MAX128, MAX128, u(MAX128 * MAX128 + 1n)),
-        'Uint256: invalid product',
+        pure.Uint256_verifyMulChecked(
+          u(3n),
+          u(1n << 200n),
+          u((3n << 200n) + 1n),
+        ),
+        'Uint128: invalid product',
       );
       await expectRejection(
         pure.Uint256_verifyDivRem(u(7n), u(3n), {
           quotient: u(1n),
           remainder: u(1n),
         }),
-        'Uint256: invalid product',
+        'Uint128: invalid product',
       );
       await expectRejection(
         pure.Uint256_verifySqrt(u(10n), 4n, u(16n)),
@@ -603,15 +567,13 @@ describe('Uint256', () => {
         'lte',
         'max',
         'min',
-        'mul',
-        'mulWide',
+        'mulChecked',
         'sub',
         'toBytes',
         'toField',
         'verifyDivRem',
         'verifyFromField',
-        'verifyMul',
-        'verifyMulWide',
+        'verifyMulChecked',
         'verifySqrt',
         'verifyToBytes',
       ];

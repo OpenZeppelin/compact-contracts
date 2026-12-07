@@ -119,24 +119,18 @@ export class Uint256Simulator extends Uint256SimulatorBase {
     return this.circuits.impure.sub(a, b);
   }
 
-  /** @description `Uint256.mulWide`. */
-  public mulWide(a: bigint, b: bigint): Promise<Uint256> {
-    return this.circuits.impure.mulWide(a, b);
+  /** @description `Uint256.mulChecked`. */
+  public mulChecked(a: Uint256, b: Uint256): Promise<Uint256> {
+    return this.circuits.impure.mulChecked(a, b);
   }
 
-  /** @description `Uint256.verifyMulWide`. */
-  public verifyMulWide(a: bigint, b: bigint, product: Uint256): Promise<[]> {
-    return this.circuits.impure.verifyMulWide(a, b, product);
-  }
-
-  /** @description `Uint256.mul`. */
-  public mul(a: Uint256, b: Uint256): Promise<Uint256> {
-    return this.circuits.impure.mul(a, b);
-  }
-
-  /** @description `Uint256.verifyMul`. */
-  public verifyMul(a: Uint256, b: Uint256, product: Uint256): Promise<[]> {
-    return this.circuits.impure.verifyMul(a, b, product);
+  /** @description `Uint256.verifyMulChecked`. */
+  public verifyMulChecked(
+    a: Uint256,
+    b: Uint256,
+    product: Uint256,
+  ): Promise<[]> {
+    return this.circuits.impure.verifyMulChecked(a, b, product);
   }
 
   /** @description `Uint256.verifyDivRem`. */

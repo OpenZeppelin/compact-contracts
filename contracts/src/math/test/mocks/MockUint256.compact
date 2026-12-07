@@ -15,8 +15,8 @@ import "../../Uint256" prefix Uint256_;
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
   Uint256_fromUint128, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
-  Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulWide, Uint256_verifyMulWide,
-  Uint256_mul, Uint256_verifyMul, Uint256_verifyDivRem, Uint256_verifySqrt,
+  Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulChecked, Uint256_verifyMulChecked,
+  Uint256_verifyDivRem, Uint256_verifySqrt,
   Uint256_toField, Uint256_fromField, Uint256_verifyFromField,
   Uint256_fromBytes, Uint256_toBytes, Uint256_verifyToBytes
 };
@@ -81,24 +81,14 @@ export circuit sub(a: Uint256, b: Uint256): Uint256 {
   return Uint256_sub(a, b);
 }
 
-export circuit mulWide(a: Uint<128>, b: Uint<128>): Uint256 {
+export circuit mulChecked(a: Uint256, b: Uint256): Uint256 {
   _invocations.increment(1);
-  return Uint256_mulWide(a, b);
+  return Uint256_mulChecked(a, b);
 }
 
-export circuit verifyMulWide(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
+export circuit verifyMulChecked(a: Uint256, b: Uint256, product: Uint256): [] {
   _invocations.increment(1);
-  Uint256_verifyMulWide(a, b, product);
-}
-
-export circuit mul(a: Uint256, b: Uint256): Uint256 {
-  _invocations.increment(1);
-  return Uint256_mul(a, b);
-}
-
-export circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
-  _invocations.increment(1);
-  Uint256_verifyMul(a, b, product);
+  Uint256_verifyMulChecked(a, b, product);
 }
 
 export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
