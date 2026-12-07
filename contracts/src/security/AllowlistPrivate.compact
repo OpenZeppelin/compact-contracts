@@ -15,15 +15,15 @@ pragma language_version >= 0.28.0;
  * covers.
  *
  * ```compact
- * import "./AllowlistPrivate"<32> prefix Allowlist_;
+ * import "./AllowlistPrivate"<32> prefix AllowlistPrivate_;
  *
  * export circuit transfer(to: Either<Bytes<32>, ContractAddress>, value: Uint<128>,
  *                         callerPath: Vector<32, MerkleTreePathEntry>,
  *                         toPath: Vector<32, MerkleTreePathEntry>,
  *                         secretKey: Bytes<32>): [] {
  *   const caller = AuthPrfPseudonym_authenticate(_salt, secretKey);
- *   Allowlist_assertAllowed(caller.identifier, callerPath);
- *   Allowlist_assertAllowed(to, toPath);
+ *   AllowlistPrivate_assertAllowed(caller.identifier, callerPath);
+ *   AllowlistPrivate_assertAllowed(to, toPath);
  *   // The gated transfer, on the same `caller.identifier` and `to`.
  * }
  * ```
