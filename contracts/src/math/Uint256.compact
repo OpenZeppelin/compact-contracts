@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint256.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Uint256
+ * @description The 256-bit unsigned integer and its arithmetic. The language
+ * caps `Uint` at 248 bits, so the value is two `Uint<128>` limbs,
+ * `hi * 2^128 + lo`. `Uint128` declares the type as the result of its full
+ * product; this module re-exports it and adds the arithmetic. Every circuit
+ * is pure and the module declares no witness.
+ *
+ * Comparisons, addition and subtraction cost a few hundred rows. The
+ * product comes in two forms:
+ *
+ * - `mulChecked`: the circuit works the product out. No extra argument,
+ *   about 15 times the rows of the check.
+ * - `verifyMulChecked`, `verifyDivRem`, `verifySqrt`: the caller passes the
+ *   answer and the circuit checks it. The caller computes the answer
+ *   off-chain and passes it as a circuit argument or reads it from a
+ *   witness it declares.
+ *
+ * Division and square root have no in-circuit form at this width: a 256-bit
+ * long division needs about 180,000 rows. A contract that cannot compute
+ * the answer off-chain keeps its values in `Uint128`.
+ *
+ * ```compact
+ * import { Uint256 } from "../math/Uint256";
+ * import "../math/Uint128" prefix Uint128_;
+ * import "../math/Uint256" prefix Uint256_;
+ *
+ * export circuit liquidity(amount0: Uint<128>, amount1: Uint<128>, root: Uint<128>, square: Uint256): Uint<128> {
+ *   Uint256_verifySqrt(Uint128_mul(amount0, amount1), root, square);
+ *   return root;
+ * }
+ * ```
+ *
+ * @dev Field wrap. A 256-bit value exceeds the field modulus `p` (about
+ * `2^255`), so no check compares whole values in `Field`. The full product
+ * of two limbs is checked by `Uint128`'s `verifyMul`, which bounds the high
+ * limb before its `Field` equation. Every `Field` product here is bounded
+ * below `2^192` and cast back to a `Uint` before any comparison; the rest
+ * works limb by limb on exact `Uint` values.
+ *
+ * @notice Security:
+ * - A `verify...` circuit accepts exactly one answer. Any other value fails
+ *   with the module's own message, or with `Uint128`'s when the error lies
+ *   in the full product of two limbs. A wrong quotient in `verifyDivRem`
+ *   fails as an invalid product, or as an invalid quotient when it and the
+ *   divisor are both at or above `2^128`; a wrong square in `verifySqrt`
+ *   fails as an invalid product.
+ * - `add`, `sub` and `mulChecked` fail on overflow or underflow with the
+ *   module's own message.
+ * - The comparisons, `fromUint128`, `min` and `max` have no failure path.
+ *
+ * @notice Caller duties:
+ * - A `verify...` argument is unverified until the call returns. Use it
+ *   only after the call.
+ * - `verifySqrt` takes the claimed root and its square. Compute both
+ *   off-chain; the circuit checks the square against the root and the root
+ *   against `n`.
+ *
+ * @dev No ledger state. Imports `Uint128` for the `Uint256` type and the
+ * full product of two limbs.
+ *
+ * Supported Operations:
+ * - fromUint128(x): `x` as a `Uint256`.
+ * - isZero(x), eq(a, b), lt(a, b), lte(a, b), gt(a, b), gte(a, b): comparisons.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
+ * - add(a, b), sub(a, b): checked addition and subtraction.
+ * - mulChecked(a, b), verifyMulChecked(a, b, product): the product of two `Uint256`, failing above `2^256 - 1`.
+ * - verifyDivRem(a, b, result): the quotient and remainder of `a / b`.
+ * - verifySqrt(n, root, square): the floor of the square root of `n`.
+ */
+module Uint256 {
+  import { Uint256 } from "./Uint128";
+  import "./Uint128" prefix Uint128_;
+
+  // The 256-bit unsigned integer, `hi * 2^128 + lo`, declared in `Uint128`
+  // as the result of its full product.
+  export { Uint256 };
+
+  /**
+   * @description The quotient and remainder of a division:
+   * `quotient * divisor + remainder == dividend` with `remainder < divisor`.
+   */
+  export struct DivRem {
+    quotient: Uint256,
+    remainder: Uint256
+  }
+
+  /**
+   * @description `2^64`.
+   *
+   * @returns {Uint<65>} `2^64`.
+   */
+  pure circuit TWO_POW_64(): Uint<65> {
+    return 0x10000000000000000;
+  }
+
+  /**
+   * @description `2^128`, the weight of the high limb.
+   *
+   * @returns {Uint<129>} `2^128`.
+   */
+  pure circuit TWO_POW_128(): Uint<129> {
+    return 0x100000000000000000000000000000000;
+  }
+
+  /**
+   * @description `2^128 - 1`, the largest limb.
+   *
+   * @returns {Uint<128>} `2^128 - 1`.
+   */
+  pure circuit MAX_UINT128(): Uint<128> {
+    return 0xffffffffffffffffffffffffffffffff;
+  }
+
+  /**
+   * @description `x` as a `Uint256`.
+   *
+   * @constraints k=7, rows=85
+   *
+   * @param {Uint<128>} x - The value.
+   * @returns {Uint256} `{ lo: x, hi: 0 }`.
+   */
+  export pure circuit fromUint128(x: Uint<128>): Uint256 {
+    return Uint256 { x, 0 };
+  }
+
+  /**
+   * @description Whether `x` is zero.
+   *
+   * @constraints k=8, rows=124
+   *
+   * @param {Uint256} x - The value.
+   * @returns {Boolean} `true` when both limbs are zero.
+   */
+  export pure circuit isZero(x: Uint256): Boolean {
+    return x.lo == 0 && x.hi == 0;
+  }
+
+  /**
+   * @description Whether `a == b`.
+   *
+   * @constraints k=8, rows=212
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Boolean} `true` when both limbs match.
+   */
+  export pure circuit eq(a: Uint256, b: Uint256): Boolean {
+    return a.lo == b.lo && a.hi == b.hi;
+  }
+
+  /**
+   * @description Whether `a < b`.
+   *
+   * @constraints k=9, rows=245
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Boolean} `true` when `a` is below `b`.
+   */
+  export pure circuit lt(a: Uint256, b: Uint256): Boolean {
+    return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+  }
+
+  /**
+   * @description Whether `a <= b`.
+   *
+   * @constraints k=9, rows=247
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Boolean} `true` when `a` is not above `b`.
+   */
+  export pure circuit lte(a: Uint256, b: Uint256): Boolean {
+    return !lt(b, a);
+  }
+
+  /**
+   * @description Whether `a > b`.
+   *
+   * @constraints k=9, rows=245
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Boolean} `true` when `a` is above `b`.
+   */
+  export pure circuit gt(a: Uint256, b: Uint256): Boolean {
+    return lt(b, a);
+  }
+
+  /**
+   * @description Whether `a >= b`.
+   *
+   * @constraints k=9, rows=247
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Boolean} `true` when `a` is not below `b`.
+   */
+  export pure circuit gte(a: Uint256, b: Uint256): Boolean {
+    return !lt(a, b);
+  }
+
+  /**
+   * @description The smaller of `a` and `b`.
+   *
+   * @constraints k=9, rows=269
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Uint256} `a` when `a < b`, else `b`.
+   */
+  export pure circuit min(a: Uint256, b: Uint256): Uint256 {
+    return lt(a, b) ? a : b;
+  }
+
+  /**
+   * @description The larger of `a` and `b`.
+   *
+   * @constraints k=9, rows=269
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Uint256} `b` when `a < b`, else `a`.
+   */
+  export pure circuit max(a: Uint256, b: Uint256): Uint256 {
+    return lt(a, b) ? b : a;
+  }
+
+  /**
+   * @description `a + b`, failing when the sum exceeds `2^256 - 1`.
+   *
+   * @dev The low limbs add to a `Uint<129>`; the carry is its `2^128` bit.
+   *
+   * @constraints k=9, rows=335
+   *
+   * Requirements:
+   *
+   * - `a + b` is below `2^256`.
+   *
+   * @param {Uint256} a - The first operand.
+   * @param {Uint256} b - The second operand.
+   * @returns {Uint256} The sum.
+   */
+  export pure circuit add(a: Uint256, b: Uint256): Uint256 {
+    const sum = a.lo + b.lo;
+    const carry = sum >= TWO_POW_128();
+    const high = a.hi + b.hi + (carry ? 1 : 0);
+    assert(high < TWO_POW_128(), "Uint256: addition overflow");
+    return Uint256 {
+      (carry ? sum - TWO_POW_128() : sum) as Uint<128>,
+      high as Uint<128>
+    };
+  }
+
+  /**
+   * @description `a - b`, failing when `b` exceeds `a`.
+   *
+   * @dev The borrow is `a.lo < b.lo`; the high limbs then need
+   * `a.hi >= b.hi + borrow`.
+   *
+   * @constraints k=9, rows=354
+   *
+   * Requirements:
+   *
+   * - `b` is not above `a`.
+   *
+   * @param {Uint256} a - The minuend.
+   * @param {Uint256} b - The subtrahend.
+   * @returns {Uint256} The difference.
+   */
+  export pure circuit sub(a: Uint256, b: Uint256): Uint256 {
+    const borrow = a.lo < b.lo;
+    assert(a.hi >= b.hi + (borrow ? 1 : 0), "Uint256: subtraction underflow");
+    return Uint256 {
+      borrow ? ((a.lo + TWO_POW_128() - b.lo) as Uint<128>) : ((a.lo - b.lo) as Uint<128>),
+      (a.hi - b.hi - (borrow ? 1 : 0)) as Uint<128>
+    };
+  }
+
+  /**
+   * @description `x * y.hi`, failing as an invalid product unless it fits a
+   * limb. A product of a narrow factor and a `Uint256` fits `2^256` only
+   * when this cross term fits `2^128`.
+   *
+   * @param {Uint<128>} x - The narrow factor.
+   * @param {Uint256} y - The wide factor.
+   * @returns {Uint<128>} `x * y.hi`.
+   */
+  pure circuit crossTerm(x: Uint<128>, y: Uint256): Uint<128> {
+    // One factor below 2^64 keeps the Field product below 2^192, exact.
+    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: invalid product");
+    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(cross < TWO_POW_128(), "Uint256: invalid product");
+    return cross as Uint<128>;
+  }
+
+  /**
+   * @description Fails unless `product == x * y` for a narrow `x`.
+   *
+   * @dev `x * y == x * y.lo + x * y.hi * 2^128`. The cross term is bounded
+   * exactly, subtracted from the high limb, and the rest is checked by
+   * `Uint128`'s `verifyMul`.
+   *
+   * @param {Uint<128>} x - The narrow factor.
+   * @param {Uint256} y - The wide factor.
+   * @param {Uint256} product - The claimed product.
+   */
+  pure circuit verifyNarrowProduct(x: Uint<128>, y: Uint256, product: Uint256): [] {
+    const cross = crossTerm(x, y);
+    assert(product.hi >= cross, "Uint256: invalid product");
+    Uint128_verifyMul(x, y.lo, Uint256 { product.lo, (product.hi - cross) as Uint<128> });
+  }
+
+  /**
+   * @description `a * b`, failing when the product exceeds `2^256 - 1`.
+   *
+   * @dev A product below `2^256` has a factor below `2^128`, so one high
+   * limb is zero. With `x` the narrow factor and `y` the other,
+   * `x * y == x * y.lo + x * y.hi * 2^128`: the first term is `Uint128`'s
+   * full product, the second a cross term that must fit a limb.
+   *
+   * @constraints k=14, rows=8557
+   *
+   * Requirements:
+   *
+   * - `a * b` is below `2^256`.
+   *
+   * @param {Uint256} a - The first factor.
+   * @param {Uint256} b - The second factor.
+   * @returns {Uint256} The product.
+   */
+  export pure circuit mulChecked(a: Uint256, b: Uint256): Uint256 {
+    assert(a.hi == 0 || b.hi == 0, "Uint256: multiplication overflow");
+    const narrowIsA = a.hi == 0;
+    const x = narrowIsA ? a.lo : b.lo;
+    const y = narrowIsA ? b : a;
+    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: multiplication overflow");
+    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(cross < TWO_POW_128(), "Uint256: multiplication overflow");
+    const low = Uint128_mul(x, y.lo);
+    const high = low.hi + (cross as Uint<128>);
+    assert(high < TWO_POW_128(), "Uint256: multiplication overflow");
+    return Uint256 { low.lo, high as Uint<128> };
+  }
+
+  /**
+   * @description Fails unless `product == a * b`.
+   *
+   * @dev Same split as `mulChecked`: one factor must be narrow, and the
+   * product is checked as a cross term plus `Uint128`'s `verifyMul`.
+   *
+   * @constraints k=10, rows=577
+   *
+   * Requirements:
+   *
+   * - `a * b` is below `2^256`.
+   *
+   * @param {Uint256} a - The first factor.
+   * @param {Uint256} b - The second factor.
+   * @param {Uint256} product - The claimed product.
+   */
+  export pure circuit verifyMulChecked(a: Uint256, b: Uint256, product: Uint256): [] {
+    assert(a.hi == 0 || b.hi == 0, "Uint256: invalid product");
+    const narrowIsA = a.hi == 0;
+    verifyNarrowProduct(narrowIsA ? a.lo : b.lo, narrowIsA ? b : a, product);
+  }
+
+  /**
+   * @description Fails unless `result` is the quotient and remainder of
+   * `a / b`.
+   *
+   * @dev `remainder < b` and `remainder <= a` bound the remainder, and
+   * `quotient * b == a - remainder` then fixes the quotient. The product is
+   * checked as in `verifyMulChecked`, so a wrong quotient fails as an invalid
+   * product, or as an invalid quotient when it and `b` are both at or
+   * above `2^128`.
+   *
+   * @constraints k=10, rows=824
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   *
+   * @param {Uint256} a - The dividend.
+   * @param {Uint256} b - The divisor.
+   * @param {DivRem} result - The claimed quotient and remainder.
+   */
+  export pure circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
+    assert(!isZero(b), "Uint256: division by zero");
+    assert(lt(result.remainder, b), "Uint256: invalid remainder");
+    assert(!lt(a, result.remainder), "Uint256: invalid remainder");
+    // quotient * b <= a < 2^256, so one of the two is narrow.
+    assert(result.quotient.hi == 0 || b.hi == 0, "Uint256: invalid quotient");
+    const narrowIsQuotient = result.quotient.hi == 0;
+    verifyNarrowProduct(narrowIsQuotient ? result.quotient.lo : b.lo,
+                        narrowIsQuotient ? b : result.quotient,
+                        sub(a, result.remainder));
+  }
+
+  /**
+   * @description Fails unless `root` is the floor of the square root of `n`
+   * and `square` is `root * root`.
+   *
+   * @dev `square` is checked against `root` with `Uint128`'s `verifyMul`, then
+   * `square <= n` rejects an overestimate and `(root + 1)^2 > n` an
+   * underestimate, with `(root + 1)^2 == square + 2 * root + 1`. For
+   * `root == 2^128 - 1` the successor's square is `2^256`, above every
+   * `n`, so that check is skipped.
+   *
+   * @constraints k=10, rows=624
+   *
+   * @param {Uint256} n - The radicand.
+   * @param {Uint<128>} root - The claimed root.
+   * @param {Uint256} square - `root * root`, supplied by the caller.
+   */
+  export pure circuit verifySqrt(n: Uint256, root: Uint<128>, square: Uint256): [] {
+    Uint128_verifyMul(root, root, square);
+    assert(!lt(n, square), "Uint256: sqrt overestimate");
+    const nextFits = root != MAX_UINT128();
+    const next = add(add(square, fromUint128(root)),
+                     fromUint128(nextFits ? ((root + 1) as Uint<128>) : 0));
+    assert(!nextFits || gt(next, n), "Uint256: sqrt underestimate");
+  }
+}
