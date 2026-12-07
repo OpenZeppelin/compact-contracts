@@ -283,6 +283,97 @@ describe('Uint256 property: square root', () => {
   });
 });
 
+/** A field element. */
+const fieldElement = fc.bigInt({ min: 0n, max: P - 1n });
+
+/** 32 bytes. */
+const bytes32 = fc.uint8Array({ minLength: 32, maxLength: 32 });
+
+/** `n` as 32 little-endian bytes. */
+const le = (n: bigint): Uint8Array => {
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    bytes[i] = Number((n >> BigInt(8 * i)) & 0xffn);
+  }
+  return bytes;
+};
+
+describe('Uint256 property: conversions', () => {
+  it('should split a field element into limbs that fold back and verify', () => {
+    fc.assert(
+      fc.property(fieldElement, (f) => {
+        const x = pure.Uint256_fromField(f);
+        expect(x).toStrictEqual(u(f));
+        expect(pure.Uint256_toField(x)).toBe(f);
+        expect(() => pure.Uint256_verifyFromField(f, x)).not.toThrow();
+        expect(() => pure.Uint256_verifyFromField(f, u(f + P))).toThrow(
+          'Uint256: field limbs exceed modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject every limb pair other than the field element', () => {
+    fc.assert(
+      fc.property(fieldElement, value, (f, claim) => {
+        fc.pre(claim !== f);
+        expect(() => pure.Uint256_verifyFromField(f, u(claim))).toThrow(
+          claim < P
+            ? 'Uint256: invalid field limbs'
+            : 'Uint256: field limbs exceed modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should fail toField at and above the modulus', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: P, max: MAX256 }), (x) => {
+        expect(() => pure.Uint256_toField(u(x))).toThrow(
+          'Uint256: value exceeds field modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should encode to little-endian bytes and decode them back', () => {
+    fc.assert(
+      fc.property(value, (x) => {
+        const bytes = pure.Uint256_toBytes(u(x));
+        expect(bytes).toEqual(le(x));
+        expect(pure.Uint256_fromBytes(bytes)).toStrictEqual(u(x));
+        expect(() => pure.Uint256_verifyToBytes(u(x), bytes)).not.toThrow();
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should decode any 32 bytes and encode them back', () => {
+    fc.assert(
+      fc.property(bytes32, (bytes) => {
+        const x = pure.Uint256_fromBytes(bytes);
+        expect(pure.Uint256_toBytes(x)).toEqual(bytes);
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject every encoding other than the right one', () => {
+    fc.assert(
+      fc.property(value, bytes32, (x, claim) => {
+        fc.pre(big(pure.Uint256_fromBytes(claim)) !== x);
+        expect(() => pure.Uint256_verifyToBytes(u(x), claim)).toThrow(
+          'Uint256: invalid bytes',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+});
+
 describe('Uint256 property: impure wrappers', () => {
   let uint256: Uint256Simulator;
 

@@ -148,4 +148,34 @@ export class Uint256Simulator extends Uint256SimulatorBase {
   public verifySqrt(n: Uint256, root: bigint, square: Uint256): Promise<[]> {
     return this.circuits.impure.verifySqrt(n, root, square);
   }
+
+  /** @description `Uint256.toField`. */
+  public toField(x: Uint256): Promise<bigint> {
+    return this.circuits.impure.toField(x);
+  }
+
+  /** @description `Uint256.fromField`. */
+  public fromField(f: bigint): Promise<Uint256> {
+    return this.circuits.impure.fromField(f);
+  }
+
+  /** @description `Uint256.verifyFromField`. */
+  public verifyFromField(f: bigint, x: Uint256): Promise<[]> {
+    return this.circuits.impure.verifyFromField(f, x);
+  }
+
+  /** @description `Uint256.fromBytes`. */
+  public fromBytes(bytes: Uint8Array): Promise<Uint256> {
+    return this.circuits.impure.fromBytes(bytes);
+  }
+
+  /** @description `Uint256.toBytes`. */
+  public toBytes(x: Uint256): Promise<Uint8Array> {
+    return this.circuits.impure.toBytes(x);
+  }
+
+  /** @description `Uint256.verifyToBytes`. */
+  public verifyToBytes(x: Uint256, bytes: Uint8Array): Promise<[]> {
+    return this.circuits.impure.verifyToBytes(x, bytes);
+  }
 }

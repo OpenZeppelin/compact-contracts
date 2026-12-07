@@ -72,6 +72,10 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'Uint256: invalid quotient',
       'Uint256: sqrt overestimate',
       'Uint256: sqrt underestimate',
+      'Uint256: value exceeds field modulus',
+      'Uint256: field limbs exceed modulus',
+      'Uint256: invalid field limbs',
+      'Uint256: invalid bytes',
     ]);
   });
 
@@ -98,6 +102,12 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'verifyMul',
       'verifyDivRem',
       'verifySqrt',
+      'toField',
+      'fromField',
+      'verifyFromField',
+      'fromBytes',
+      'toBytes',
+      'verifyToBytes',
     ]);
   });
 
@@ -105,10 +115,21 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
   });
 
-  it('should never compare whole values in Field', () => {
-    // The only Field equation is the bounded one in verifyMulWide; every
-    // other Field product is cast back to a Uint before any comparison.
-    expect(linesMatching(/== \(product\.hi as Field\)/)).toHaveLength(1);
+  it('should bound every Field equation before it', () => {
+    // verifyMulWide bounds the high limb by the top bits of the factors;
+    // verifyFromField bounds the limbs below the modulus. Every other Field
+    // product is cast back to a Uint before any comparison.
+    const equations = linesMatching(/== \(product\.hi as Field\)|== f,$/);
+    expect(equations).toHaveLength(2);
+    const guards = linesMatching(
+      /^assert\(aTop \* bTop|^assert\(ltModulus\(x\), "Uint256: field limbs/,
+    );
+    expect(guards).toHaveLength(2);
+    for (const [index, equation] of equations.entries()) {
+      expect(CODE_LINES.indexOf(equation)).toBeGreaterThan(
+        CODE_LINES.indexOf(guards[index]),
+      );
+    }
     expect(
       linesMatching(/\(x as Field\) \* \(y\.hi as Field\)\) as Uint<192>/),
     ).toHaveLength(2);
