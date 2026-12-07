@@ -50,7 +50,11 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Authenticates the action's `compact update` query; see
+      # `.github/actions/setup/action.yml` for why.
       - name: Setup Compact Compiler
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         uses: midnightntwrk/setup-compact-action@836895c8fffbbea6bd986af2b17e8941ff29d1f8 # v1
         with:
           compact-version: "0.36.0"
