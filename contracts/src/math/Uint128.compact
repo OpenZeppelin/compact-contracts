@@ -111,6 +111,27 @@ module Uint128 {
   }
 
   /**
+   * @description `2^56`, `2^48`, ..., `2^0`: the weight of each byte of a
+   * `Uint<64>`, most significant first.
+   *
+   * @returns {Vector<8, Uint<64>>} The byte weights.
+   */
+  pure circuit BYTE_WEIGHTS(): Vector<8, Uint<64>> {
+    return [0x100000000000000, 0x1000000000000, 0x10000000000, 0x100000000,
+            0x1000000, 0x10000, 0x100, 0x1];
+  }
+
+  /**
+   * @description `128`, `64`, ..., `1`: the weight of each bit of a byte,
+   * most significant first.
+   *
+   * @returns {Vector<8, Uint<8>>} The bit weights.
+   */
+  pure circuit BIT_WEIGHTS(): Vector<8, Uint<8>> {
+    return [128, 64, 32, 16, 8, 4, 2, 1];
+  }
+
+  /**
    * @description Splits `x` into its two 64-bit limbs.
    *
    * @constraints k=12, rows=2338
@@ -178,7 +199,42 @@ module Uint128 {
   }
 
   /**
-   * @description The quotient and remainder of `a / b`, by long division.
+   * @description One shift-and-subtract step of the long division: brings
+   * the next bit of the dividend down and subtracts `b` when it fits.
+   *
+   * @param {Uint<128>} b - The divisor.
+   * @param {Division} step - The state before the bit.
+   * @param {Uint<8>} weight - The weight of the bit within the pending byte.
+   * @returns {Division} The state after the bit.
+   */
+  pure circuit divStep(b: Uint<128>, step: Division, weight: Uint<8>): Division {
+    const bit = step.pending >= weight;
+    const shifted = step.remainder * 2 + (bit ? 1 : 0);
+    const fits = shifted >= b;
+    return Division {
+      step.quotient * 2 + ((fits ? 1 : 0) as Field),
+      fits ? ((shifted - b) as Uint<128>) : (shifted as Uint<128>),
+      bit ? ((step.pending - weight) as Uint<8>) : step.pending
+    };
+  }
+
+  /**
+   * @description Brings one dividend byte down, most significant bit first.
+   *
+   * @param {Uint<128>} b - The divisor.
+   * @param {Division} state - The state before the byte.
+   * @param {Uint<8>} byte - The next dividend byte.
+   * @returns {Division} The state after the byte.
+   */
+  pure circuit divByte(b: Uint<128>, state: Division, byte: Uint<8>): Division {
+    return fold((step: Division, weight: Uint<8>): Division => divStep(b, step, weight),
+                Division { state.quotient, state.remainder, byte },
+                BIT_WEIGHTS());
+  }
+
+  /**
+   * @description The quotient and remainder of `a / b`, by long division,
+   * one dividend byte at a time, most significant first.
    *
    * @constraints k=14, rows=9225
    *
@@ -193,21 +249,7 @@ module Uint128 {
   export pure circuit divRem(a: Uint<128>, b: Uint<128>): DivRem {
     assert(b != 0, "Uint128: division by zero");
     const v = (a as Bytes<16>) as Vector<16, Uint<8>>;
-    // Outer fold: one dividend byte, most significant first. Inner fold: one
-    // bit of that byte, one shift-and-subtract step.
-    const end = fold((state: Division, byte: Uint<8>): Division =>
-                       fold((step: Division, weight: Uint<8>): Division => {
-                              const bit = step.pending >= weight;
-                              const shifted = step.remainder * 2 + (bit ? 1 : 0);
-                              const fits = shifted >= b;
-                              return Division {
-                                step.quotient * 2 + ((fits ? 1 : 0) as Field),
-                                fits ? ((shifted - b) as Uint<128>) : (shifted as Uint<128>),
-                                bit ? ((step.pending - weight) as Uint<8>) : step.pending
-                              };
-                            },
-                            Division { state.quotient, state.remainder, byte },
-                            [128, 64, 32, 16, 8, 4, 2, 1]),
+    const end = fold((state: Division, byte: Uint<8>): Division => divByte(b, state, byte),
                      Division { 0 as Field, 0, 0 },
                      [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8],
                       v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]);
@@ -302,7 +344,22 @@ module Uint128 {
   }
 
   /**
-   * @description The floor of the square root of `n`, one bit at a time.
+   * @description One bit of the root: kept when the square still fits
+   * under `n`.
+   *
+   * @param {Uint<128>} n - The radicand.
+   * @param {Uint<64>} root - The root so far.
+   * @param {Uint<64>} bit - The bit to try.
+   * @returns {Uint<64>} The root with the bit set when `(root + bit)^2 <= n`.
+   */
+  pure circuit sqrtStep(n: Uint<128>, root: Uint<64>, bit: Uint<64>): Uint<64> {
+    const candidate = root + bit;
+    return candidate * candidate <= n ? (candidate as Uint<64>) : root;
+  }
+
+  /**
+   * @description The floor of the square root of `n`, one bit at a time,
+   * most significant first.
    *
    * @constraints k=11, rows=1806
    *
@@ -310,28 +367,13 @@ module Uint128 {
    * @returns {Uint<64>} The largest `root` with `root * root <= n`.
    */
   export pure circuit sqrt(n: Uint<128>): Uint<64> {
-    // Adds each bit to the root when the square still fits under `n`.
-    return fold((root: Uint<64>, bit: Uint<64>): Uint<64> => {
-                  const candidate = root + bit;
-                  return candidate * candidate <= n ? (candidate as Uint<64>) : root;
-                },
+    return fold((root: Uint<64>, byteWeight: Uint<64>): Uint<64> =>
+                  fold((r: Uint<64>, bitWeight: Uint<8>): Uint<64> =>
+                         sqrtStep(n, r, (byteWeight * bitWeight) as Uint<64>),
+                       root,
+                       BIT_WEIGHTS()),
                 0,
-                [0x8000000000000000, 0x4000000000000000, 0x2000000000000000, 0x1000000000000000,
-                 0x800000000000000, 0x400000000000000, 0x200000000000000, 0x100000000000000,
-                 0x80000000000000, 0x40000000000000, 0x20000000000000, 0x10000000000000,
-                 0x8000000000000, 0x4000000000000, 0x2000000000000, 0x1000000000000,
-                 0x800000000000, 0x400000000000, 0x200000000000, 0x100000000000,
-                 0x80000000000, 0x40000000000, 0x20000000000, 0x10000000000,
-                 0x8000000000, 0x4000000000, 0x2000000000, 0x1000000000,
-                 0x800000000, 0x400000000, 0x200000000, 0x100000000,
-                 0x80000000, 0x40000000, 0x20000000, 0x10000000,
-                 0x8000000, 0x4000000, 0x2000000, 0x1000000,
-                 0x800000, 0x400000, 0x200000, 0x100000,
-                 0x80000, 0x40000, 0x20000, 0x10000,
-                 0x8000, 0x4000, 0x2000, 0x1000,
-                 0x800, 0x400, 0x200, 0x100,
-                 0x80, 0x40, 0x20, 0x10,
-                 0x8, 0x4, 0x2, 0x1]);
+                BYTE_WEIGHTS());
   }
 
   /**
