@@ -16,7 +16,9 @@ import "../../Uint256" prefix Uint256_;
 export {
   Uint256_fromUint128, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
   Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulChecked, Uint256_verifyMulChecked,
-  Uint256_verifyDivRem, Uint256_verifySqrt
+  Uint256_verifyDivRem, Uint256_verifySqrt,
+  Uint256_toField, Uint256_fromField, Uint256_verifyFromField,
+  Uint256_fromBytes, Uint256_toBytes, Uint256_verifyToBytes
 };
 
 // Keeps every circuit below impure. Without a ledger write the compiler
@@ -97,4 +99,34 @@ export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
 export circuit verifySqrt(n: Uint256, root: Uint<128>, square: Uint256): [] {
   _invocations.increment(1);
   Uint256_verifySqrt(n, root, square);
+}
+
+export circuit toField(x: Uint256): Field {
+  _invocations.increment(1);
+  return Uint256_toField(x);
+}
+
+export circuit fromField(f: Field): Uint256 {
+  _invocations.increment(1);
+  return Uint256_fromField(f);
+}
+
+export circuit verifyFromField(f: Field, x: Uint256): [] {
+  _invocations.increment(1);
+  Uint256_verifyFromField(f, x);
+}
+
+export circuit fromBytes(bytes: Bytes<32>): Uint256 {
+  _invocations.increment(1);
+  return Uint256_fromBytes(bytes);
+}
+
+export circuit toBytes(x: Uint256): Bytes<32> {
+  _invocations.increment(1);
+  return Uint256_toBytes(x);
+}
+
+export circuit verifyToBytes(x: Uint256, bytes: Bytes<32>): [] {
+  _invocations.increment(1);
+  Uint256_verifyToBytes(x, bytes);
 }
