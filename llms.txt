@@ -25,7 +25,7 @@ describes the layout of each module directory.
 - [access](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/access): ownership and role-based access control, transparent and shielded
 - [crypto](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/crypto): ElGamal and ECDH over Jubjub, secp256k1 ECDSA, EIP-712, hash commitments, pseudorandom functions, caller authentication
 - [identifier](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/identifier): the identifier type modules store and take, and a hiding commitment to an account's key
-- [math](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/math): wrapping arithmetic on `Uint<N>` at any width, and a 64-bit split, checked multiplication, division, remainder, square root, `min` and `max` on `Uint<128>`
+- [math](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/math): wrapping arithmetic on `Uint<N>` at any width, and multiplication, division, remainder and square root on `Uint<128>`
 - [multisig](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/multisig): signer registry, threshold approvals, proposals, treasuries, forwarders, presets
 - [security](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/security): initialization, pausing, allowlists and blocklists
 - [token](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/token): transparent, confidential and native shielded tokens, extensions, presets
