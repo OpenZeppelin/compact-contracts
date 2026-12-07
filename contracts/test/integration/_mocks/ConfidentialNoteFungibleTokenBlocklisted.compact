@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. `mint`, `seize`, `_block` and `_unblock`
+// are ungated, so anyone can create value, block any note and seize any note.
+// DO NOT deploy or use this contract in any production application.
+
+// Composes the ConfidentialNoteFungibleToken core at depth 32 with
+// `Blocklist`. A note is blocked under `left(nullifierOf(note))`: `transfer`
+// and `burn` check it, `seize` does not.
+//
+// Every private input is an argument. A spender authenticates under
+// `_noteSalt` with `secretKey` and passes the input note and its path
+// entries. Every circuit returns the notes it created.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/token/ConfidentialNoteFungibleToken"<32, Either<Bytes<32>, ContractAddress>> prefix Core_;
+import "../../../src/token/utils/ConfidentialNoteFungibleTokenUtils" prefix Utils_;
+import "../../../src/security/Blocklist" prefix Blocklist_;
+import "../../../src/crypto/prf/PrfExpand" prefix PrfExpand_;
+
+export { ContractAddress, Either, Core_Note };
+
+export { Core__commitments, Core__nullifiers, Core__issuedNonces, Blocklist__blocked };
+
+// The salt every note-owner key on this deployment is derived under.
+sealed ledger _noteSalt: Bytes<32>;
+
+constructor(noteSalt: Bytes<32>) {
+  _noteSalt = disclose(noteSalt);
+}
+
+export circuit mint(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  secretSeed: Bytes<32>,
+): Core_Note {
+  return Core__mint(recipientPk, value, secretSeed);
+}
+
+export circuit transfer(
+  recipientPk: Either<Bytes<32>, ContractAddress>,
+  value: Uint<128>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): [Core_Note, Core_Note] {
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "ConfidentialNoteFungibleTokenBlocklisted: note blocked");
+  return Core__transfer(caller.identifier, recipientPk, value, note, path, secretSeed);
+}
+
+export circuit burn(
+  value: Uint<128>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): Core_Note {
+  const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+  assert(!Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(Utils_nullifierOf(note))), "ConfidentialNoteFungibleTokenBlocklisted: note blocked");
+  return Core__burn(caller.identifier, value, note, path, secretSeed);
+}
+
+export circuit _block(nf: Bytes<32>): [] {
+  return Blocklist__block(left<Bytes<32>, ContractAddress>(nf));
+}
+
+export circuit _unblock(nf: Bytes<32>): [] {
+  return Blocklist__unblock(left<Bytes<32>, ContractAddress>(nf));
+}
+
+export circuit isBlocked(nf: Bytes<32>): Boolean {
+  return Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(nf));
+}
+
+// No block check: a blocked note can still be seized. The output carries the
+// consumed value, under a nonce bound to the consumed nonce and the recovery
+// key.
+export circuit seize(
+  targetPk: Either<Bytes<32>, ContractAddress>,
+  recoveryPk: Either<Bytes<32>, ContractAddress>,
+  note: Core_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretSeed: Bytes<32>,
+): Core_Note {
+  Core__spend(note, targetPk, path);
+  assert(secretSeed != default<Bytes<32>>, "ConfidentialNoteFungibleTokenBlocklisted: zero seed");
+  const seized = Core_Note {
+    value: note.value,
+    nonce: degradeToTransient(PrfExpand_expand<[Field, Either<Bytes<32>, ContractAddress>]>(
+      pad(32, "MockBlocklisted:nonce"), pad(32, "MockBlocklisted:seize"), [note.nonce, recoveryPk], secretSeed
+    ))
+  };
+  Core__commit(seized, recoveryPk);
+  return disclose(seized);
+}
+
+export pure circuit deriveIdentifier(
+  salt: Bytes<32>,
+  secretKey: Bytes<32>,
+): Either<Bytes<32>, ContractAddress> {
+  return AuthPrfPseudonym_deriveIdentifier(salt, secretKey);
+}
+
+export pure circuit commitOf(note: Core_Note, pk: Either<Bytes<32>, ContractAddress>): Bytes<32> {
+  return Utils_commitOf<Either<Bytes<32>, ContractAddress>>(note, pk);
+}
+
+export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
+  return Utils_nullifierOf(note);
+}

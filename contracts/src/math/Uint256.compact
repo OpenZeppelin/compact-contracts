@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint256.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Uint256
+ * @description A 256-bit unsigned value as two `Uint<128>` limbs, and its
+ * conversion to `Bytes<32>`. A packing shape: conversion only, no
+ * arithmetic. Every input is valid.
+ *
+ * The value is `high * 2^128 + low`. Its bytes are little-endian: `low`
+ * fills bytes 0 to 15 and `high` fills bytes 16 to 31.
+ *
+ * Supported Operations:
+ * - toBytes32(value): `value` as 32 bytes, byte 0 least significant.
+ */
+module Uint256 {
+  /**
+   * @description A 256-bit value as two 128-bit limbs:
+   * `high * 2^128 + low`.
+   */
+  export struct Uint256 {
+    low: Uint<128>;
+    high: Uint<128>;
+  }
+
+  /**
+   * @description Converts `value` to 32 bytes.
+   *
+   * @constraints k=14, rows=8843
+   *
+   * @param {Uint256} value - The value as `low` and `high`.
+   * @returns {Bytes<32>} The value, byte 0 least significant.
+   */
+  export pure circuit toBytes32(value: Uint256): Bytes<32> {
+    return Bytes[...(value.low as Bytes<16>), ...(value.high as Bytes<16>)];
+  }
+}

@@ -13,7 +13,13 @@ import "../../CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
 
 export { ContractAddress, Either };
 
-export { Token_Note };
+export {
+  Token_Note,
+  Token_AuditRecord,
+  Token_RecoveredRecord,
+  Token_Delivery,
+  Token_RecoveredNote,
+};
 
 export {
   Token__issuerSalt,
@@ -21,8 +27,16 @@ export {
   Token__commitments,
   Token__nullifiers,
   Token__issuedNonces,
+  Token__name,
+  Token__symbol,
+  Token__decimals,
   Token__owner,
   Token__isInitialized,
+  Token__allowed,
+  Token__members,
+  Token__blocked,
+  Token__auditTrails,
+  Token__deliveries,
 };
 
 /**
@@ -34,44 +48,114 @@ constructor(
   issuer: Either<Bytes<32>, ContractAddress>,
   issuerSalt: Bytes<32>,
   noteSalt: Bytes<32>,
+  name_: Opaque<"string">,
+  symbol_: Opaque<"string">,
+  decimals_: Uint<8>,
   inits: Uint<8>,
 ) {
   if (disclose(inits) >= 1) {
-    Token_initialize(issuer, issuerSalt, noteSalt);
+    Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
   }
   if (disclose(inits) >= 2) {
-    Token_initialize(issuer, issuerSalt, noteSalt);
+    Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
   }
 }
 
 export circuit mint(
   recipientPk: Either<Bytes<32>, ContractAddress>,
+  recipientEncPk: JubjubPoint,
   value: Uint<128>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_mint(recipientPk, value, secretKey, secretSeed);
+  return Token_mint(
+    recipientPk, recipientEncPk, value, recipientAllowPath, auditKey, secretKey, secretSeed
+  );
 }
 
 export circuit transfer(
   recipientPk: Either<Bytes<32>, ContractAddress>,
+  recipientEncPk: JubjubPoint,
+  callerEncPk: JubjubPoint,
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): [Token_Note, Token_Note] {
-  return Token_transfer(recipientPk, value, note, path, secretKey, secretSeed);
+  return Token_transfer(
+    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath,
+    callerAllowPath, auditKey, secretKey, secretSeed
+  );
 }
 
 export circuit burn(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
+  callerEncPk: JubjubPoint,
+  auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_burn(value, note, path, secretKey, secretSeed);
+  return Token_burn(
+    value, note, path, callerAllowPath, callerEncPk, auditKey, secretKey, secretSeed
+  );
+}
+
+export circuit seize(
+  targetPk: Either<Bytes<32>, ContractAddress>,
+  recoveryPk: Either<Bytes<32>, ContractAddress>,
+  recoveryEncPk: JubjubPoint,
+  note: Token_Note,
+  path: Vector<32, MerkleTreePathEntry>,
+  recoveryAllowPath: Vector<32, MerkleTreePathEntry>,
+  auditKey: JubjubPoint,
+  secretKey: Bytes<32>,
+  secretSeed: Bytes<32>,
+): Token_Note {
+  return Token_seize(
+    targetPk, recoveryPk, recoveryEncPk, note, path, recoveryAllowPath, auditKey, secretKey,
+    secretSeed
+  );
+}
+
+export circuit addAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+  Token_addAuditor(auditKey, secretKey);
+}
+
+export circuit removeAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
+  Token_removeAuditor(auditKey, secretKey);
+}
+
+export circuit allow(account: Either<Bytes<32>, ContractAddress>, secretKey: Bytes<32>): [] {
+  Token_allow(account, secretKey);
+}
+
+export circuit disallow(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+  secretKey: Bytes<32>,
+): [] {
+  Token_disallow(account, path, secretKey);
+}
+
+export circuit block(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_block(nullifier, secretKey);
+}
+
+export circuit unblock(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
+  Token_unblock(nullifier, secretKey);
+}
+
+export circuit isBlocked(nullifier: Bytes<32>): Boolean {
+  return Token_isBlocked(nullifier);
 }
 
 export circuit transferOwnership(
@@ -101,4 +185,22 @@ export pure circuit commitOf(
 
 export pure circuit nullifierOf(note: Token_Note): Bytes<32> {
   return Token_nullifierOf(note);
+}
+
+export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
+  return Token_leafOf(account);
+}
+
+export pure circuit readAuditRecord(
+  record: Token_AuditRecord,
+  auditScalar: JubjubScalar,
+): Token_RecoveredRecord {
+  return Token_readAuditRecord(record, auditScalar);
+}
+
+export pure circuit readDelivery(
+  delivery: Token_Delivery,
+  ekScalar: JubjubScalar,
+): Token_RecoveredNote {
+  return Token_readDelivery(delivery, ekScalar);
 }

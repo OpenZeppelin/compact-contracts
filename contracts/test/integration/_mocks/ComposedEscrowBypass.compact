@@ -67,9 +67,9 @@ export circuit plantEscrow(owner: Bytes<32>, spender: Bytes<32>): [] {
   Token__escrow.lookup(disclose(owner)).insert(disclose(spender), Token_EscrowEntry {
     spenderCt: ElGamal_encryptZero(),
     ownerCt:   ElGamal_encryptZero(),
-    ownerMemo: EcdhMask_Ciphertext {
+    ownerMemo: EcdhMask_Ciphertext<1> {
       ephemeralPk: ecMulGenerator(0 as JubjubScalar),
-      ct: 0 as Field
+      cts: [0]
     }
   });
 }

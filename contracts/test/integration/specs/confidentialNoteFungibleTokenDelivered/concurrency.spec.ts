@@ -30,15 +30,15 @@ import {
   pureCircuits as composed,
   ledger,
   Contract as MockDelivered,
-} from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+} from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenDelivered/contract/index.js';
 import {
   freshSeed,
   pathFor,
-} from '../../test/ConfidentialNoteFungibleTokenTestUtils.js';
+} from '../../../../src/token/test/ConfidentialNoteFungibleTokenTestUtils.js';
 import {
   INSTANCE_SALT,
   type Note,
-} from './simulators/ConfidentialNoteFungibleTokenDeliveredSimulator.js';
+} from '../../fixtures/confidentialNoteFungibleTokenDelivered.js';
 
 // ---------------------------------------------------------------------------
 // Two parties, one ledger
@@ -182,7 +182,7 @@ describe.skipIf(isLiveBackend())(
       });
       const view = ledger((await harness.snapshot()) as ChargedState);
       const [entry] = [...view.Delivery__deliveries];
-      const { value, nonce } = composed.recoverNote(entry, ek);
+      const { value, nonce } = composed.read(entry, ek);
       held[holder] = { value, nonce };
     };
 
@@ -304,8 +304,8 @@ describe.skipIf(isLiveBackend())(
       expect(verdict.outcome).toBe('both-landed');
       expect(view.Delivery__deliveries.length()).toBe(before + 2n);
       const [newest, older] = [...view.Delivery__deliveries];
-      expect(composed.recoverNote(newest, BOB.ek).value).toBe(NOTE_VALUE);
-      expect(composed.recoverNote(older, ALICE.ek).value).toBe(NOTE_VALUE);
+      expect(composed.read(newest, BOB.ek).value).toBe(NOTE_VALUE);
+      expect(composed.read(older, ALICE.ek).value).toBe(NOTE_VALUE);
     });
   },
 );

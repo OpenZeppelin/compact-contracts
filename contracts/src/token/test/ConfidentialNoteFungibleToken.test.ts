@@ -95,9 +95,9 @@ const transfer = async (
     seed,
   );
 
-/** `_consumeNote` of a note owned by `ownerPk`, with its own path. */
+/** `_spend` of a note owned by `ownerPk`, with its own path. */
 const consume = async (note: Note, ownerPk: bigint): Promise<[]> =>
-  token._consumeNote(note, ownerPk, await pathOf(note, ownerPk));
+  token._spend(note, ownerPk, await pathOf(note, ownerPk));
 
 // ---------------------------------------------------------------------------
 // Deployment baseline
@@ -259,17 +259,17 @@ describe('ConfidentialNoteFungibleToken: nonce hygiene', () => {
 });
 
 // ---------------------------------------------------------------------------
-// _mintNote
+// _commit
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleToken: _mintNote', () => {
+describe('ConfidentialNoteFungibleToken: _commit', () => {
   beforeEach(async () => {
     token = await ConfidentialNoteFungibleTokenSimulator.create();
   });
 
   it('should commit a caller-built note with a caller-chosen nonce', async () => {
     const note = { value: 42n, nonce: 12345n };
-    await token._mintNote(note, ALICE);
+    await token._commit(note, ALICE);
 
     expect(await isCommitted(note, ALICE)).toBe(true);
     expect(await commitmentCount()).toBe(1n);
@@ -278,8 +278,8 @@ describe('ConfidentialNoteFungibleToken: _mintNote', () => {
   it('should commit distinct leaves for equal notes to distinct owners', async () => {
     const forAlice = { value: 100n, nonce: 111n };
     const forBob = { value: 100n, nonce: 222n };
-    await token._mintNote(forAlice, ALICE);
-    await token._mintNote(forBob, BOB);
+    await token._commit(forAlice, ALICE);
+    await token._commit(forBob, BOB);
 
     expect(await commitOf(forAlice, ALICE)).not.toEqual(
       await commitOf(forBob, BOB),
@@ -290,7 +290,7 @@ describe('ConfidentialNoteFungibleToken: _mintNote', () => {
 
   it('should reserve the nonce of a caller-built note', async () => {
     const note = { value: 42n, nonce: 12345n };
-    await token._mintNote(note, ALICE);
+    await token._commit(note, ALICE);
 
     expect(await isIssued(note)).toBe(true);
   });
@@ -299,9 +299,9 @@ describe('ConfidentialNoteFungibleToken: _mintNote', () => {
   // is what stops a second note from being committed onto one nullifier.
   it('should reject the same note minted twice', async () => {
     const note = { value: 42n, nonce: 12345n };
-    await token._mintNote(note, ALICE);
+    await token._commit(note, ALICE);
 
-    await expect(token._mintNote(note, ALICE)).rejects.toThrow(
+    await expect(token._commit(note, ALICE)).rejects.toThrow(
       'ConfidentialNoteFungibleToken: nonce already issued',
     );
     expect(await commitmentCount()).toBe(1n);
@@ -309,12 +309,12 @@ describe('ConfidentialNoteFungibleToken: _mintNote', () => {
 
   it('should leave the ledger untouched when the nonce is already issued', async () => {
     const note = { value: 42n, nonce: 12345n };
-    await token._mintNote(note, ALICE);
+    await token._commit(note, ALICE);
     const commitments = await commitmentCount();
     const nullifiers = await nullifierCount();
     const issued = await issuedCount();
 
-    await expect(token._mintNote(note, ALICE)).rejects.toThrow();
+    await expect(token._commit(note, ALICE)).rejects.toThrow();
 
     expect(await commitmentCount()).toBe(commitments);
     expect(await nullifierCount()).toBe(nullifiers);
@@ -324,10 +324,10 @@ describe('ConfidentialNoteFungibleToken: _mintNote', () => {
   // The nonce alone is reserved, so a different owner or value does not free it.
   it('should let an earlier mint reserve a nonce another caller intended', async () => {
     const intended = { value: 100n, nonce: 7n };
-    await token._mintNote({ value: 1n, nonce: 7n }, BOB);
+    await token._commit({ value: 1n, nonce: 7n }, BOB);
 
     await expectRejection(
-      token._mintNote(intended, ALICE),
+      token._commit(intended, ALICE),
       'ConfidentialNoteFungibleToken: nonce already issued',
     );
     expect(await isCommitted(intended, ALICE)).toBe(false);
@@ -445,10 +445,10 @@ describe('ConfidentialNoteFungibleToken: _burn', () => {
 });
 
 // ---------------------------------------------------------------------------
-// _consumeNote
+// _spend
 // ---------------------------------------------------------------------------
 
-describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
+describe('ConfidentialNoteFungibleToken: _spend', () => {
   let input: Note;
 
   beforeEach(async () => {
@@ -477,7 +477,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
     expect(await isCommitted(unknown, ALICE)).toBe(false);
 
     await expectRejection(
-      token._consumeNote(unknown, ALICE, ZERO_PATH),
+      token._spend(unknown, ALICE, ZERO_PATH),
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });
@@ -486,7 +486,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
   // the altered note.
   it('should not consume a note with an inflated value even with its real path', async () => {
     await expectRejection(
-      token._consumeNote(
+      token._spend(
         { ...input, value: input.value + 1n },
         ALICE,
         await pathOf(input, ALICE),
@@ -499,7 +499,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
 
   it('should not consume a note with a changed nonce even with its real path', async () => {
     await expectRejection(
-      token._consumeNote(
+      token._spend(
         { ...input, nonce: input.nonce + 1n },
         ALICE,
         await pathOf(input, ALICE),
@@ -514,14 +514,14 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
     expect(await isCommitted(input, BOB)).toBe(false);
 
     await expectRejection(
-      token._consumeNote(input, BOB, ZERO_PATH),
+      token._spend(input, BOB, ZERO_PATH),
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });
 
   it('should not consume a note under another owner pk even with its real path', async () => {
     await expectRejection(
-      token._consumeNote(input, BOB, await pathOf(input, ALICE)),
+      token._spend(input, BOB, await pathOf(input, ALICE)),
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
     expect(await isSpent(input)).toBe(false);
@@ -545,7 +545,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
       staleRoot,
     );
 
-    expect(await token._consumeNote(input, ALICE, stalePath)).toStrictEqual([]);
+    expect(await token._spend(input, ALICE, stalePath)).toStrictEqual([]);
     expect(await isSpent(input)).toBe(true);
   });
 
@@ -553,7 +553,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
     const other = await mint(ALICE, 7n);
     const otherPath = await pathOf(other, ALICE);
 
-    await expect(token._consumeNote(input, ALICE, otherPath)).rejects.toThrow(
+    await expect(token._spend(input, ALICE, otherPath)).rejects.toThrow(
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });
@@ -568,9 +568,7 @@ describe('ConfidentialNoteFungibleToken: _consumeNote', () => {
       ALICE,
     );
 
-    await expect(
-      token._consumeNote(foreignNote, ALICE, foreignPath),
-    ).rejects.toThrow(
+    await expect(token._spend(foreignNote, ALICE, foreignPath)).rejects.toThrow(
       'ConfidentialNoteFungibleToken: input root not recognized',
     );
   });

@@ -40,7 +40,7 @@ const UINT128_MAX = (1n << 128n) - 1n;
 // ---------------------------------------------------------------------------
 
 // A constructor cannot return, so a composer without on-chain delivery mints a
-// deployer-built note through `_mintNote`. Public state after that mint looks
+// deployer-built note through `_commit`. Public state after that mint looks
 // like any other, so only a spend proves the note is live.
 describe('ConfidentialNoteFungibleToken: constructor mint', () => {
   const GENESIS: Note = { value: 100n, nonce: 987654321n };
@@ -128,7 +128,7 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
 // custom spend
 // ---------------------------------------------------------------------------
 
-// A composer with its own output shape pairs `_consumeNote` with `_mintNote`.
+// A composer with its own output shape pairs `_spend` with `_commit`.
 // Neither accounts for value, so conservation is the composer's own assert.
 describe('ConfidentialNoteFungibleToken: custom spend', () => {
   const INPUT: Note = { value: 100n, nonce: 987654321n };
@@ -166,17 +166,17 @@ describe('ConfidentialNoteFungibleToken: custom spend', () => {
 
   beforeEach(async () => {
     composer = await ConfidentialNoteFungibleTokenCustomSpendSimulator.create();
-    await composer._mintNote(INPUT, ALICE);
+    await composer._commit(INPUT, ALICE);
     spendCustomAs(ALICE_SK, INPUT);
   });
 
-  // `_mintNote` is ungated: the caller's secret key is set but never read, so
+  // `_commit` is ungated: the caller's secret key is set but never read, so
   // any caller mints to any key.
   it('should mint without reading the caller secret', async () => {
     const note = { value: 5n, nonce: 555n };
     spendCustomAs(BOB_SK, INPUT);
 
-    await composer._mintNote(note, ALICE);
+    await composer._commit(note, ALICE);
 
     expect(await isCommittedTo(note, ALICE)).toBe(true);
     expect(await isCommittedTo(note, BOB)).toBe(false);

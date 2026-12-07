@@ -63,10 +63,10 @@ describe('DryReplayHarness against real state', () => {
     return held;
   };
 
-  /** `_consumeNote` of the held note, with its path at the current state. */
+  /** `_spend` of the held note, with its path at the current state. */
   const spend = async (actor: string, ownerPk: bigint) => ({
     actor,
-    circuitId: '_consumeNote',
+    circuitId: '_spend',
     args: [
       held,
       ownerPk,
@@ -79,9 +79,9 @@ describe('DryReplayHarness against real state', () => {
     ],
   });
 
-  const mintNote = (actor: string, nonce: bigint, ownerPk: bigint) => ({
+  const commit = (actor: string, nonce: bigint, ownerPk: bigint) => ({
     actor,
-    circuitId: '_mintNote',
+    circuitId: '_commit',
     args: [{ value: NOTE_VALUE, nonce }, ownerPk],
   });
 
@@ -122,8 +122,8 @@ describe('DryReplayHarness against real state', () => {
 
   it('should let a second build that pinned a different key land', async () => {
     const snapshot = await harness.snapshot();
-    const first = await harness.build(mintNote('alice', 1n, ALICE), snapshot);
-    const second = await harness.build(mintNote('bob', 2n, BOB), snapshot);
+    const first = await harness.build(commit('alice', 1n, ALICE), snapshot);
+    const second = await harness.build(commit('bob', 2n, BOB), snapshot);
 
     await harness.land(first);
 
@@ -157,8 +157,8 @@ describe('DryReplayHarness against real state', () => {
     // Replaying the second against its build snapshot would discard the first
     // insert and score every case as landed.
     const snapshot = await harness.snapshot();
-    const first = await harness.build(mintNote('alice', 1n, ALICE), snapshot);
-    const second = await harness.build(mintNote('bob', 2n, BOB), snapshot);
+    const first = await harness.build(commit('alice', 1n, ALICE), snapshot);
+    const second = await harness.build(commit('bob', 2n, BOB), snapshot);
 
     await harness.land(first);
     await harness.land(second);

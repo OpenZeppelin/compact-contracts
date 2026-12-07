@@ -1,0 +1,34 @@
+// TEST-ONLY. Mock for `AllowlistPrivate` at depth 32: `_allow` and `_disallow`
+// are re-exported ungated, so anyone can edit the list. DO NOT deploy this
+// mock.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../AllowlistPrivate"<32> prefix AllowlistPrivate_;
+
+export { ContractAddress, Either };
+
+export { AllowlistPrivate__allowed, AllowlistPrivate__members };
+
+export circuit assertAllowed(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+): [] {
+  return AllowlistPrivate_assertAllowed(account, path);
+}
+
+export circuit _allow(account: Either<Bytes<32>, ContractAddress>): [] {
+  return AllowlistPrivate__allow(account);
+}
+
+export circuit _disallow(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+): [] {
+  return AllowlistPrivate__disallow(account, path);
+}
+
+export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {
+  return AllowlistPrivate_leafOf(account);
+}

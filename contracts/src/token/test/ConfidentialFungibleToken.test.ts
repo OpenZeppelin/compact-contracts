@@ -1200,7 +1200,7 @@ describe.skipIf(isLiveBackend())(
         expect(entry.ownerCt.c1).toEqual(id);
         expect(entry.ownerCt.c2).toEqual(id);
         expect(entry.ownerMemo.ephemeralPk).toEqual(id);
-        expect(entry.ownerMemo.ct).toBe(0n);
+        expect(entry.ownerMemo.cts).toStrictEqual([0n]);
       }
 
       // The sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.

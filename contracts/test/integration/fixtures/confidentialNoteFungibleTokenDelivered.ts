@@ -11,7 +11,7 @@ import {
   Contract as MockDelivered,
   type Core_Note as Note,
   pureCircuits,
-} from '../../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivered/contract/index.js';
+} from '../../../artifacts/integration/ConfidentialNoteFungibleTokenDelivered/contract/index.js';
 
 export type { Note };
 
@@ -72,15 +72,17 @@ const ConfidentialNoteFungibleTokenDeliveredSimulatorBase = createSimulator<
   ],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => ConfidentialNoteFungibleTokenDeliveredWitnesses(),
-  artifactName: 'MockConfidentialNoteFungibleTokenDelivered',
+  artifactName: 'ConfidentialNoteFungibleTokenDelivered',
 });
 
 /**
- * Simulator for the core + delivery composition. The constructor mints one
+ * Integration fixture for
+ * `test/integration/_mocks/ConfidentialNoteFungibleTokenDelivered`: the core +
+ * delivery composition. The constructor mints one
  * note and delivers it, so a deployment already has one leaf and one entry.
  * Each method is a thin pass-through to the mock's matching circuit. Every
  * circuit returns nothing: a spec learns the notes it created the way a wallet
- * does, by opening `Delivery__deliveries` with `pureCircuits.recoverNote`.
+ * does, by opening `Delivery__deliveries` with `pureCircuits.read`.
  */
 export class ConfidentialNoteFungibleTokenDeliveredSimulator extends ConfidentialNoteFungibleTokenDeliveredSimulatorBase {
   static async create(
