@@ -13,38 +13,49 @@ import { DivRem } from "../../Uint64";
 import "../../Uint64" prefix Uint64_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
-export { Uint64_min, Uint64_max };
+export {
+  Uint64_divRem, Uint64_verifyDivRem, Uint64_div, Uint64_verifyDiv, Uint64_rem,
+  Uint64_sqrt, Uint64_verifySqrt, Uint64_min, Uint64_max
+};
 
 // Keeps every circuit below impure. Without a ledger write the compiler
-// promotes the pure ones to pure, and the artifact ships without ZKIR or
-// proving keys, leaving the circuits evaluated but never proven.
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
 ledger _invocations: Counter;
-
-// Discloses the witness-derived results so a test can read them.
 
 export circuit divRem(a: Uint<64>, b: Uint<64>): DivRem {
   _invocations.increment(1);
-  return disclose(Uint64_divRem(a, b));
+  return Uint64_divRem(a, b);
+}
+
+export circuit verifyDivRem(a: Uint<64>, b: Uint<64>, result: DivRem): [] {
+  _invocations.increment(1);
+  Uint64_verifyDivRem(a, b, result);
 }
 
 export circuit div(a: Uint<64>, b: Uint<64>): Uint<64> {
   _invocations.increment(1);
-  return disclose(Uint64_div(a, b));
+  return Uint64_div(a, b);
+}
+
+export circuit verifyDiv(a: Uint<64>, b: Uint<64>, quotient: Uint<64>): [] {
+  _invocations.increment(1);
+  Uint64_verifyDiv(a, b, quotient);
 }
 
 export circuit rem(a: Uint<64>, b: Uint<64>): Uint<64> {
   _invocations.increment(1);
-  return disclose(Uint64_rem(a, b));
-}
-
-export circuit isMultiple(a: Uint<64>, b: Uint<64>): Boolean {
-  _invocations.increment(1);
-  return disclose(Uint64_isMultiple(a, b));
+  return Uint64_rem(a, b);
 }
 
 export circuit sqrt(n: Uint<64>): Uint<32> {
   _invocations.increment(1);
-  return disclose(Uint64_sqrt(n));
+  return Uint64_sqrt(n);
+}
+
+export circuit verifySqrt(n: Uint<64>, root: Uint<32>): [] {
+  _invocations.increment(1);
+  Uint64_verifySqrt(n, root);
 }
 
 export circuit min(a: Uint<64>, b: Uint<64>): Uint<64> {

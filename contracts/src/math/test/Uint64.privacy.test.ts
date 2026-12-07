@@ -1,7 +1,8 @@
 /**
- * Privacy claims for math/Uint64, read from its source. The module reads its
- * arguments and two witnesses, publishes nothing, and fails only through its
- * own asserts, so what a caller divides or roots stays with the caller.
+ * Privacy claims for math/Uint64, read from its source. The module reads only
+ * its arguments, declares no witness, publishes nothing, and fails only
+ * through its own asserts and the compiler's casts, so what a caller divides
+ * or roots stays with the caller.
  */
 
 import { readFileSync } from 'node:fs';
@@ -29,55 +30,60 @@ describe.skipIf(isLiveBackend())('Uint64 privacy: the module surface', () => {
     expect(linesMatching(/\bledger\b/)).toStrictEqual([]);
   });
 
-  it('should declare exactly the division and square root witnesses', () => {
-    expect(linesMatching(/\bwitness\b/)).toStrictEqual([
-      'witness wit_Uint64DivRem(a: Uint<64>, b: Uint<64>): DivRem;',
-      'witness wit_Uint64Sqrt(n: Uint<64>): Uint<32>;',
-    ]);
+  it('should declare no witness', () => {
+    expect(linesMatching(/\bwitness\b/)).toStrictEqual([]);
+  });
+
+  it('should import nothing', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([]);
   });
 
   it('should not disclose', () => {
     expect(linesMatching(/\bdisclose\s*\(/)).toStrictEqual([]);
   });
 
-  it('should fail only through its own messages', () => {
+  it('should fail only through its own messages and casts', () => {
     const messages = linesMatching(/\bassert\s*\(/).map(
       (line) => line.match(/"([^"]*)"/)?.[1],
     );
 
     expect(messages).toStrictEqual([
       'Uint64: division by zero',
+      'Uint64: division by zero',
       'Uint64: invalid remainder',
+      'Uint64: invalid quotient',
+      'Uint64: division by zero',
       'Uint64: invalid quotient',
       'Uint64: sqrt overestimate',
       'Uint64: sqrt underestimate',
     ]);
   });
 
-  it('should export the witness-backed circuits as impure', () => {
-    const names = linesMatching(/^export circuit /).map(
-      (line) => line.match(/^export circuit (\w+)/)?.[1],
-    );
-
-    expect(names).toStrictEqual(['divRem', 'div', 'rem', 'isMultiple', 'sqrt']);
-  });
-
-  it('should export min and max as pure circuits', () => {
+  it('should export every circuit as pure', () => {
     const names = linesMatching(/^export pure circuit /).map(
       (line) => line.match(/^export pure circuit (\w+)/)?.[1],
     );
 
-    expect(names).toStrictEqual(['min', 'max']);
+    expect(names).toStrictEqual([
+      'divRem',
+      'verifyDivRem',
+      'div',
+      'verifyDiv',
+      'rem',
+      'sqrt',
+      'verifySqrt',
+      'min',
+      'max',
+    ]);
   });
 
-  it('should call each witness from one circuit only', () => {
-    expect(linesMatching(/wit_Uint64DivRem\(/)).toStrictEqual([
-      'witness wit_Uint64DivRem(a: Uint<64>, b: Uint<64>): DivRem;',
-      'const result = wit_Uint64DivRem(a, b);',
-    ]);
-    expect(linesMatching(/wit_Uint64Sqrt\(/)).toStrictEqual([
-      'witness wit_Uint64Sqrt(n: Uint<64>): Uint<32>;',
-      'const root = wit_Uint64Sqrt(n);',
+  it('should not export an impure circuit', () => {
+    expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
+  });
+
+  it('should keep the long-division state private', () => {
+    expect(linesMatching(/\bstruct Division\b/)).toStrictEqual([
+      'struct Division {',
     ]);
   });
 

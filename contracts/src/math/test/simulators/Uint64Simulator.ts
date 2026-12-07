@@ -6,11 +6,18 @@ import {
   ledger,
   Contract as MockUint64,
 } from '../../../../artifacts/math/test/mocks/MockUint64/contract/index.js';
-import {
-  type DivRem,
-  Uint64PrivateState,
-  Uint64Witnesses,
-} from '../witnesses/Uint64Witnesses.js';
+
+// The Uint64 module is stateless and declares no witnesses, so the private
+// state and witness set are both empty.
+export type Uint64PrivateState = Record<string, never>;
+export const Uint64PrivateState: Uint64PrivateState = {};
+export const Uint64Witnesses = () => ({});
+
+/** `Uint64.DivRem` as the bindings pass it. */
+export type DivRem = {
+  quotient: bigint;
+  remainder: bigint;
+};
 
 /**
  * Type constructor args
@@ -25,7 +32,7 @@ const Uint64SimulatorBase = createSimulator<
   Uint64Args
 >({
   contractFactory: (witnesses) => new MockUint64<Uint64PrivateState>(witnesses),
-  defaultPrivateState: () => Uint64PrivateState.honest(),
+  defaultPrivateState: () => Uint64PrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Uint64Witnesses(),
@@ -36,9 +43,8 @@ const Uint64SimulatorBase = createSimulator<
  * @description A simulator implementation for testing the Uint64 module.
  *
  * Each method calls the mock's impure wrapper, the circuit a live run proves.
- * The pure re-exports (`Uint64_min`, `Uint64_max`) are called through the
- * artifact's `pureCircuits`. The witness answers come from the private
- * state: honest by default, forced through `lieDivRem` and `lieSqrt`.
+ * The pure re-exports (`Uint64_divRem`, ...) are called through the
+ * artifact's `pureCircuits`.
  */
 export class Uint64Simulator extends Uint64SimulatorBase {
   static async create(
@@ -51,24 +57,14 @@ export class Uint64Simulator extends Uint64SimulatorBase {
     return super.create([], options) as Promise<Uint64Simulator>;
   }
 
-  /** @description Makes both witnesses compute their answers again. */
-  public async beHonest(): Promise<void> {
-    await this.setPrivateState(Uint64PrivateState.honest());
-  }
-
-  /** @description Makes `wit_Uint64DivRem` return `divRem` on its next calls. */
-  public async lieDivRem(divRem: DivRem): Promise<void> {
-    await this.setPrivateState(Uint64PrivateState.withDivRem(divRem));
-  }
-
-  /** @description Makes `wit_Uint64Sqrt` return `root` on its next calls. */
-  public async lieSqrt(root: bigint): Promise<void> {
-    await this.setPrivateState(Uint64PrivateState.withSqrt(root));
-  }
-
   /** @description `Uint64.divRem`. */
   public divRem(a: bigint, b: bigint): Promise<DivRem> {
     return this.circuits.impure.divRem(a, b);
+  }
+
+  /** @description `Uint64.verifyDivRem`. */
+  public verifyDivRem(a: bigint, b: bigint, result: DivRem): Promise<[]> {
+    return this.circuits.impure.verifyDivRem(a, b, result);
   }
 
   /** @description `Uint64.div`. */
@@ -76,19 +72,24 @@ export class Uint64Simulator extends Uint64SimulatorBase {
     return this.circuits.impure.div(a, b);
   }
 
+  /** @description `Uint64.verifyDiv`. */
+  public verifyDiv(a: bigint, b: bigint, quotient: bigint): Promise<[]> {
+    return this.circuits.impure.verifyDiv(a, b, quotient);
+  }
+
   /** @description `Uint64.rem`. */
   public rem(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.rem(a, b);
   }
 
-  /** @description `Uint64.isMultiple`. */
-  public isMultiple(a: bigint, b: bigint): Promise<boolean> {
-    return this.circuits.impure.isMultiple(a, b);
-  }
-
   /** @description `Uint64.sqrt`. */
   public sqrt(n: bigint): Promise<bigint> {
     return this.circuits.impure.sqrt(n);
+  }
+
+  /** @description `Uint64.verifySqrt`. */
+  public verifySqrt(n: bigint, root: bigint): Promise<[]> {
+    return this.circuits.impure.verifySqrt(n, root);
   }
 
   /** @description `Uint64.min`. */
