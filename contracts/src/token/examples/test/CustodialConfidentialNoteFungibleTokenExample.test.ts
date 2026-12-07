@@ -163,6 +163,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       note,
       path,
       await allowPathOf(BOB),
+      await allowPathOf(ALICE),
       AUDIT_KEY,
     );
 
@@ -183,6 +184,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       30n,
       note,
       path,
+      await allowPathOf(ALICE),
       ENC_PK,
       AUDIT_KEY,
     );
@@ -243,9 +245,34 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     wallet.secretKey = ALICE_SK;
 
     await expectRejection(
-      ex.circuits.impure.burn(100n, note, path, ENC_PK, AUDIT_KEY),
+      ex.circuits.impure.burn(
+        100n,
+        note,
+        path,
+        await allowPathOf(ALICE),
+        ENC_PK,
+        AUDIT_KEY,
+      ),
       'CustodialConfidentialNoteFungibleToken: note blocked',
     );
+  });
+
+  it('should not let a holder the issuer disallows burn its note', async () => {
+    const note = await mintTo(ALICE);
+    const path = await pathOf(note, ALICE);
+    const allowPath = await allowPathOf(ALICE);
+    await ex.circuits.impure.disallow(ALICE, allowPath);
+    wallet.secretKey = ALICE_SK;
+
+    await expectRejection(
+      ex.circuits.impure.burn(100n, note, path, allowPath, ENC_PK, AUDIT_KEY),
+      'AllowlistPrivate: account not allowed',
+    );
+    expect(
+      (await ex.getPublicState()).Token__nullifiers.member(
+        pureCircuits.nullifierOf(note),
+      ),
+    ).toStrictEqual(false);
   });
 
   it('should let the holder burn a note the issuer unblocks', async () => {
@@ -260,6 +287,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
       30n,
       note,
       path,
+      await allowPathOf(ALICE),
       ENC_PK,
       AUDIT_KEY,
     );

@@ -15,7 +15,8 @@
  *                                  Each also reads whether that nullifier is
  *                                  blocked.
  *   `seize`                        also pins the seized note's nullifier.
- *   `mint`, `transfer`             pin "allowlist root in history".
+ *   `mint`, `transfer`, `burn`     pin "allowlist root in history", `transfer`
+ *                                  once per account it checks.
  *   `mint`, `transfer`, `burn`,    pin `_auditTrails.member(auditKey)`.
  *   `seize`                        Each record pushed pins nothing.
  *   `mint`, `transfer`, `burn`,    push one delivery per new note, reading
@@ -202,6 +203,9 @@ const REASON = {
   /** The nullifier membership read: false at build, true at replay. */
   noteSpent:
     'mismatch between expected (<[-]: b1>) and actual (<[01]: b1>) read',
+  /** The allowlist root-history read: true at build, false at replay. */
+  rootReset:
+    'mismatch between expected (<[01]: b1>) and actual (<[-]: b1>) read',
 } as const;
 
 /** Why the second call fails, when {@link predict} says it does. */
@@ -364,6 +368,7 @@ describe.skipIf(isLiveBackend())(
                   note,
                   path,
                   await allowPathOf(recipient),
+                  await allowPathOf(NOTE_KEYS[holder]),
                   AUDIT_KEY,
                   HOLDER_SECRETS[holder],
                   freshSeed(),
@@ -377,6 +382,7 @@ describe.skipIf(isLiveBackend())(
                   SPEND_VALUE,
                   note,
                   path,
+                  await allowPathOf(NOTE_KEYS[holder]),
                   ENC_PK,
                   AUDIT_KEY,
                   HOLDER_SECRETS[holder],
@@ -519,8 +525,8 @@ describe.skipIf(isLiveBackend())(
     });
 
     // Carol is a third account, so the abort comes from the root reset and
-    // not from the recipient's own removal.
-    it.each(['mint', 'transfer'] as const)(
+    // not from the caller's or the recipient's own removal.
+    it.each(['mint', 'transfer', 'burn'] as const)(
       'should not let an in-flight %s land after a disallow',
       async (operation) => {
         await harness.apply({
@@ -528,7 +534,7 @@ describe.skipIf(isLiveBackend())(
           circuitId: 'allow',
           args: [CAROL, ISSUER_SK],
         });
-        const note = operation === 'transfer' ? await arm('alice') : undefined;
+        const note = operation === 'mint' ? undefined : await arm('alice');
         const commitments = (await view()).Token__commitments.firstFree();
 
         const verdict = await race(
@@ -541,15 +547,45 @@ describe.skipIf(isLiveBackend())(
           await callFor(operation, 1, 'alice', note),
         );
 
-        expect(verdict.outcome).toBe('second-rejected');
+        expect(verdict).toStrictEqual({
+          outcome: 'second-rejected',
+          reason: REASON.rootReset,
+        });
         expect((await view()).Token__commitments.firstFree()).toBe(commitments);
       },
     );
 
-    it.each(['mint', 'transfer'] as const)(
+    it("should let an in-flight seize of a note land after its owner's disallow", async () => {
+      const note = await arm('alice');
+
+      const verdict = await race(
+        harness,
+        {
+          actor: 'issuer',
+          circuitId: 'disallow',
+          args: [
+            NOTE_KEYS.alice,
+            await allowPathOf(NOTE_KEYS.alice),
+            ISSUER_SK,
+          ],
+        },
+        await callFor('seize', 1, 'alice', note),
+      );
+
+      expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+      const state = await view();
+      expect(state.Token__nullifiers.member(preset.nullifierOf(note))).toBe(
+        true,
+      );
+      expect(state.Token__members.member(preset.leafOf(NOTE_KEYS.alice))).toBe(
+        false,
+      );
+    });
+
+    it.each(['mint', 'transfer', 'burn'] as const)(
       'should let an in-flight %s land after an allow',
       async (operation) => {
-        const note = operation === 'transfer' ? await arm('alice') : undefined;
+        const note = operation === 'mint' ? undefined : await arm('alice');
 
         const verdict = await race(
           harness,

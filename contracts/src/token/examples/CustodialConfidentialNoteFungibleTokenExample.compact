@@ -116,8 +116,8 @@ export circuit mint(
 }
 
 /**
- * @description Spends the caller's `note` into a recipient note of `value`
- * and a change note. Reads `wit_SecretKey` and `wit_Seed`.
+ * @description Spends the listed caller's `note` into a recipient note of
+ * `value` and a change note. Reads `wit_SecretKey` and `wit_Seed`.
  *
  * @param {Either<Bytes<32>, ContractAddress>} recipientPk - The recipient's
  * account under `_noteSalt`.
@@ -131,6 +131,8 @@ export circuit mint(
  * the input note's commitment.
  * @param {Vector<32, MerkleTreePathEntry>} recipientAllowPath - The allowlist
  * path entries of the recipient's leaf.
+ * @param {Vector<32, MerkleTreePathEntry>} callerAllowPath - The allowlist
+ * path entries of the caller's leaf.
  * @param {JubjubPoint} auditKey - The auditor key both notes are recorded to.
  * @return {[Token_Note, Token_Note]} - The recipient's note and the
  * caller's change note.
@@ -143,22 +145,25 @@ export circuit transfer(
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
 ): [Token_Note, Token_Note] {
   return Token_transfer(
-    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath, auditKey,
-    wit_SecretKey(), wit_Seed()
+    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath,
+    callerAllowPath, auditKey, wit_SecretKey(), wit_Seed()
   );
 }
 
 /**
- * @description Burns `value` from the caller's `note`. Reads `wit_SecretKey`
- * and `wit_Seed`.
+ * @description Burns `value` from the listed caller's `note`. Reads
+ * `wit_SecretKey` and `wit_Seed`.
  *
  * @param {Uint<128>} value - The amount to burn.
  * @param {Token_Note} note - The note to spend.
  * @param {Vector<32, MerkleTreePathEntry>} path - The Merkle path entries of
  * the input note's commitment.
+ * @param {Vector<32, MerkleTreePathEntry>} callerAllowPath - The allowlist
+ * path entries of the caller's leaf.
  * @param {JubjubPoint} callerEncPk - The caller's encryption key the change is
  * delivered to.
  * @param {JubjubPoint} auditKey - The auditor key the change is recorded to.
@@ -168,10 +173,13 @@ export circuit burn(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
   callerEncPk: JubjubPoint,
   auditKey: JubjubPoint,
 ): Token_Note {
-  return Token_burn(value, note, path, callerEncPk, auditKey, wit_SecretKey(), wit_Seed());
+  return Token_burn(
+    value, note, path, callerAllowPath, callerEncPk, auditKey, wit_SecretKey(), wit_Seed()
+  );
 }
 
 /**

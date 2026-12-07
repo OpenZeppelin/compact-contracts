@@ -83,13 +83,14 @@ export circuit transfer(
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
   recipientAllowPath: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
   auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): [Token_Note, Token_Note] {
   return Token_transfer(
-    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath, auditKey,
-    secretKey, secretSeed
+    recipientPk, recipientEncPk, callerEncPk, value, note, path, recipientAllowPath,
+    callerAllowPath, auditKey, secretKey, secretSeed
   );
 }
 
@@ -97,12 +98,15 @@ export circuit burn(
   value: Uint<128>,
   note: Token_Note,
   path: Vector<32, MerkleTreePathEntry>,
+  callerAllowPath: Vector<32, MerkleTreePathEntry>,
   callerEncPk: JubjubPoint,
   auditKey: JubjubPoint,
   secretKey: Bytes<32>,
   secretSeed: Bytes<32>,
 ): Token_Note {
-  return Token_burn(value, note, path, callerEncPk, auditKey, secretKey, secretSeed);
+  return Token_burn(
+    value, note, path, callerAllowPath, callerEncPk, auditKey, secretKey, secretSeed
+  );
 }
 
 export circuit seize(

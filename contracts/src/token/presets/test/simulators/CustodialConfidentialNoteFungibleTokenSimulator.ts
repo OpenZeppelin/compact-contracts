@@ -117,8 +117,9 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
  * same parameters in the same order. The caller's secret and the seed are
  * arguments: a spec acts as any secret by passing it. A spend takes the note
  * and its path entries, see {@link pathOf}. `mint` and `transfer` take the
- * recipient's allowlist path, see {@link allowPathOf}. Nothing registers an
- * auditor: a spec calls {@link addAuditor} in its setup.
+ * recipient's allowlist path, see {@link allowPathOf}, and `transfer` and
+ * `burn` the caller's, see {@link defaultCallerAllowPathOf}. Nothing
+ * registers an auditor: a spec calls {@link addAuditor} in its setup.
  */
 export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialConfidentialNoteFungibleTokenSimulatorBase {
   /**
@@ -193,7 +194,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     );
   }
 
-  /** Spends the caller's `note` into a listed recipient's note plus change. */
+  /** Spends the listed caller's `note` into a listed recipient's note and change. */
   public transfer(
     recipientPk: Identifier,
     recipientEncPk: JubjubPoint,
@@ -202,6 +203,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     note: Note,
     path: MerkleTreePathEntry[],
     recipientAllowPath: MerkleTreePathEntry[],
+    callerAllowPath: MerkleTreePathEntry[],
     auditKey: JubjubPoint,
     secretKey: Uint8Array,
     secretSeed: Uint8Array,
@@ -214,17 +216,19 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       note,
       path,
       recipientAllowPath,
+      callerAllowPath,
       auditKey,
       secretKey,
       secretSeed,
     );
   }
 
-  /** Burns `value` from the caller's `note` and returns the change. */
+  /** Burns `value` from the listed caller's `note` and returns the change. */
   public burn(
     value: bigint,
     note: Note,
     path: MerkleTreePathEntry[],
+    callerAllowPath: MerkleTreePathEntry[],
     callerEncPk: JubjubPoint,
     auditKey: JubjubPoint,
     secretKey: Uint8Array,
@@ -234,6 +238,7 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       value,
       note,
       path,
+      callerAllowPath,
       callerEncPk,
       auditKey,
       secretKey,
@@ -410,6 +415,21 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     account: Identifier,
   ): Promise<MerkleTreePathEntry[]> {
     return (await this.findAllowPath(account)) ?? UNLISTED_PATH;
+  }
+
+  /**
+   * {@link defaultAllowPathOf} for the account `secretKey` derives under the
+   * deployment's note salt. A zero secret derives no account and gets the
+   * all-zero path, so the circuit rejects the secret itself.
+   */
+  public async defaultCallerAllowPathOf(
+    secretKey: Uint8Array,
+  ): Promise<MerkleTreePathEntry[]> {
+    if (secretKey.every((byte) => byte === 0)) return UNLISTED_PATH;
+    const noteSalt = (await this.getPublicState()).Token__noteSalt;
+    return this.defaultAllowPathOf(
+      pureCircuits.deriveIdentifier(noteSalt, secretKey),
+    );
   }
 
   private async findAllowPath(

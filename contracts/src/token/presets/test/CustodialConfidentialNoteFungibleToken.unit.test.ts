@@ -200,7 +200,10 @@ const mintAs = async (
     seed,
   );
 
-/** Transfers as `sk`, with {@link mintAs}'s allow-path default. */
+/**
+ * Transfers as `sk`, with {@link mintAs}'s allow-path default for the
+ * recipient and for the caller's account under the note salt.
+ */
 const transferAs = async (
   recipientPk: Identifier,
   value: bigint,
@@ -212,6 +215,7 @@ const transferAs = async (
   auditKey: JubjubPoint = AUDIT_KEY,
   recipientEncPk: JubjubPoint = ENC_PK,
   callerEncPk: JubjubPoint = ENC_PK,
+  callerAllowPath?: MerkleTreePathEntry[],
 ): Promise<[Note, Note]> =>
   token.transfer(
     recipientPk,
@@ -221,13 +225,14 @@ const transferAs = async (
     note,
     path,
     recipientAllowPath ?? (await token.defaultAllowPathOf(recipientPk)),
+    callerAllowPath ?? (await token.defaultCallerAllowPathOf(sk)),
     auditKey,
     sk,
     seed,
   );
 
-/** Burns as `sk`. */
-const burnAs = (
+/** Burns as `sk`, with {@link transferAs}'s caller allow-path default. */
+const burnAs = async (
   value: bigint,
   note: Note,
   path: MerkleTreePathEntry[],
@@ -235,8 +240,18 @@ const burnAs = (
   seed: Uint8Array,
   auditKey: JubjubPoint = AUDIT_KEY,
   callerEncPk: JubjubPoint = ENC_PK,
+  callerAllowPath?: MerkleTreePathEntry[],
 ): Promise<Note> =>
-  token.burn(value, note, path, callerEncPk, auditKey, sk, seed);
+  token.burn(
+    value,
+    note,
+    path,
+    callerAllowPath ?? (await token.defaultCallerAllowPathOf(sk)),
+    callerEncPk,
+    auditKey,
+    sk,
+    seed,
+  );
 
 /** Seizes as `sk`. */
 const seizeAs = (
@@ -746,6 +761,7 @@ describe('CustodialConfidentialNoteFungibleToken: transfer', () => {
   ])(
     "should not let $label spend the note with its owner's path",
     async ({ sk }) => {
+      await token.allow(preset.deriveIdentifier(NOTE_SALT, sk), ISSUER_SK);
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
@@ -923,6 +939,7 @@ describe('CustodialConfidentialNoteFungibleToken: burn', () => {
   ])(
     "should not let $label burn the note with its owner's path",
     async ({ sk }) => {
+      await token.allow(preset.deriveIdentifier(NOTE_SALT, sk), ISSUER_SK);
       const path = await token.pathOf(note, ALICE);
       const before = await cells();
 
@@ -1178,7 +1195,7 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The allowlist: who receives
+// The allowlist: who sends and receives
 // ---------------------------------------------------------------------------
 
 describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
@@ -1277,8 +1294,148 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
     expect(await cells()).toStrictEqual(before);
   });
 
-  it('should let a removed account transfer to a listed account and burn', async () => {
+  // Bob's path is fetched after the removal, so only the caller's check fails.
+  it.each([
+    { label: 'its earlier path', stale: true },
+    { label: 'an all-zero path', stale: false },
+  ])(
+    'should not transfer from a removed account on $label and leave the ledger unchanged',
+    async ({ stale }) => {
+      const path = await token.pathOf(note, ALICE);
+      const earlier = await token.allowPathOf(ALICE);
+      await token.disallow(ALICE, earlier, ISSUER_SK);
+      const before = [await cells(), await listCells()];
+
+      await expectRejection(
+        transferAs(
+          BOB,
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          undefined,
+          AUDIT_KEY,
+          ENC_PK,
+          ENC_PK,
+          stale ? earlier : undefined,
+        ),
+        ERR.notAllowed,
+      );
+      expect([await cells(), await listCells()]).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it.each([
+    { label: 'its earlier path', stale: true },
+    { label: 'an all-zero path', stale: false },
+  ])(
+    'should not burn from a removed account on $label and leave the ledger unchanged',
+    async ({ stale }) => {
+      const path = await token.pathOf(note, ALICE);
+      const earlier = await token.allowPathOf(ALICE);
+      await token.disallow(ALICE, earlier, ISSUER_SK);
+      const before = [await cells(), await listCells()];
+
+      await expectRejection(
+        burnAs(
+          30n,
+          note,
+          path,
+          ALICE_SK,
+          freshSeed(),
+          AUDIT_KEY,
+          ENC_PK,
+          stale ? earlier : undefined,
+        ),
+        ERR.notAllowed,
+      );
+      expect([await cells(), await listCells()]).toStrictEqual(before);
+      expect(await isSpent(note)).toBe(false);
+    },
+  );
+
+  it("should not transfer or burn with a path that proves another account's leaf", async () => {
+    const path = await token.pathOf(note, ALICE);
+    const bobPath = await token.allowPathOf(BOB);
+    const before = [await cells(), await listCells()];
+
+    await expectRejection(
+      transferAs(
+        BOB,
+        30n,
+        note,
+        path,
+        ALICE_SK,
+        freshSeed(),
+        undefined,
+        AUDIT_KEY,
+        ENC_PK,
+        ENC_PK,
+        bobPath,
+      ),
+      ERR.notAllowed,
+    );
+    await expectRejection(
+      burnAs(
+        30n,
+        note,
+        path,
+        ALICE_SK,
+        freshSeed(),
+        AUDIT_KEY,
+        ENC_PK,
+        bobPath,
+      ),
+      ERR.notAllowed,
+    );
+    expect([await cells(), await listCells()]).toStrictEqual(before);
+    expect(await isSpent(note)).toBe(false);
+  });
+
+  it.each([
+    {
+      circuit: 'transfer',
+      spend: (path: MerkleTreePathEntry[]) =>
+        transferAs(BOB, 30n, note, path, ALICE_SK, freshSeed()),
+    },
+    {
+      circuit: 'burn',
+      spend: (path: MerkleTreePathEntry[]) =>
+        burnAs(30n, note, path, ALICE_SK, freshSeed()),
+    },
+  ])(
+    'should check the caller before the blocklist in $circuit',
+    async ({ spend }) => {
+      const path = await token.pathOf(note, ALICE);
+      await token.block(preset.nullifierOf(note), ISSUER_SK);
+      await token.disallow(ALICE, await token.allowPathOf(ALICE), ISSUER_SK);
+
+      await expectRejection(spend(path), ERR.notAllowed);
+    },
+  );
+
+  it("should seize a removed account's note", async () => {
     await token.disallow(ALICE, await token.allowPathOf(ALICE), ISSUER_SK);
+
+    const seized = await seizeAs(
+      ALICE,
+      BOB,
+      note,
+      await token.pathOf(note, ALICE),
+      ISSUER_SK,
+      freshSeed(),
+    );
+
+    expect(await isSpent(note)).toBe(true);
+    expect(await isCommitted(seized, BOB)).toBe(true);
+    expect(seized.value).toBe(note.value);
+  });
+
+  it('should transfer and burn again after the account is listed again', async () => {
+    await token.disallow(ALICE, await token.allowPathOf(ALICE), ISSUER_SK);
+    await token.allow(ALICE, ISSUER_SK);
 
     const [out, change] = await transferAs(
       BOB,
@@ -1299,23 +1456,6 @@ describe('CustodialConfidentialNoteFungibleToken: allowlist', () => {
     expect(await isCommitted(out, BOB)).toBe(true);
     expect(await isSpent(note)).toBe(true);
     expect(await isSpent(change)).toBe(true);
-  });
-
-  it('should not check the spender', async () => {
-    await token.allow(CAROL, ISSUER_SK);
-    const carolNote = await issue(CAROL, 50n);
-    await token.disallow(CAROL, await token.allowPathOf(CAROL), ISSUER_SK);
-
-    await transferAs(
-      ALICE,
-      50n,
-      carolNote,
-      await token.pathOf(carolNote, CAROL),
-      CAROL_SK,
-      freshSeed(),
-    );
-
-    expect(await isSpent(carolNote)).toBe(true);
   });
 });
 
@@ -1584,8 +1724,26 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     );
   });
 
-  it('should let the recovery account spend the seized note', async () => {
+  it('should not let an unlisted recovery account transfer or burn the seized note', async () => {
     const seized = await seizeTo(CAROL);
+    const path = await token.pathOf(seized, CAROL);
+    const before = [await cells(), await listCells()];
+
+    await expectRejection(
+      transferAs(BOB, 40n, seized, path, CAROL_SK, freshSeed()),
+      ERR.notAllowed,
+    );
+    await expectRejection(
+      burnAs(40n, seized, path, CAROL_SK, freshSeed()),
+      ERR.notAllowed,
+    );
+    expect([await cells(), await listCells()]).toStrictEqual(before);
+    expect(await isSpent(seized)).toBe(false);
+  });
+
+  it('should let the recovery account spend the seized note once listed', async () => {
+    const seized = await seizeTo(CAROL);
+    await token.allow(CAROL, ISSUER_SK);
 
     const change = await burnAs(
       40n,
@@ -1682,6 +1840,7 @@ describe('CustodialConfidentialNoteFungibleToken: seize', () => {
     expect(await token.readAuditRecord(newest, AUDIT_SCALAR)).toStrictEqual(
       openingOf(seized, CAROL),
     );
+    await token.allow(CAROL, ISSUER_SK);
     await burnAs(
       100n,
       seized,

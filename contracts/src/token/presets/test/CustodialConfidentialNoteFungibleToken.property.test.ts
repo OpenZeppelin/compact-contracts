@@ -102,17 +102,32 @@ const mintAs = async (
     freshSeed(),
   );
 
-/** Burns as `sk`, recording to `AUDIT_KEY` and delivering the change to `ENC_PK`. */
-const burnAs = (
+/**
+ * Burns as `sk` on its account's current allowlist path, recording to
+ * `AUDIT_KEY` and delivering the change to `ENC_PK`.
+ */
+const burnAs = async (
   token: Token,
   value: bigint,
   note: Note,
   path: MerkleTreePathEntry[],
   sk: Uint8Array,
 ): Promise<Note> =>
-  token.burn(value, note, path, ENC_PK, AUDIT_KEY, sk, freshSeed());
+  token.burn(
+    value,
+    note,
+    path,
+    await token.defaultCallerAllowPathOf(sk),
+    ENC_PK,
+    AUDIT_KEY,
+    sk,
+    freshSeed(),
+  );
 
-/** Transfers as `sk` to `recipient`'s current allowlist path, recording to `AUDIT_KEY`. */
+/**
+ * Transfers as `sk` to `recipient`, each on its current allowlist path,
+ * recording to `AUDIT_KEY`.
+ */
 const transferAs = async (
   token: Token,
   recipient: Identifier,
@@ -131,6 +146,7 @@ const transferAs = async (
     note,
     path,
     await token.defaultAllowPathOf(recipient),
+    await token.defaultCallerAllowPathOf(sk),
     AUDIT_KEY,
     sk,
     freshSeed(),
@@ -305,6 +321,7 @@ describe(
             const token = await deploy(issuer, a, b);
             const owner = preset.deriveIdentifier(b, holder);
             await token.allow(owner, issuer);
+            await token.allow(preset.deriveIdentifier(b, other), issuer);
             const note = await mintAs(token, owner, 100n, issuer);
             const path = await token.pathOf(note, owner);
 
@@ -457,6 +474,71 @@ describe(
             },
           ),
           { numRuns: Math.ceil(PROPERTY_RUNS / LIST_STATES.length) },
+        );
+      },
+    );
+
+    // Only `seize` gives a note to a never-listed account: the unit suite's
+    // seize cases cover it.
+    const HOLDER_STATES = ['listed', 'removed', 'relisted'] as const;
+
+    it.each(HOLDER_STATES)(
+      'should land a transfer or a burn only from an account listed at that moment, holder %s',
+      async (listState) => {
+        await fc.assert(
+          fc.asyncProperty(
+            secret(),
+            secret(),
+            secret(),
+            salt(),
+            salt(),
+            async (issuer, holder, other, a, b) => {
+              fc.pre(hex(holder) !== hex(other) && hex(a) !== hex(b));
+              const token = await deploy(issuer, a, b);
+              const holderPk = preset.deriveIdentifier(b, holder);
+              const recipient = preset.deriveIdentifier(b, other);
+              await token.allow(holderPk, issuer);
+              await token.allow(recipient, issuer);
+              const sent = await mintAs(token, holderPk, 100n, issuer);
+              const burnt = await mintAs(token, holderPk, 100n, issuer);
+              if (listState !== 'listed') {
+                await token.disallow(
+                  holderPk,
+                  await token.allowPathOf(holderPk),
+                  issuer,
+                );
+              }
+              if (listState === 'relisted') {
+                await token.allow(holderPk, issuer);
+              }
+
+              const transfer = async () =>
+                transferAs(
+                  token,
+                  recipient,
+                  1n,
+                  sent,
+                  await token.pathOf(sent, holderPk),
+                  holder,
+                );
+              const burn = async () =>
+                burnAs(
+                  token,
+                  1n,
+                  burnt,
+                  await token.pathOf(burnt, holderPk),
+                  holder,
+                );
+              if (listState === 'removed') {
+                await expectRejection(transfer(), ERR.notAllowed);
+                await expectRejection(burn(), ERR.notAllowed);
+              } else {
+                await expect(transfer()).resolves.toHaveLength(2);
+                await expect(burn()).resolves.toMatchObject({ value: 99n });
+              }
+            },
+          ),
+          { numRuns: Math.ceil(PROPERTY_RUNS / HOLDER_STATES.length) },
         );
       },
     );

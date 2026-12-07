@@ -10,7 +10,8 @@ pragma language_version >= 0.28.0;
  * `ConfidentialNoteFungibleToken`, `Ownable`, `AuthPrfPseudonym`,
  * `AllowlistPrivate`, `Blocklist`, `ConfidentialNoteFungibleTokenAudit` and
  * `ConfidentialNoteFungibleTokenDelivery`: `mint` and `transfer` accept only a
- * listed recipient, the issuer can block and seize a note, and every new note
+ * listed recipient, `transfer` and `burn` only a listed caller, the issuer can
+ * block and seize a note, and every new note
  * is recorded for a registered auditor and delivered to its owner's
  * encryption key. The name, symbol and decimals are set once, at
  * construction, in the sealed `_name`, `_symbol` and `_decimals`, which
@@ -54,9 +55,9 @@ pragma language_version >= 0.28.0;
  *   `disallow`, blocks notes with `block` and `unblock`, takes a note with
  *   `seize`, registers auditors with `addAuditor` and `removeAuditor`, and
  *   hands the role over with `transferOwnership`. There is no renounce.
- * - Holder: whoever owns a note. It transfers and burns its own notes. It must
- *   be listed to be the recipient of a `mint` or a `transfer`. It finds every
- *   note it owns in `_deliveries`.
+ * - Holder: whoever owns a note. It transfers and burns its own notes while
+ *   listed, and must be listed to be the recipient of a `mint` or a
+ *   `transfer`. It finds every note it owns in `_deliveries`.
  * - Auditor: whoever holds the scalar of a registered key. It reads the
  *   owner, value and nonce of every note recorded to its key. It calls no
  *   circuit.
@@ -82,8 +83,9 @@ pragma language_version >= 0.28.0;
  * - Every note created adds one `_deliveries` entry: one per `mint`, `burn`
  *   and `seize`, two per `transfer`. An entry carries no owner, key, value or
  *   nonce in the clear.
- * - `mint` and `transfer` publish one allowlist root. `transfer` and `burn`
- *   read the blocked set under the nullifier the spend publishes anyway.
+ * - Each allowlist check publishes one root: one per `mint` and `burn`, two
+ *   per `transfer`. `transfer` and `burn` read the blocked set under the
+ *   nullifier the spend publishes anyway.
  * - `allow` publishes the account's leaf. Leaves are unsalted, so whoever
  *   holds a candidate account can test whether it is listed.
  * - `block` publishes the nullifier, so a later spend attempt of that note
@@ -109,9 +111,11 @@ pragma language_version >= 0.28.0;
  * - A recipient key is committed in canonical form, its unused arm zeroed.
  * - `initialize` runs in the constructor, since both salts and the metadata
  *   are `sealed`.
- * - The allowlist gates the recipient of `mint` and `transfer` only. Change
- *   returns to the spender, listed or not. A removed account keeps its notes,
- *   and can still transfer them to listed accounts and burn them.
+ * - The allowlist gates the recipient of `mint` and `transfer` and the caller
+ *   of `transfer` and `burn`. A removed account keeps its notes, and only
+ *   `seize` moves them until `allow` lists it again.
+ * - `seize` checks neither account against the allowlist. A note seized to an
+ *   unlisted recovery account stays put until `allow` lists that account.
  * - The issuer can block or seize only a note it can open: one it minted,
  *   or one an auditor hands over. On its own it never learns a change note or
  *   a transferred note.
@@ -142,7 +146,8 @@ pragma language_version >= 0.28.0;
  * - `transfer` and `burn` follow the core's rules: only two spends of the
  *   SAME note conflict.
  * - One `disallow` resets the allowlist root history, so it aborts every
- *   in-flight `mint` and `transfer`. `allow` does not.
+ *   in-flight `mint`, `transfer` and `burn`, whichever account it removes.
+ *   `allow` aborts none, and `seize` reads no allowlist root.
  * - `removeAuditor` aborts every in-flight `mint`, `transfer`, `burn` and
  *   `seize` that passes the removed key, unless `addAuditor` registers it
  *   again before the call lands: its record then joins the new, empty list.
@@ -178,7 +183,8 @@ pragma language_version >= 0.28.0;
  * - Note handling, Merkle paths and backup are the core's: see
  *   `ConfidentialNoteFungibleToken`.
  * - Fetch the allowlist path of `leafOf(recipient)` from `_allowed` right
- *   before proving, and again after any removal.
+ *   before proving, and again after any removal. For `transfer` and `burn`,
+ *   fetch the caller's own `leafOf(caller)` path from the same view.
  */
 module CustodialConfidentialNoteFungibleToken<#depth> {
   import CompactStandardLibrary;
@@ -330,7 +336,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Spends the caller's `note` and creates a recipient
    * note of `value` plus a change note back to the caller.
    *
-   * @constraints k=18, rows=174607
+   * @constraints k=18, rows=181791
    *
    * Requirements:
    *
@@ -340,8 +346,10 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - `path` leads from its commitment to a root the tree recognizes.
    * - `recipientPk` is not a ContractAddress and not zero.
    * - `recipientEncPk` and `callerEncPk` are not the identity point.
+   * - `callerAllowPath` leads from `leafOf(caller)` to a recognized allowlist
+   *   root.
    * - `recipientAllowPath` leads from `leafOf(recipientPk)` to a recognized
-   *   allowlist root. The spender is not checked.
+   *   allowlist root.
    * - `note` is not blocked.
    * - `value <= note.value`.
    * - `auditKey` is registered.
@@ -359,6 +367,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * entries of the input note's commitment.
    * @param {Vector<depth, MerkleTreePathEntry>} recipientAllowPath - The
    * allowlist path entries of the recipient's leaf.
+   * @param {Vector<depth, MerkleTreePathEntry>} callerAllowPath - The
+   * allowlist path entries of the caller's leaf.
    * @param {JubjubPoint} auditKey - The auditor key both notes are recorded
    * to.
    * @param {Bytes<32>} secretKey - The caller's secret key.
@@ -376,6 +386,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
                    recipientAllowPath: Vector<depth, MerkleTreePathEntry>,
+                   callerAllowPath: Vector<depth, MerkleTreePathEntry>,
                    auditKey: JubjubPoint,
                    secretKey: Bytes<32>,
                    secretSeed: Bytes<32>
@@ -387,6 +398,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+    AllowlistPrivate_assertAllowed(caller.identifier, callerAllowPath);
     const recipient = Utils_canonicalize<Bytes<32>, ContractAddress>(recipientPk);
     AllowlistPrivate_assertAllowed(recipient, recipientAllowPath);
     assert(!Blocklist_isBlocked(
@@ -408,7 +420,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Burns `value` from the caller's `note` and returns the
    * change.
    *
-   * @constraints k=17, rows=93418
+   * @constraints k=17, rows=100602
    *
    * Requirements:
    *
@@ -416,6 +428,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * - The secret key is not zero.
    * - The caller owns `note`.
    * - `path` leads from its commitment to a root the tree recognizes.
+   * - `callerAllowPath` leads from `leafOf(caller)` to a recognized allowlist
+   *   root.
    * - `note` is not blocked.
    * - `value <= note.value`.
    * - `callerEncPk` is not the identity point.
@@ -426,6 +440,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @param {Note} note - The note to spend.
    * @param {Vector<depth, MerkleTreePathEntry>} path - The Merkle path
    * entries of the input note's commitment.
+   * @param {Vector<depth, MerkleTreePathEntry>} callerAllowPath - The
+   * allowlist path entries of the caller's leaf.
    * @param {JubjubPoint} callerEncPk - The caller's encryption key the change
    * is delivered to.
    * @param {JubjubPoint} auditKey - The auditor key the change is recorded
@@ -440,6 +456,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    value: Uint<128>,
                    note: Note,
                    path: Vector<depth, MerkleTreePathEntry>,
+                   callerAllowPath: Vector<depth, MerkleTreePathEntry>,
                    callerEncPk: JubjubPoint,
                    auditKey: JubjubPoint,
                    secretKey: Bytes<32>,
@@ -448,6 +465,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     assert(_noteSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: contract not initialized");
     const caller = AuthPrfPseudonym_authenticate(_noteSalt, secretKey);
+    AllowlistPrivate_assertAllowed(caller.identifier, callerAllowPath);
     assert(!Blocklist_isBlocked(
              left<Bytes<32>, ContractAddress>(ConfidentialNoteFungibleTokenUtils_nullifierOf(note))),
            "CustodialConfidentialNoteFungibleToken: note blocked");
@@ -521,7 +539,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   }
 
   /**
-   * @description Adds `account` to the allowlist, so it can receive notes.
+   * @description Adds `account` to the allowlist, so it can receive, transfer
+   * and burn notes.
    *
    * @constraints k=14, rows=9907
    *
@@ -543,8 +562,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   }
 
   /**
-   * @description Removes `account` from the allowlist. Its notes stay
-   * spendable.
+   * @description Removes `account` from the allowlist. Its notes stay in the
+   * tree, and only `seize` moves them until `allow` lists it again.
    *
    * @constraints k=14, rows=13399
    *

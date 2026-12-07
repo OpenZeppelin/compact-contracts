@@ -12,12 +12,13 @@
  * transcript, that the issuer's id never meets a holder's spend, and that the
  * issuer's note key, its account under the other salt, is never published
  * next to its id. What the core publishes per note is the core suite's claim.
- * `mint` and `transfer` publish one allowlist root and never the recipient's
- * leaf, and a spend reads the blocked set only under its own nullifier. Every
- * new note adds one encrypted record under the audit key the caller passed,
- * which is public, and no owner, value or nonce in the clear. Every new note
- * also adds one delivery entry, carrying no owner, key, value or nonce in the
- * clear.
+ * Each allowlist check publishes one root and never the checked account or its
+ * leaf: `mint` checks the recipient, `transfer` the caller and the recipient,
+ * `burn` the caller. A spend reads the blocked set only under its own
+ * nullifier. Every new note adds one encrypted record under the audit key the
+ * caller passed, which is public, and no owner, value or nonce in the clear.
+ * Every new note also adds one delivery entry, carrying no owner, key, value
+ * or nonce in the clear.
  *
  * Everything above the published-transaction block runs dry. That block runs
  * live and scans the transaction as the indexer stored it.
@@ -200,6 +201,7 @@ class Probe {
         note,
         this.pathOf(note),
         this.allowPathOf(recipientPk),
+        this.allowPathOf(this.caller),
         AUDIT_KEY,
         this.secretKey,
         SEED,
@@ -214,6 +216,7 @@ class Probe {
         value,
         note,
         this.pathOf(note),
+        this.allowPathOf(this.caller),
         CALLER_ENC_PK,
         AUDIT_KEY,
         this.secretKey,
@@ -291,11 +294,15 @@ class Probe {
     return path.path;
   }
 
+  /** The acting secret's note key. */
+  get caller(): Identifier {
+    return preset.deriveIdentifier(NOTE_SALT, this.secretKey);
+  }
+
   /** The path entries of `note` under the acting secret's note key. */
   private pathOf(note: Note): MerkleTreePathEntry[] {
-    const owner = preset.deriveIdentifier(NOTE_SALT, this.secretKey);
     const path = this.state.Token__commitments.findPathForLeaf(
-      preset.commitOf(note, owner),
+      preset.commitOf(note, this.caller),
     );
     if (path === undefined) {
       throw new Error('probe: note not committed under the acting key');
@@ -765,6 +772,75 @@ describe.skipIf(isLiveBackend())(
         expect(published).not.toContain(encoded(BOB.left));
         expect(published).not.toContain(hex(leaf));
         expect(published).not.toContain(encoded(leaf));
+      },
+    );
+
+    it.each([
+      {
+        circuit: 'transfer',
+        spend: (probe: Probe, note: Note) => probe.transfer(BOB, 30n, note),
+      },
+      {
+        circuit: 'burn',
+        spend: (probe: Probe, note: Note) => probe.burn(30n, note),
+      },
+    ])(
+      'should publish an allowlist root and neither the caller nor its leaf in a $circuit',
+      async ({ spend }) => {
+        const [probe, note] = await aliceHolding();
+        const [, trace] = await spend(probe, note);
+        const published = bytesIn(trace.transcript);
+        const leaf = preset.leafOf(ALICE);
+
+        expect(
+          fieldAppearsIn(published, probe.state.Token__allowed.root().field),
+        ).toBe(true);
+        expect(published).not.toContain(encoded(ALICE.left));
+        expect(published).not.toContain(hex(leaf));
+        expect(published).not.toContain(encoded(leaf));
+      },
+    );
+
+    // A transfer fetches both paths from one state, so it shows one root twice.
+    it.each([
+      {
+        circuit: 'mint',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const probe = await Probe.create();
+          return [probe, (await probe.mint(BOB, 5n))[1]];
+        },
+      },
+      {
+        circuit: 'transfer',
+        reads: 2,
+        times: 'twice',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.transfer(BOB, 30n, note))[1]];
+        },
+      },
+      {
+        circuit: 'burn',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.burn(30n, note))[1]];
+        },
+      },
+    ])(
+      'should publish the current allowlist root $times in a $circuit',
+      async ({ call, reads }) => {
+        const [probe, trace] = await call();
+        const root = bigIntToValue(probe.state.Token__allowed.root().field).map(
+          hex,
+        );
+
+        expect(
+          bytesIn(trace.transcript).filter((value) => root.includes(value)),
+        ).toHaveLength(reads);
       },
     );
 
