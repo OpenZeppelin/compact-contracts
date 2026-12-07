@@ -49,6 +49,8 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
 
     expect(messages).toStrictEqual([
       'Uint128: invalid limbs',
+      'Uint128: invalid product',
+      'Uint128: invalid product',
       'Uint128: multiplication overflow',
       'Uint128: division by zero',
       'Uint128: division by zero',
@@ -71,6 +73,8 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     expect(names).toStrictEqual([
       'toLimbs',
       'verifyLimbs',
+      'mul',
+      'verifyMul',
       'mulChecked',
       'divRem',
       'verifyDivRem',
@@ -94,19 +98,28 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     ]);
   });
 
-  it('should bound a factor below 2^64 before every Field product', () => {
-    const guards = linesMatching(/< TWO_POW_64\(\) \|\| b < TWO_POW_64\(\)/);
-    const products = linesMatching(
-      /as Field\) \* \((b|result\.quotient|quotient) as Field\)/,
-    );
+  it('should bound every Field product before comparing it', () => {
+    const products = linesMatching(/as Field\) \* \(/);
+    expect(products).toHaveLength(4);
 
+    // Three products of two operands that may each reach 2^128: one factor
+    // is bounded below 2^64 first.
+    const guards = linesMatching(/< TWO_POW_64\(\) \|\| b < TWO_POW_64\(\)/);
+    const narrow = products.filter((line) => !line.includes('product.hi'));
     expect(guards).toHaveLength(3);
-    expect(products).toHaveLength(3);
-    for (const [index, product] of products.entries()) {
+    for (const [index, product] of narrow.entries()) {
       expect(CODE_LINES.indexOf(product)).toBeGreaterThan(
         CODE_LINES.indexOf(guards[index]),
       );
     }
+
+    // The full product: the high limb is bounded by the top bits first.
+    const full = products.find((line) => line.includes('product.hi'));
+    const bound = linesMatching(/aTop \* bTop \*/);
+    expect(bound).toHaveLength(1);
+    expect(CODE_LINES.indexOf(full ?? '')).toBeGreaterThan(
+      CODE_LINES.indexOf(bound[0]),
+    );
   });
 
   it('should contain no if or for statement', () => {

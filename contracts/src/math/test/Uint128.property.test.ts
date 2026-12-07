@@ -77,6 +77,12 @@ const isqrt = (n: bigint): bigint => {
 
 const pure = pureCircuits;
 
+/** `x` as a `Uint256`. */
+const u = (x: bigint) => ({ lo: x & MAX, hi: x >> 128n });
+
+/** A 256-bit value. */
+const wide = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n });
+
 describe('Uint128 property: limbs', () => {
   it('should split into the low and high 64 bits and accept that split', () => {
     fc.assert(
@@ -103,6 +109,34 @@ describe('Uint128 property: limbs', () => {
 });
 
 describe('Uint128 property: multiplication', () => {
+  it('should return the full product and accept it', () => {
+    fc.assert(
+      fc.property(operand, operand, (a, b) => {
+        const product = pure.Uint128_mul(a, b);
+        expect(product).toStrictEqual(u(a * b));
+        expect(() => pure.Uint128_verifyMul(a, b, product)).not.toThrow();
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject every product other than a * b, including a * b plus a multiple of p', () => {
+    fc.assert(
+      fc.property(operand, operand, wide, (a, b, w) => {
+        const product = a * b;
+        const lies = [w, product + P, product - P, product + 2n * P].filter(
+          (lie) => lie >= 0n && lie < 1n << 256n && lie !== product,
+        );
+        for (const lie of lies) {
+          expect(() => pure.Uint128_verifyMul(a, b, u(lie))).toThrow(
+            'Uint128: invalid product',
+          );
+        }
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
   it('should return the bigint product when it fits, either way round', () => {
     fc.assert(
       fc.property(fittingFactors, ([a, b]) => {

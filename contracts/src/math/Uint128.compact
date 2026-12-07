@@ -11,17 +11,18 @@ pragma language_version >= 0.28.0;
  *
  * Most operations come in two forms:
  *
- * - `toLimbs`, `divRem`, `div`, `sqrt`: the circuit works the answer out. No
- *   extra argument, 13 to 39 times the rows of the matching check.
- * - `verifyLimbs`, `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller
+ * - `toLimbs`, `mul`, `divRem`, `div`, `sqrt`: the circuit works the answer
+ *   out. No extra argument, 13 to 39 times the rows of the matching check.
+ * - `verifyLimbs`, `verifyMul`, `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller
  *   passes the answer and the circuit checks it. Cheap. The caller computes
  *   the answer off-chain and passes it as a circuit argument or reads it
  *   from a witness it declares.
  *
+ * `mul` returns the full product as a `Uint256`, the 256-bit type declared
+ * here and re-exported by the `Uint256` module, and cannot overflow.
  * `mulChecked` returns a `Uint<128>` and fails on overflow. It is cheap as it
- * is and has no `verify` form. A product that may exceed `2^128 - 1` is out of
- * this module's scope. `rem` has no `verify` form either: a remainder is
- * checked through `verifyDivRem`, which needs the quotient too.
+ * is and has no `verify` form. `rem` has no `verify` form either: a remainder
+ * is checked through `verifyDivRem`, which needs the quotient too.
  *
  * ```compact
  * import "../math/Uint128" prefix Uint128_;
@@ -40,7 +41,9 @@ pragma language_version >= 0.28.0;
  * `mulChecked` and the division checks multiply in `Field`, which wraps at
  * about `2^255`. Each first asserts that one factor is below `2^64`, which
  * holds whenever the true product is below `2^128` and keeps the `Field`
- * product exact.
+ * product exact. `verifyMul` checks a product that can reach `2^256`, so it
+ * bounds the high limb by the top two bits of each factor first, see its
+ * `@dev`.
  *
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
@@ -51,7 +54,7 @@ pragma language_version >= 0.28.0;
  * - `mulChecked` fails on overflow: with `Uint128: multiplication overflow`
  *   when both factors are at or above `2^64`, with the compiler's cast error
  *   otherwise.
- * - `toLimbs`, `min` and `max` have no failure path.
+ * - `toLimbs`, `mul`, `min` and `max` have no failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
@@ -65,6 +68,7 @@ pragma language_version >= 0.28.0;
  *
  * Supported Operations:
  * - toLimbs(x), verifyLimbs(x, limbs): the two 64-bit limbs of `x`.
+ * - mul(a, b), verifyMul(a, b, product): the full product, as a `Uint256`.
  * - mulChecked(a, b): `a * b`, failing above `2^128 - 1`.
  * - divRem(a, b), verifyDivRem(a, b, result): the quotient and remainder.
  * - div(a, b), verifyDiv(a, b, quotient): `a / b`, rounded down.
@@ -97,6 +101,16 @@ module Uint128 {
   export struct Limbs {
     lo: Uint<64>,
     hi: Uint<64>
+  }
+
+  /**
+   * @description A 256-bit unsigned integer: `hi * 2^128 + lo`. The result
+   * type of `mul`. The `Uint256` module re-exports it and adds its
+   * arithmetic.
+   */
+  export struct Uint256 {
+    lo: Uint<128>,
+    hi: Uint<128>
   }
 
   /**
@@ -172,6 +186,68 @@ module Uint128 {
    */
   pure circuit pushByte(acc: Field, byte: Uint<8>): Field {
     return acc * 256 + byte;
+  }
+
+  /**
+   * @description `a * b` as a `Uint256`. Never fails.
+   *
+   * @dev Splits both factors into 64-bit limbs. Everything below `2^128`,
+   * plus the carry into the high limb, is one `Uint<195>` that the byte
+   * decomposition separates into the low limb and the carry.
+   *
+   * @constraints k=14, rows=8286
+   *
+   * @param {Uint<128>} a - The first factor.
+   * @param {Uint<128>} b - The second factor.
+   * @returns {Uint256} The full product.
+   */
+  export pure circuit mul(a: Uint<128>, b: Uint<128>): Uint256 {
+    const aLimbs = toLimbs(a);
+    const bLimbs = toLimbs(b);
+    const low = aLimbs.lo * bLimbs.lo
+                  + (aLimbs.lo * bLimbs.hi + aLimbs.hi * bLimbs.lo) * TWO_POW_64();
+    const v = ((low as Uint<200>) as Bytes<25>) as Vector<25, Uint<8>>;
+    const lo = fold(pushByte, 0 as Field,
+                    [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8],
+                     v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<128>;
+    const carry = fold(pushByte, 0 as Field,
+                       [v[24], v[23], v[22], v[21], v[20], v[19], v[18], v[17], v[16]]) as Uint<72>;
+    return Uint256 { lo, (aLimbs.hi * bLimbs.hi + carry) as Uint<128> };
+  }
+
+  /**
+   * @description The top two bits of `x`: `x / 2^126`, rounded down.
+   *
+   * @param {Uint<128>} x - The value to read.
+   * @returns {Uint<2>} A value from 0 to 3.
+   */
+  pure circuit topBits2(x: Uint<128>): Uint<2> {
+    const bit1 = x >= 0x80000000000000000000000000000000;
+    const rest = bit1 ? x - 0x80000000000000000000000000000000 : x;
+    const bit0 = rest >= 0x40000000000000000000000000000000;
+    return (bit1 ? 2 : 0) + (bit0 ? 1 : 0);
+  }
+
+  /**
+   * @description Fails unless `product == a * b`, the full 256-bit product.
+   *
+   * @dev The `Field` equation holds for `a * b` plus any multiple of `p`.
+   * With `aTop` and `bTop` the top two bits of the factors, `a * b` lies in
+   * `[aTop * bTop, (aTop + 1) * (bTop + 1)) * 2^252`, so `product.hi` must
+   * lie in the same range times `2^124`. That range is at most
+   * `7 * 2^252 + 2^128` wide, below `p`, which leaves `a * b`.
+   *
+   * @constraints k=9, rows=325
+   *
+   * @param {Uint<128>} a - The first factor.
+   * @param {Uint<128>} b - The second factor.
+   * @param {Uint256} product - The claimed product.
+   */
+  export pure circuit verifyMul(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
+    const aTop = topBits2(a);
+    const bTop = topBits2(b);
+    assert(aTop * bTop * 0x10000000000000000000000000000000 <= product.hi && product.hi < (aTop + 1) * (bTop + 1) * 0x10000000000000000000000000000000, "Uint128: invalid product");
+    assert((a as Field) * (b as Field) == (product.hi as Field) * 0x100000000000000000000000000000000 + (product.lo as Field), "Uint128: invalid product");
   }
 
   /**
