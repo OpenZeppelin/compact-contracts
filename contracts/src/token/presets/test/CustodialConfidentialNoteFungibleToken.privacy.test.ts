@@ -60,6 +60,9 @@ import {
   ENC_PK,
   type Identifier,
   type Note,
+  TOKEN_DECIMALS,
+  TOKEN_NAME,
+  TOKEN_SYMBOL,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   ISSUER_SALT,
@@ -123,6 +126,9 @@ class Probe {
       preset.deriveIdentifier(ISSUER_SALT, issuerSk),
       ISSUER_SALT,
       NOTE_SALT,
+      TOKEN_NAME,
+      TOKEN_SYMBOL,
+      TOKEN_DECIMALS,
       1n,
     );
   }

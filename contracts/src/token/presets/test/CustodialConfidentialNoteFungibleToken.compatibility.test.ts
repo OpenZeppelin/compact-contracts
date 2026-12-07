@@ -207,6 +207,8 @@ const BYTES_32: CompactTypeInfo = { 'type-name': 'Bytes', length: 32 };
 const BOOLEAN: CompactTypeInfo = { 'type-name': 'Boolean' };
 const FIELD: CompactTypeInfo = { 'type-name': 'Field' };
 const UNIT: CompactTypeInfo = { 'type-name': 'Tuple', types: [] };
+const STRING: CompactTypeInfo = { 'type-name': 'Opaque', tsType: 'string' };
+const UINT_8: CompactTypeInfo = { 'type-name': 'Uint', maxval: 255 };
 // JSON numbers, so `2^n - 1` reads back rounded to `2^n`.
 const UINT_128: CompactTypeInfo = {
   'type-name': 'Uint',
@@ -360,23 +362,23 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       {
         name: '_name',
         index: [1, 5],
-        exported: false,
+        exported: true,
         storage: 'Cell',
-        type: { 'type-name': 'Opaque', tsType: 'string' },
+        type: STRING,
       },
       {
         name: '_symbol',
         index: [1, 6],
-        exported: false,
+        exported: true,
         storage: 'Cell',
-        type: { 'type-name': 'Opaque', tsType: 'string' },
+        type: STRING,
       },
       {
         name: '_decimals',
         index: [1, 7],
-        exported: false,
+        exported: true,
         storage: 'Cell',
-        type: { 'type-name': 'Uint', maxval: 255 },
+        type: UINT_8,
       },
       {
         name: '_isInitialized',
@@ -495,6 +497,12 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': BYTES_32,
     },
+    decimals: {
+      pure: false,
+      proof: true,
+      arguments: [],
+      'result-type': UINT_8,
+    },
     deriveIdentifier: {
       pure: true,
       proof: false,
@@ -549,6 +557,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': NOTE_TYPE,
     },
+    name: { pure: false, proof: true, arguments: [], 'result-type': STRING },
     nullifierOf: {
       pure: true,
       proof: false,
@@ -598,6 +607,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       ],
       'result-type': NOTE_TYPE,
     },
+    symbol: { pure: false, proof: true, arguments: [], 'result-type': STRING },
     transfer: {
       pure: false,
       proof: true,
@@ -660,13 +670,16 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       addAuditor: true,
       allow: true,
       burn: true,
+      decimals: true,
       disallow: true,
       freeze: true,
       isFrozen: true,
       mint: true,
+      name: true,
       owner: true,
       removeAuditor: true,
       seize: true,
+      symbol: true,
       transfer: true,
       transferOwnership: true,
       unfreeze: true,
@@ -705,15 +718,18 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       Token__allowed: true,
       Token__auditTrails: true,
       Token__commitments: true,
+      Token__decimals: true,
       Token__deliveries: true,
       Token__frozen: true,
       Token__isInitialized: true,
       Token__issuedNonces: true,
       Token__issuerSalt: true,
       Token__members: true,
+      Token__name: true,
       Token__noteSalt: true,
       Token__nullifiers: true,
       Token__owner: true,
+      Token__symbol: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

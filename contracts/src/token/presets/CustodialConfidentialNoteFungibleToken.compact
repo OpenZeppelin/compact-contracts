@@ -12,7 +12,8 @@ pragma language_version >= 0.28.0;
  * `ConfidentialNoteFungibleTokenDelivery`: `mint` and `transfer` accept only a
  * listed recipient, the issuer can freeze and seize a note, and every new note
  * is recorded for a registered auditor and delivered to its owner's
- * encryption key.
+ * encryption key. The name, symbol and decimals are set once, at
+ * construction.
  *
  * ```compact
  * import "../presets/CustodialConfidentialNoteFungibleToken"<32> prefix Token_;
@@ -23,9 +24,12 @@ pragma language_version >= 0.28.0;
  * constructor(
  *   issuer: Either<Bytes<32>, ContractAddress>,
  *   issuerSalt: Bytes<32>,
- *   noteSalt: Bytes<32>
+ *   noteSalt: Bytes<32>,
+ *   name_: Opaque<"string">,
+ *   symbol_: Opaque<"string">,
+ *   decimals_: Uint<8>
  * ) {
- *   Token_initialize(issuer, issuerSalt, noteSalt);
+ *   Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
  * }
  *
  * export circuit mint(
@@ -72,10 +76,10 @@ pragma language_version >= 0.28.0;
  *   receive notes.
  *
  * @notice Privacy:
- * - Public, as state: both salts, the owner id, the core's commitment tree,
- *   nullifier set and issued-nonce set, the allowlist tree, the live-leaf set,
- *   the frozen set, the auditor keys with the records written to each, and
- *   the delivery feed.
+ * - Public, as state: both salts, the owner id, the token metadata, the core's
+ *   commitment tree, nullifier set and issued-nonce set, the allowlist tree,
+ *   the live-leaf set, the frozen set, the auditor keys with the records
+ *   written to each, and the delivery feed.
  * - Public, per tx: the entry point. The core adds one nullifier per note
  *   spent, one tag and one leaf per note created, and the root a spend proves
  *   against.
@@ -107,7 +111,8 @@ pragma language_version >= 0.28.0;
  * - `mint` and `transfer` reject a zero recipient. `seize` also rejects a
  *   contract recovery account: no circuit here could spend its note.
  * - A recipient is committed in canonical form, its unused arm zeroed.
- * - `initialize` runs in the constructor, since both salts are `sealed`.
+ * - `initialize` runs in the constructor, since both salts and the metadata
+ *   are `sealed`.
  * - The allowlist gates the recipient of `mint` and `transfer` only. Change
  *   returns to the spender, listed or not. A removed account keeps its notes,
  *   and can still transfer them to listed accounts and burn them.
@@ -146,6 +151,8 @@ pragma language_version >= 0.28.0;
  *   `seize` that passes the removed key, unless `addAuditor` registers it
  *   again before the call lands: its record then joins the new, empty list.
  * - A delivery reads and pins nothing, so it adds no conflict.
+ * - `name`, `symbol` and `decimals` read only what construction wrote, so
+ *   they conflict with nothing.
  * - `seize` and the owner's spend of one note race, and the first to land
  *   wins. `freeze` the note first to settle it.
  *
@@ -233,8 +240,8 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   export sealed ledger _noteSalt: Bytes<32>;
 
   /**
-   * @description Sets both salts and the first issuer. Call it from the
-   * constructor.
+   * @description Sets both salts, the first issuer and the token metadata.
+   * Call it from the constructor.
    *
    * Requirements:
    *
@@ -247,12 +254,18 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * `deriveIdentifier(issuerSalt, secretKey)` computed off-chain.
    * @param {Bytes<32>} issuerSalt - A strong random value for the issuer role.
    * @param {Bytes<32>} noteSalt - A strong random value for note ownership.
+   * @param {Opaque<"string">} name_ - The token name.
+   * @param {Opaque<"string">} symbol_ - The token symbol.
+   * @param {Uint<8>} decimals_ - The display decimals.
    * @return {[]} - Empty tuple.
    */
   export circuit initialize(
                    issuer: Identifier,
                    issuerSalt: Bytes<32>,
-                   noteSalt: Bytes<32>
+                   noteSalt: Bytes<32>,
+                   name_: Opaque<"string">,
+                   symbol_: Opaque<"string">,
+                   decimals_: Uint<8>
                    ): [] {
     assert(issuerSalt != default<Bytes<32>>,
            "CustodialConfidentialNoteFungibleToken: issuer salt must not be zero");
@@ -263,6 +276,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
     _issuerSalt = disclose(issuerSalt);
     _noteSalt = disclose(noteSalt);
     Ownable_initialize(issuer);
+    Core_initialize(name_, symbol_, decimals_);
   }
 
   /**
@@ -700,6 +714,52 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit owner(): Identifier {
     return Ownable_owner();
+  }
+
+  /**
+   * @description Returns the token name.
+   *
+   * @constraints k=6, rows=51
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Opaque<"string">} - The token name.
+   */
+  export circuit name(): Opaque<"string"> {
+    return Core_name();
+  }
+
+  /**
+   * @description Returns the token symbol.
+   *
+   * @constraints k=6, rows=51
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Opaque<"string">} - The token symbol.
+   */
+  export circuit symbol(): Opaque<"string"> {
+    return Core_symbol();
+  }
+
+  /**
+   * @description Returns the number of decimals a wallet displays a value
+   * with.
+   *
+   * @constraints k=6, rows=51
+   *
+   * Requirements:
+   *
+   * - Contract is initialized.
+   *
+   * @return {Uint<8>} - The display decimals.
+   */
+  export circuit decimals(): Uint<8> {
+    return Core_decimals();
   }
 
   /**

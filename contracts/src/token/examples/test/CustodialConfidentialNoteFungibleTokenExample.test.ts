@@ -15,6 +15,9 @@ import {
   AUDIT_SCALAR,
   EK_SCALAR,
   ENC_PK,
+  TOKEN_DECIMALS,
+  TOKEN_NAME,
+  TOKEN_SYMBOL,
 } from '../../presets/test/simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   type CustodialConfidentialNoteFungibleTokenPrivateState,
@@ -30,7 +33,14 @@ type Ledger = ReturnType<typeof ledger>;
 type PS = CustodialConfidentialNoteFungibleTokenPrivateState;
 type Identifier = Either<Uint8Array, ContractAddress>;
 
-type ExampleArgs = readonly [Identifier, Uint8Array, Uint8Array];
+type ExampleArgs = readonly [
+  Identifier,
+  Uint8Array,
+  Uint8Array,
+  string,
+  string,
+  bigint,
+];
 
 const secretKey = (label: string): Uint8Array => {
   const sk = new Uint8Array(32);
@@ -58,10 +68,13 @@ const ExampleSimulator = createSimulator<
 >({
   contractFactory: (witnesses) => new Ex<PS>(witnesses),
   defaultPrivateState: () => PrivateState.generate(),
-  contractArgs: (issuer, issuerSalt, noteSalt) => [
+  contractArgs: (issuer, issuerSalt, noteSalt, name, symbol, decimals) => [
     issuer,
     issuerSalt,
     noteSalt,
+    name,
+    symbol,
+    decimals,
   ],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () =>
@@ -104,7 +117,14 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
   beforeEach(async () => {
     wallet.secretKey = ISSUER_SK;
-    ex = await ExampleSimulator.create([ISSUER, ISSUER_SALT, NOTE_SALT]);
+    ex = await ExampleSimulator.create([
+      ISSUER,
+      ISSUER_SALT,
+      NOTE_SALT,
+      TOKEN_NAME,
+      TOKEN_SYMBOL,
+      TOKEN_DECIMALS,
+    ]);
     await ex.circuits.impure.addAuditor(AUDIT_KEY);
   });
 
@@ -118,10 +138,23 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     expect(state.Token__issuedNonces.isEmpty()).toStrictEqual(true);
     expect(state.Token__isInitialized).toStrictEqual(true);
     expect(state.Token__owner).toStrictEqual(ISSUER);
+    expect([
+      state.Token__name,
+      state.Token__symbol,
+      state.Token__decimals,
+    ]).toStrictEqual([TOKEN_NAME, TOKEN_SYMBOL, TOKEN_DECIMALS]);
   });
 
   it('should report the owner the constructor registered', async () => {
     expect(await ex.circuits.impure.owner()).toStrictEqual(ISSUER);
+  });
+
+  it('should report the metadata the constructor set', async () => {
+    expect([
+      await ex.circuits.impure.name(),
+      await ex.circuits.impure.symbol(),
+      await ex.circuits.impure.decimals(),
+    ]).toStrictEqual([TOKEN_NAME, TOKEN_SYMBOL, TOKEN_DECIMALS]);
   });
 
   it('should mint for the issuer and let the holder transfer the note', async () => {
@@ -316,7 +349,14 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
 
   it('should reject a deploy with equal salts', async () => {
     await expectRejection(
-      ExampleSimulator.create([ISSUER, ISSUER_SALT, ISSUER_SALT]),
+      ExampleSimulator.create([
+        ISSUER,
+        ISSUER_SALT,
+        ISSUER_SALT,
+        TOKEN_NAME,
+        TOKEN_SYMBOL,
+        TOKEN_DECIMALS,
+      ]),
       'CustodialConfidentialNoteFungibleToken: salts must differ',
     );
   });

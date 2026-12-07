@@ -38,6 +38,15 @@ export type Delivery = Token_Delivery;
 
 export type RecoveredNote = Token_RecoveredNote;
 
+/** The name every test deployment is initialized with by default. */
+export const TOKEN_NAME = 'Custodial Note';
+
+/** The symbol every test deployment is initialized with by default. */
+export const TOKEN_SYMBOL = 'CNOTE';
+
+/** The decimals every test deployment is initialized with by default. */
+export const TOKEN_DECIMALS = 6n;
+
 /** The auditor scalar the specs register by default. */
 export const AUDIT_SCALAR = 111222333444555n;
 
@@ -72,6 +81,9 @@ type CustodialArgs = readonly [
   issuer: Identifier,
   issuerSalt: Uint8Array,
   noteSalt: Uint8Array,
+  name: string,
+  symbol: string,
+  decimals: bigint,
   inits: bigint,
 ];
 
@@ -84,12 +96,15 @@ const CustodialConfidentialNoteFungibleTokenSimulatorBase = createSimulator<
 >({
   contractFactory: (witnesses) => new MockCustodial<PrivateState>(witnesses),
   defaultPrivateState: () => PrivateState,
-  contractArgs: (issuer, issuerSalt, noteSalt, inits) => [
+  contractArgs: (
     issuer,
     issuerSalt,
     noteSalt,
+    name,
+    symbol,
+    decimals,
     inits,
-  ],
+  ) => [issuer, issuerSalt, noteSalt, name, symbol, decimals, inits],
   ledgerExtractor: (state) => ledger(state),
   witnessesFactory: () => Witnesses(),
   artifactName: 'MockCustodialConfidentialNoteFungibleToken',
@@ -110,8 +125,9 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
    * @param options Standard simulator options, plus both salts (default
    * {@link ISSUER_SALT} and {@link NOTE_SALT}), the `issuer` (default: the
    * account of `secretKey` under the issuer salt, a fresh random secret when
-   * none is given) and `inits`, the number of `initialize` calls the
-   * constructor makes (default 1).
+   * none is given), the metadata (default {@link TOKEN_NAME},
+   * {@link TOKEN_SYMBOL} and {@link TOKEN_DECIMALS}) and `inits`, the number
+   * of `initialize` calls the constructor makes (default 1).
    */
   static async create(
     options: Options & {
@@ -119,10 +135,23 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
       issuer?: Identifier;
       issuerSalt?: Uint8Array;
       noteSalt?: Uint8Array;
+      name?: string;
+      symbol?: string;
+      decimals?: bigint;
       inits?: bigint;
     } = {},
   ): Promise<CustodialConfidentialNoteFungibleTokenSimulator> {
-    const { secretKey, issuer, issuerSalt, noteSalt, inits, ...rest } = options;
+    const {
+      secretKey,
+      issuer,
+      issuerSalt,
+      noteSalt,
+      name,
+      symbol,
+      decimals,
+      inits,
+      ...rest
+    } = options;
     const salt = issuerSalt ?? ISSUER_SALT;
     // biome-ignore lint/complexity/noThisInStatic: super.create keeps subclass `this`
     return (await super.create(
@@ -134,6 +163,9 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
           ),
         salt,
         noteSalt ?? NOTE_SALT,
+        name ?? TOKEN_NAME,
+        symbol ?? TOKEN_SYMBOL,
+        decimals ?? TOKEN_DECIMALS,
         inits ?? 1n,
       ],
       rest,
@@ -288,6 +320,18 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
   /** The current issuer id. */
   public owner(): Promise<Identifier> {
     return this.circuits.impure.owner();
+  }
+
+  public name(): Promise<string> {
+    return this.circuits.impure.name();
+  }
+
+  public symbol(): Promise<string> {
+    return this.circuits.impure.symbol();
+  }
+
+  public decimals(): Promise<bigint> {
+    return this.circuits.impure.decimals();
   }
 
   public deriveIdentifier(

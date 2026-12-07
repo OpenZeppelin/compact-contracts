@@ -26,14 +26,16 @@ export {
 };
 
 // Surface the preset's salts and its composed modules' state to `ledger()`
-// readers. The core's metadata fields stay unexported: the preset never sets
-// them.
+// readers.
 export {
   Token__issuerSalt,
   Token__noteSalt,
   Token__commitments,
   Token__nullifiers,
   Token__issuedNonces,
+  Token__name,
+  Token__symbol,
+  Token__decimals,
   Token__owner,
   Token__isInitialized,
   Token__allowed,
@@ -63,21 +65,27 @@ witness wit_SecretKey(): Bytes<32>;
 witness wit_Seed(): Bytes<32>;
 
 /**
- * @description Sets both salts and the first issuer through the preset's
- * `initialize`.
+ * @description Sets both salts, the first issuer and the token metadata
+ * through the preset's `initialize`.
  *
  * @param {Either<Bytes<32>, ContractAddress>} issuer - The first issuer,
  * `deriveIdentifier(issuerSalt, secretKey)` computed off-chain.
  * @param {Bytes<32>} issuerSalt - Random per-deployment salt for the issuer
  * role.
  * @param {Bytes<32>} noteSalt - Random per-deployment salt for note ownership.
+ * @param {Opaque<"string">} name_ - The token name.
+ * @param {Opaque<"string">} symbol_ - The token symbol.
+ * @param {Uint<8>} decimals_ - The display decimals.
  */
 constructor(
   issuer: Either<Bytes<32>, ContractAddress>,
   issuerSalt: Bytes<32>,
   noteSalt: Bytes<32>,
+  name_: Opaque<"string">,
+  symbol_: Opaque<"string">,
+  decimals_: Uint<8>,
 ) {
-  Token_initialize(issuer, issuerSalt, noteSalt);
+  Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
 }
 
 /**
@@ -301,6 +309,34 @@ export circuit transferOwnership(
  */
 export circuit owner(): Either<Bytes<32>, ContractAddress> {
   return Token_owner();
+}
+
+/**
+ * @description The token name. Reads no witness.
+ *
+ * @return {Opaque<"string">} - The token name.
+ */
+export circuit name(): Opaque<"string"> {
+  return Token_name();
+}
+
+/**
+ * @description The token symbol. Reads no witness.
+ *
+ * @return {Opaque<"string">} - The token symbol.
+ */
+export circuit symbol(): Opaque<"string"> {
+  return Token_symbol();
+}
+
+/**
+ * @description The number of decimals a wallet displays a value with. Reads
+ * no witness.
+ *
+ * @return {Uint<8>} - The display decimals.
+ */
+export circuit decimals(): Uint<8> {
+  return Token_decimals();
 }
 
 /**

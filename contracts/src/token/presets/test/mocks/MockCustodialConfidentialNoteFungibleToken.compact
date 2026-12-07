@@ -27,6 +27,9 @@ export {
   Token__commitments,
   Token__nullifiers,
   Token__issuedNonces,
+  Token__name,
+  Token__symbol,
+  Token__decimals,
   Token__owner,
   Token__isInitialized,
   Token__allowed,
@@ -45,13 +48,16 @@ constructor(
   issuer: Either<Bytes<32>, ContractAddress>,
   issuerSalt: Bytes<32>,
   noteSalt: Bytes<32>,
+  name_: Opaque<"string">,
+  symbol_: Opaque<"string">,
+  decimals_: Uint<8>,
   inits: Uint<8>,
 ) {
   if (disclose(inits) >= 1) {
-    Token_initialize(issuer, issuerSalt, noteSalt);
+    Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
   }
   if (disclose(inits) >= 2) {
-    Token_initialize(issuer, issuerSalt, noteSalt);
+    Token_initialize(issuer, issuerSalt, noteSalt, name_, symbol_, decimals_);
   }
 }
 
@@ -155,6 +161,18 @@ export circuit transferOwnership(
 
 export circuit owner(): Either<Bytes<32>, ContractAddress> {
   return Token_owner();
+}
+
+export circuit name(): Opaque<"string"> {
+  return Token_name();
+}
+
+export circuit symbol(): Opaque<"string"> {
+  return Token_symbol();
+}
+
+export circuit decimals(): Uint<8> {
+  return Token_decimals();
 }
 
 export pure circuit deriveIdentifier(

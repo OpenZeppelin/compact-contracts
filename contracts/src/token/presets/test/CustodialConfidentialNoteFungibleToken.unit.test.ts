@@ -5,7 +5,10 @@ import {
   type MerkleTreePathEntry,
 } from '@midnight-ntwrk/compact-runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { expectRejection } from '#test-utils/assertions/rejection.js';
+import {
+  expectRejection,
+  rejectionIncludes,
+} from '#test-utils/assertions/rejection.js';
 import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import { pureCircuits as preset } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
@@ -15,6 +18,9 @@ import {
   ENC_PK,
   type Identifier,
   type Note,
+  TOKEN_DECIMALS,
+  TOKEN_NAME,
+  TOKEN_SYMBOL,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   ISSUER_SALT,
@@ -105,6 +111,7 @@ const ERR = {
   invalidRecipient: 'CustodialConfidentialNoteFungibleToken: invalid recipient',
   notInitialized:
     'CustodialConfidentialNoteFungibleToken: contract not initialized',
+  coreNotInitialized: 'ConfidentialNoteFungibleToken: contract not initialized',
   ownableNotInitialized: 'Ownable: contract not initialized',
   ownableAlreadyInitialized: 'Ownable: contract already initialized',
   invalidInitialOwner: 'Ownable: invalid initial owner',
@@ -290,6 +297,24 @@ const listCells = async (sim = token) => {
   };
 };
 
+/** The metadata as stored and as the getters return it. */
+const metadataOf = async (sim = token) => {
+  const state = await sim.getPublicState();
+  return {
+    stored: [state.Token__name, state.Token__symbol, state.Token__decimals],
+    returned: [await sim.name(), await sim.symbol(), await sim.decimals()],
+  };
+};
+
+/**
+ * Asserts `call` fails in the core's guard. Its message is a substring of the
+ * preset's, so the preset's must be absent.
+ */
+const expectCoreNotInitialized = async (call: Promise<unknown>) => {
+  const rejection = await expectRejection(call, ERR.coreNotInitialized);
+  expect(rejectionIncludes(rejection, ERR.notInitialized)).toBe(false);
+};
+
 /** The `_frozen` entry of a note: the left arm of its nullifier. */
 const frozenEntryOf = (nullifier: Uint8Array): Identifier => ({
   is_left: true,
@@ -302,7 +327,7 @@ const frozenEntryOf = (nullifier: Uint8Array): Identifier => ({
 // ---------------------------------------------------------------------------
 
 describe('CustodialConfidentialNoteFungibleToken: initialize', () => {
-  it('should store both salts and the issuer', async () => {
+  it('should store both salts, the issuer and the metadata', async () => {
     token = await deployAs(ISSUER_SK);
 
     expect(await cells()).toStrictEqual({
@@ -317,6 +342,11 @@ describe('CustodialConfidentialNoteFungibleToken: initialize', () => {
       auditRecords: 0n,
       deliveries: 0n,
     });
+    expect((await metadataOf()).stored).toStrictEqual([
+      TOKEN_NAME,
+      TOKEN_SYMBOL,
+      TOKEN_DECIMALS,
+    ]);
   });
 
   it('should not accept a zero issuer salt', async () => {
@@ -435,10 +465,77 @@ describe('CustodialConfidentialNoteFungibleToken: before initialize', () => {
     await expectRejection(token.owner(), ERR.ownableNotInitialized);
   });
 
+  it.each(['name', 'symbol', 'decimals'] as const)(
+    'should not read the %s, failing in the core check',
+    async (getter) => {
+      await expectCoreNotInitialized(token[getter]());
+    },
+  );
+
   it('should still derive accounts', async () => {
     expect(await token.deriveIdentifier(NOTE_SALT, ALICE_SK)).toStrictEqual(
       ALICE,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Metadata
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: metadata', () => {
+  it('should return the name, symbol and decimals set at construction', async () => {
+    token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
+      issuer: ISSUER,
+    });
+
+    expect(await metadataOf()).toStrictEqual({
+      stored: [TOKEN_NAME, TOKEN_SYMBOL, TOKEN_DECIMALS],
+      returned: [TOKEN_NAME, TOKEN_SYMBOL, TOKEN_DECIMALS],
+    });
+  });
+
+  it.each([
+    ['empty strings and zero decimals', '', '', 0n],
+    ['non-ASCII strings', 'Jeton à note ✓ 🪙', 'ÑØT€', 6n],
+    ['the widest decimals', TOKEN_NAME, TOKEN_SYMBOL, 255n],
+  ] as const)('should round-trip %s', async (_, name, symbol, decimals) => {
+    token = await CustodialConfidentialNoteFungibleTokenSimulator.create({
+      issuer: ISSUER,
+      name,
+      symbol,
+      decimals,
+    });
+
+    expect(await metadataOf()).toStrictEqual({
+      stored: [name, symbol, decimals],
+      returned: [name, symbol, decimals],
+    });
+  });
+
+  it('should leave the metadata unchanged across mint, transfer, burn and a handover', async () => {
+    token = await deployAs(ISSUER_SK);
+    const before = await metadataOf();
+
+    const note = await issue(ALICE, 100n);
+    const [, change] = await transferAs(
+      BOB,
+      30n,
+      note,
+      await token.pathOf(note, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
+    await burnAs(
+      10n,
+      change,
+      await token.pathOf(change, ALICE),
+      ALICE_SK,
+      freshSeed(),
+    );
+    await token.transferOwnership(SUCCESSOR, ISSUER_SK);
+
+    expect(await metadataOf()).toStrictEqual(before);
   });
 });
 

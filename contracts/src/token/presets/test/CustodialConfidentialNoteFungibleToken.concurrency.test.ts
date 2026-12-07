@@ -55,6 +55,9 @@ import {
   ENC_PK,
   type Identifier,
   type Note,
+  TOKEN_DECIMALS,
+  TOKEN_NAME,
+  TOKEN_SYMBOL,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   ISSUER_SALT,
@@ -404,7 +407,15 @@ describe.skipIf(isLiveBackend())(
       harness = await createConcurrencyHarness({
         contracts: contracts(),
         privateState: {},
-        constructorArgs: [ISSUER, ISSUER_SALT, NOTE_SALT, 1n],
+        constructorArgs: [
+          ISSUER,
+          ISSUER_SALT,
+          NOTE_SALT,
+          TOKEN_NAME,
+          TOKEN_SYMBOL,
+          TOKEN_DECIMALS,
+          1n,
+        ],
       });
       for (const holder of ['alice', 'bob'] as const) {
         await harness.apply({
