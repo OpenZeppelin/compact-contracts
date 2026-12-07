@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.5.0-alpha.3 (2026-12-07)
+
 ### Added
 
 - Add `identifier/Identifier`: the `Identifier` type (`Either<Bytes<32>, ContractAddress>`) and the `Caller` struct an authenticator produces, with the pure accessor `unpack`, which returns an identifier's kind (`IdentifierKind`) and the 32 bytes of its active arm as an `UnpackedIdentifier`. (#1243)
