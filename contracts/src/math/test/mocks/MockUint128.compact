@@ -8,13 +8,13 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import { DivRem, Limbs } from "../../Uint128";
+import { DivRem, Limbs, Uint256 } from "../../Uint128";
 
 import "../../Uint128" prefix Uint128_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
-  Uint128_toLimbs, Uint128_verifyLimbs, Uint128_mulChecked,
+  Uint128_toLimbs, Uint128_verifyLimbs, Uint128_mul, Uint128_verifyMul, Uint128_mulChecked,
   Uint128_divRem, Uint128_verifyDivRem, Uint128_div, Uint128_verifyDiv, Uint128_rem,
   Uint128_sqrt, Uint128_verifySqrt, Uint128_min, Uint128_max
 };
@@ -32,6 +32,16 @@ export circuit toLimbs(x: Uint<128>): Limbs {
 export circuit verifyLimbs(x: Uint<128>, limbs: Limbs): [] {
   _invocations.increment(1);
   Uint128_verifyLimbs(x, limbs);
+}
+
+export circuit mul(a: Uint<128>, b: Uint<128>): Uint256 {
+  _invocations.increment(1);
+  return Uint128_mul(a, b);
+}
+
+export circuit verifyMul(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
+  _invocations.increment(1);
+  Uint128_verifyMul(a, b, product);
 }
 
 export circuit mulChecked(a: Uint<128>, b: Uint<128>): Uint<128> {
