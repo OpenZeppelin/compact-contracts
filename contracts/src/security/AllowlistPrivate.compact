@@ -102,6 +102,7 @@ pragma language_version >= 0.28.0;
  * @notice Scalability:
  * - A tombstoned slot is never reused, so lifetime additions are capped at
  *   `2^depth`.
+ * - On a full tree, every `_allow` fails at the tree insert.
  * - A removed member keeps its assets. Under a spender check they cannot move
  *   until the account is allowed again or an administrator moves them.
  *
