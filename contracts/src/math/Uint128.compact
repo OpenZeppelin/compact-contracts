@@ -11,16 +11,15 @@ pragma language_version >= 0.28.0;
  *
  * Most operations come in two forms:
  *
- * - `mul`, `divRem`, `div`, `rem`, `sqrt`: the circuit works the answer out.
- *   No extra argument, 13 to 35 times the rows of the matching check.
- * - `verifyMul`, `verifyDivRem`, `verifyDiv`, `verifyRem`, `verifySqrt`: the
- *   caller passes the answer and the circuit checks it. Cheap. The caller
- *   computes the answer off-chain and passes it as a circuit argument or
- *   reads it from a witness it declares.
+ * - `toLimbs`, `divRem`, `div`, `rem`, `sqrt`: the circuit works the answer
+ *   out. No extra argument, 13 to 35 times the rows of the matching check.
+ * - `verifyLimbs`, `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller
+ *   passes the answer and the circuit checks it. Cheap. The caller computes
+ *   the answer off-chain and passes it as a circuit argument or reads it
+ *   from a witness it declares.
  *
- * `mul` returns the full product as a `Uint256` and cannot overflow.
  * `mulChecked` returns a `Uint<128>` and fails on overflow. It is cheap as it
- * is and has no `verify` form.
+ * is and has no `verify` form. The full 256-bit product belongs to `Uint256`.
  *
  * ```compact
  * import "../math/Uint128" prefix Uint128_;
@@ -43,9 +42,13 @@ pragma language_version >= 0.28.0;
  *
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
- *   with the module's own message.
+ *   with the module's own message, except a quotient above the true one in
+ *   `verifyDiv`, which fails the compiler's cast.
  * - A zero divisor fails every division circuit.
- * - `mul`, `min` and `max` have no failure path.
+ * - `mulChecked` fails on overflow: with `Uint128: multiplication overflow`
+ *   when both factors are at or above `2^64`, with the compiler's cast error
+ *   otherwise.
+ * - `toLimbs`, `min` and `max` have no failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
@@ -56,10 +59,17 @@ pragma language_version >= 0.28.0;
  *   subtraction are in `UintN<128>`.
  *
  * @dev No ledger state.
+ *
+ * Supported Operations:
+ * - toLimbs(x), verifyLimbs(x, limbs): the two 64-bit limbs of `x`.
+ * - mulChecked(a, b): `a * b`, failing above `2^128 - 1`.
+ * - divRem(a, b), verifyDivRem(a, b, result): the quotient and remainder.
+ * - div(a, b), verifyDiv(a, b, quotient): `a / b`, rounded down.
+ * - rem(a, b): `a mod b`.
+ * - sqrt(n), verifySqrt(n, root): the floor of the square root of `n`.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
  */
 module Uint128 {
-  import { Uint256 } from "./Uint256";
-
   /**
    * @description `2^64`, the weight of the high limb of a `Uint<128>`.
    *
@@ -91,7 +101,7 @@ module Uint128 {
    * `quotient` is a `Field` to skip a range check per bit. `pending` holds
    * the bits of the current dividend byte not yet brought down.
    */
-  export struct Division {
+  struct Division {
     quotient: Field,
     remainder: Uint<128>,
     pending: Uint<8>
@@ -100,7 +110,7 @@ module Uint128 {
   /**
    * @description Splits `x` into its two 64-bit limbs.
    *
-   * @constraints k=TBD, rows=TBD
+   * @constraints k=12, rows=2338
    *
    * @param {Uint<128>} x - The value to split.
    * @returns {Limbs} `lo` and `hi` with `hi * 2^64 + lo == x`.
@@ -111,6 +121,21 @@ module Uint128 {
       fold(pushByte, 0 as Field, [v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<64>,
       fold(pushByte, 0 as Field, [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8]]) as Uint<64>
     };
+  }
+
+  /**
+   * @description Fails unless `limbs` are the two 64-bit limbs of `x`.
+   *
+   * @dev `hi * 2^64 + lo == x` with both limbs below `2^64` has exactly one
+   * solution. The sum is a `Uint<130>`, exact.
+   *
+   * @constraints k=8, rows=125
+   *
+   * @param {Uint<128>} x - The value.
+   * @param {Limbs} limbs - The claimed limbs.
+   */
+  export pure circuit verifyLimbs(x: Uint<128>, limbs: Limbs): [] {
+    assert(limbs.hi * TWO_POW_64() + limbs.lo == x, "Uint128: invalid limbs");
   }
 
   /**
@@ -126,79 +151,19 @@ module Uint128 {
   }
 
   /**
-   * @description `a * b` as a `Uint256`. Never fails.
-   *
-   * @constraints k=14, rows=8286
-   *
-   * @param {Uint<128>} a - The first factor.
-   * @param {Uint<128>} b - The second factor.
-   * @returns {Uint256} The full product.
-   */
-  export pure circuit mul(a: Uint<128>, b: Uint<128>): Uint256 {
-    const aLimbs = toLimbs(a);
-    const bLimbs = toLimbs(b);
-    // Everything below `2^128`, plus the carry into the high limb.
-    const low = aLimbs.lo * bLimbs.lo
-                  + (aLimbs.lo * bLimbs.hi + aLimbs.hi * bLimbs.lo) * TWO_POW_64();
-    const v = ((low as Uint<200>) as Bytes<25>) as Vector<25, Uint<8>>;
-    const lo = fold(pushByte, 0 as Field,
-                    [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8],
-                     v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<128>;
-    const carry = fold(pushByte, 0 as Field,
-                       [v[24], v[23], v[22], v[21], v[20], v[19], v[18], v[17], v[16]]) as Uint<72>;
-    return Uint256 { lo, (aLimbs.hi * bLimbs.hi + carry) as Uint<128> };
-  }
-
-  /**
-   * @description Fails unless `product == a * b`, the full 256-bit product.
-   *
-   * @dev The `Field` equation holds for `a * b` plus any multiple of the
-   * field modulus. The top three bits of `a` and `b` bound `product.hi` to
-   * a range narrower than one modulus, which leaves `a * b`.
-   *
-   * @constraints k=9, rows=365
-   *
-   * @param {Uint<128>} a - The first factor.
-   * @param {Uint<128>} b - The second factor.
-   * @param {Uint256} product - The claimed product.
-   */
-  export pure circuit verifyMul(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
-    const aTop = topBits3(a);
-    const bTop = topBits3(b);
-    // `a * b` lies in `[aTop * bTop, (aTop + 1) * (bTop + 1)) * 2^250`, so
-    // `product.hi` lies in the same range times `2^122`.
-    assert(aTop * bTop * 0x4000000000000000000000000000000 <= product.hi
-             && product.hi < (aTop + 1) * (bTop + 1) * 0x4000000000000000000000000000000,
-           "Uint128: invalid product");
-    // The multiplier of `product.hi` is `2^128`.
-    assert((a as Field) * (b as Field)
-             == (product.hi as Field) * 0x100000000000000000000000000000000 + (product.lo as Field),
-           "Uint128: invalid product");
-  }
-
-  /**
-   * @description The top three bits of `x`: `x / 2^125`, rounded down.
-   *
-   * @param {Uint<128>} x - The value to read.
-   * @returns {Uint<3>} A value from 0 to 7.
-   */
-  pure circuit topBits3(x: Uint<128>): Uint<3> {
-    const bit2 = x >= 0x80000000000000000000000000000000;
-    const rest2 = bit2 ? x - 0x80000000000000000000000000000000 : x;
-    const bit1 = rest2 >= 0x40000000000000000000000000000000;
-    const rest1 = bit1 ? rest2 - 0x40000000000000000000000000000000 : rest2;
-    const bit0 = rest1 >= 0x20000000000000000000000000000000;
-    return (bit2 ? 4 : 0) + (bit1 ? 2 : 0) + (bit0 ? 1 : 0);
-  }
-
-  /**
    * @description `a * b`, failing when the product exceeds `2^128 - 1`.
    *
    * @dev A product below `2^128` has a factor below `2^64`. Asserting that
    * keeps the `Field` product below `2^192`, exact, and the cast rejects the
-   * rest of the overflow range.
+   * rest of the overflow range. Two factors at or above `2^64` fail the
+   * assert (`Uint128: multiplication overflow`); one factor below `2^64`
+   * with a product at or above `2^128` fails the cast.
    *
    * @constraints k=9, rows=184
+   *
+   * Requirements:
+   *
+   * - `a * b` is below `2^128`.
    *
    * @param {Uint<128>} a - The first factor.
    * @param {Uint<128>} b - The second factor.
@@ -268,8 +233,7 @@ module Uint128 {
     assert(b != 0, "Uint128: division by zero");
     assert(result.remainder < b, "Uint128: invalid remainder");
     assert(result.quotient < TWO_POW_64() || b < TWO_POW_64(), "Uint128: invalid quotient");
-    assert((result.quotient as Field) * (b as Field) + (result.remainder as Field) == (a as Field),
-           "Uint128: invalid quotient");
+    assert((result.quotient as Field) * (b as Field) + (result.remainder as Field) == (a as Field), "Uint128: invalid quotient");
   }
 
   /**
@@ -292,9 +256,15 @@ module Uint128 {
   /**
    * @description Fails unless `quotient` is `a / b`, rounded down.
    *
-   * @dev The remainder is `a - quotient * b`, so the caller does not pass it.
+   * @dev With one of `quotient` and `b` below `2^64` the product is exact in
+   * `Field`. `a - quotient * b` is then the remainder when
+   * `quotient * b <= a`; otherwise it wraps above `p - 2^192` and the cast
+   * to `Uint<128>` fails. `remainder < b` then leaves one quotient. So a
+   * quotient below the true one fails the assert, and one above it fails
+   * the cast, or the `2^64` bound when both it and `b` are at or above
+   * `2^64`.
    *
-   * @constraints k=9, rows=329
+   * @constraints k=9, rows=237
    *
    * Requirements:
    *
@@ -307,9 +277,8 @@ module Uint128 {
   export pure circuit verifyDiv(a: Uint<128>, b: Uint<128>, quotient: Uint<128>): [] {
     assert(b != 0, "Uint128: division by zero");
     assert(quotient < TWO_POW_64() || b < TWO_POW_64(), "Uint128: invalid quotient");
-    const product = ((quotient as Field) * (b as Field)) as Uint<192>;
-    assert(product <= a, "Uint128: invalid quotient");
-    assert(a - (product as Uint<128>) < b, "Uint128: invalid quotient");
+    const remainder = ((a as Field) - (quotient as Field) * (b as Field)) as Uint<128>;
+    assert(remainder < b, "Uint128: invalid quotient");
   }
 
   /**
@@ -327,32 +296,6 @@ module Uint128 {
    */
   export pure circuit rem(a: Uint<128>, b: Uint<128>): Uint<128> {
     return divRem(a, b).remainder;
-  }
-
-  /**
-   * @description Fails unless `remainder` is `a mod b`.
-   *
-   * @dev A remainder cannot be checked without its quotient, so the caller
-   * passes both.
-   *
-   * @constraints k=9, rows=261
-   *
-   * Requirements:
-   *
-   * - `b` is not zero.
-   *
-   * @param {Uint<128>} a - The dividend.
-   * @param {Uint<128>} b - The divisor.
-   * @param {Uint<128>} remainder - The claimed remainder.
-   * @param {Uint<128>} quotient - The quotient of `a / b`.
-   */
-  export pure circuit verifyRem(
-    a: Uint<128>,
-    b: Uint<128>,
-    remainder: Uint<128>,
-    quotient: Uint<128>
-  ): [] {
-    verifyDivRem(a, b, DivRem { quotient, remainder });
   }
 
   /**
