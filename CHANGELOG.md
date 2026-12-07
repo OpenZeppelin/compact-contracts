@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ConfidentialFungibleToken.clearMemos` returns the caller's account id, so a composing contract can gate on it like the other caller-authenticating circuits (#1105)
 - `NativeShieldedStatelessTreasury` takes `Recipient` and `RecipientKind` from `multisig/RecipientTypes` instead of `ProposalManager`, dropping the unused `_nextProposalId` and `_proposals` from its state, so ledger slot indices change and fresh deploys only. Implementing contracts name `execute`'s recipient `NativeShieldedStatelessTreasury_Recipient` rather than `NativeShieldedStatelessTreasury_Proposal_Recipient` (#1197)
+- `ProposalManager`: `Proposal` stores the lifecycle stage in `status: ProposalStatus` and the deadline in `expiry: Uint<64>` instead of overlaying both in `state`, so an executed or cancelled proposal keeps its expiry. `_createProposal` no longer rejects an expiry in the former reserved range (#1193)
+- `ShieldedAccessControl`: revoking or renouncing a `(role, accountCommitment)` pairing that was never granted fails with `ShieldedAccessControl: role was never granted`, so a nullifier can only exist for a granted pairing (#1116)
+- `ShieldedTreasury._send` and `UnshieldedTreasury._send` reject the contract's own address as recipient with `ShieldedTreasury: self-send` / `UnshieldedTreasury: self-send` (#1177, #1182)
 - Upgrade the Compact toolchain and Midnight dependencies:
   - compiler `0.34.0` → `0.36.0` (language `0.28.0`, ZKIR v3 only)
   - `@midnight-ntwrk/compact-runtime` `0.19.0` → `0.21.0`
@@ -39,11 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `ConfidentialFungibleToken`: `allowance` builds its absent-pair entry from `ecMulGenerator(0)` instead of `constructJubjubPoint(0, 1)`, matching the identity guards in `Ecdh` (#1136)
+- `ConfidentialFungibleToken`: `allowance` and `isRegistered` require an initialized contract (#1195)
+- `ConfidentialFungibleToken`: `transferFrom` and `_burnFrom` reject an escrow whose owner or spender is unregistered as `owner not registered` / `spender not registered` (#1165)
+- `ShieldedTreasury`: `_deposit` rejects a zero-value coin as `zero value` (#1200)
 
 ### Removed
 
 - **Breaking:** Remove the key witnesses `wit_OwnableSK`, `wit_AccessControlSK`, `wit_secretKey`, `wit_FungibleTokenSK`, `wit_NonFungibleTokenSK`, `wit_MultiTokenSK` and `wit_ConfidentialTokenSK`. Each module takes the caller as an argument. (#1243)
 - **Breaking:** Remove `computeAccountId` from `Utils`, `ShieldedAccessControl` and `ConfidentialFungibleToken`. `AuthPrfPseudonym.deriveIdentifier(salt, secretKey)` replaces it. (#1243)
+- **Breaking:** Remove `ProposalManager.executedState` and `cancelledState`. `Proposal.status` holds the stage they encoded. (#1193)
 
 ### Known issues
 
