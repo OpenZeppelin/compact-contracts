@@ -619,6 +619,11 @@ describe('Uint128', () => {
       ]);
     });
 
+    // `proof` is pinned from the compiler's metadata, not derived from
+    // `pure`: compiler 0.36.0 flags these re-exports provable (each has an
+    // impure wrapper here) while emitting no key for them, and flags the
+    // `UintN` mock's re-exports and a pure circuit declared in a contract
+    // `proof: false`. A change here is a compiler change to decide on.
     it('should re-export every circuit pure and wrap each one provably', () => {
       const names = [
         'div',
