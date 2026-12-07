@@ -19,6 +19,12 @@ export type Limbs = {
   hi: bigint;
 };
 
+/** `Uint128.Uint256` as the bindings pass it. */
+export type Uint256 = {
+  lo: bigint;
+  hi: bigint;
+};
+
 /** `Uint128.DivRem` as the bindings pass it. */
 export type DivRem = {
   quotient: bigint;
@@ -72,6 +78,16 @@ export class Uint128Simulator extends Uint128SimulatorBase {
   /** @description `Uint128.verifyLimbs`. */
   public verifyLimbs(x: bigint, limbs: Limbs): Promise<[]> {
     return this.circuits.impure.verifyLimbs(x, limbs);
+  }
+
+  /** @description `Uint128.mul`. */
+  public mul(a: bigint, b: bigint): Promise<Uint256> {
+    return this.circuits.impure.mul(a, b);
+  }
+
+  /** @description `Uint128.verifyMul`. */
+  public verifyMul(a: bigint, b: bigint, product: Uint256): Promise<[]> {
+    return this.circuits.impure.verifyMul(a, b, product);
   }
 
   /** @description `Uint128.mulChecked`. */

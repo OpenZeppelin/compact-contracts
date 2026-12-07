@@ -12,6 +12,7 @@ import {
   type DivRem,
   type Limbs,
   Uint128Simulator,
+  type Uint256,
 } from './simulators/Uint128Simulator.js';
 
 const M = 1n << 128n;
@@ -33,6 +34,27 @@ const castFailed = (value: bigint, max: bigint): string =>
   `cast from Field or Uint value to smaller Uint value failed: ${value} is greater than ${max}`;
 
 const OVERFLOW = 'Uint128: multiplication overflow';
+
+/** `x` as a `Uint256`. */
+const u = (x: bigint): Uint256 => ({ lo: x & MAX, hi: x >> 128n });
+
+/** `[a, b]`, factors of the full product. */
+const WIDE: readonly (readonly [bigint, bigint])[] = [
+  [0n, 0n],
+  [0n, MAX],
+  [1n, MAX],
+  [MAX, 1n],
+  [3n, 5n],
+  [MAX64, MAX64],
+  [M64, M64],
+  [MAX64, M64],
+  [1n << 127n, 2n],
+  [MAX, 2n],
+  [MAX, MAX],
+  [3n << 126n, 3n << 126n],
+  [MAX, 3n << 126n],
+  [(1n << 100n) + 7n, (1n << 90n) + 3n],
+];
 
 let uint128: Uint128Simulator;
 
@@ -267,6 +289,57 @@ describe('Uint128', () => {
         'expected value of type struct Limbs',
       );
       expect(rejectionIncludes(error, `${M64}n`)).toBe(true);
+    });
+  });
+
+  describe('mul', () => {
+    for (const [a, b] of WIDE) {
+      it(`should return the full product of ${a} and ${b}`, async () => {
+        expect(await uint128.mul(a, b)).toStrictEqual(u(a * b));
+      });
+    }
+
+    it('should reject 2^128 as an operand', async () => {
+      await expectRejection(uint128.mul(M, 1n), OUT_OF_RANGE);
+      await expectRejection(uint128.mul(1n, M), OUT_OF_RANGE);
+    });
+  });
+
+  describe('verifyMul', () => {
+    for (const [a, b] of WIDE) {
+      it(`should accept the full product of ${a} and ${b}`, async () => {
+        expect(await uint128.verifyMul(a, b, u(a * b))).toStrictEqual([]);
+      });
+    }
+
+    // Products off by one, and off by a multiple of the field modulus, which
+    // satisfy the Field equation and are caught by the high-limb bound.
+    for (const [a, b] of WIDE) {
+      const product = a * b;
+      const lies = [
+        product + 1n,
+        product - 1n,
+        product + P,
+        product - P,
+        product + 2n * P,
+      ].filter((lie) => lie >= 0n && lie < 1n << 256n && lie !== product);
+
+      for (const lie of lies) {
+        it(`should reject ${lie} as the product of ${a} and ${b}`, async () => {
+          await expectRejection(
+            uint128.verifyMul(a, b, u(lie)),
+            'Uint128: invalid product',
+          );
+        });
+      }
+    }
+
+    it('should reject a limb outside Uint<128>', async () => {
+      const error = await expectRejection(
+        uint128.verifyMul(1n, 1n, { lo: 1n, hi: M }),
+        'expected value of type struct Uint256',
+      );
+      expect(rejectionIncludes(error, `${M}n`)).toBe(true);
     });
   });
 
@@ -546,6 +619,7 @@ describe('Uint128', () => {
         hi: 1n,
       });
       expect(await pure.Uint128_mulChecked(3n, 5n)).toBe(15n);
+      expect(await pure.Uint128_mul(MAX, MAX)).toStrictEqual(u(MAX * MAX));
       expect(await pure.Uint128_divRem(7n, 3n)).toStrictEqual({
         quotient: 2n,
         remainder: 1n,
@@ -570,6 +644,9 @@ describe('Uint128', () => {
         }),
       ).toStrictEqual([]);
       expect(await pure.Uint128_verifyDiv(7n, 3n, 2n)).toStrictEqual([]);
+      expect(
+        await pure.Uint128_verifyMul(MAX, MAX, u(MAX * MAX)),
+      ).toStrictEqual([]);
       expect(await pure.Uint128_verifySqrt(10n, 3n)).toStrictEqual([]);
 
       await expectRejection(
@@ -583,6 +660,10 @@ describe('Uint128', () => {
       await expectRejection(
         pure.Uint128_verifyDiv(7n, 3n, 1n),
         'Uint128: invalid quotient',
+      );
+      await expectRejection(
+        pure.Uint128_verifyMul(MAX, MAX, u(MAX * MAX - P)),
+        'Uint128: invalid product',
       );
       await expectRejection(
         pure.Uint128_verifySqrt(10n, 4n),
@@ -603,6 +684,17 @@ describe('Uint128', () => {
       expect(limbs?.['type-name']).toBe('Struct');
       expect(limbs?.name).toBe('Limbs');
       expect(limbs?.elements.map(({ name }) => name)).toStrictEqual([
+        'lo',
+        'hi',
+      ]);
+    });
+
+    it('should expose mul(a, b): Uint256 { lo, hi }', () => {
+      const product = structOf('mul');
+
+      expect(product?.['type-name']).toBe('Struct');
+      expect(product?.name).toBe('Uint256');
+      expect(product?.elements.map(({ name }) => name)).toStrictEqual([
         'lo',
         'hi',
       ]);
@@ -630,6 +722,7 @@ describe('Uint128', () => {
         'divRem',
         'max',
         'min',
+        'mul',
         'mulChecked',
         'rem',
         'sqrt',
@@ -637,6 +730,7 @@ describe('Uint128', () => {
         'verifyDiv',
         'verifyDivRem',
         'verifyLimbs',
+        'verifyMul',
         'verifySqrt',
       ];
 
