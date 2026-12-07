@@ -1,4 +1,5 @@
 import {
+  constructJubjubPoint,
   ecMulGenerator,
   type JubjubPoint,
 } from '@midnight-ntwrk/compact-runtime';
@@ -261,6 +262,15 @@ describe('EcdhMask', () => {
       await expect(
         contract.encrypt(identity, 1000n, 42n, DOMAIN),
       ).rejects.toThrow('identity pk');
+    });
+
+    it('rejects the identity public key given as the coordinate pair (0, 1)', async () => {
+      // The guard compares against `ecMulGenerator(0)`; the same point spelled
+      // as affine coordinates must be caught too.
+      const identity = constructJubjubPoint(0n, 1n);
+      await expect(
+        contract.encrypt(identity, 1000n, 42n, DOMAIN),
+      ).rejects.toThrow('Ecdh: identity pk');
     });
 
     it('rejects a zero ephemeral', async () => {

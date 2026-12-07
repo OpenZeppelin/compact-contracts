@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes ungated `mint`, `block` and `unblock`. DO NOT deploy or
+// use it in any production application; a production deployment gates all three
+// behind its access-control module.
+
+// Top-level contract composing the production `ConfidentialFungibleToken`
+// module with `Blocklist` as a caller gate on `sweep` and `clearMemos`. The
+// `blocklistGate` spec drives it.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/token/ConfidentialFungibleToken" prefix Token_;
+import "../../../src/security/Blocklist" prefix Blocklist_;
+
+export {
+  Token__balances,
+  Token__pending,
+  Token__memos,
+  Token__creditEpochs,
+  Blocklist__blocked
+};
+
+// The authenticator salt matches `ComposedConfidentialFungibleTokenPublicSupply`,
+// so the shared spec users' account ids hold here too.
+witness wit_SecretKey(): Bytes<32>;
+
+constructor(
+    name_: Opaque<"string">,
+    symbol_: Opaque<"string">,
+    decimals_: Uint<8>,
+) {
+  Token_initialize(name_, symbol_, decimals_);
+}
+
+export circuit registerWithKey(pk: JubjubPoint): Bytes<32> {
+  return Token_registerWithKey(AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()), pk);
+}
+
+export circuit mint(account: Bytes<32>, value: Uint<128>): [] {
+  Token__mint(account, value);
+}
+
+// Both gated circuits check the id the token module returned.
+export circuit sweep(): Bytes<32> {
+  const accountId = Token_sweep(AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()));
+  Blocklist_assertNotBlocked(left<Bytes<32>, ContractAddress>(accountId));
+  return accountId;
+}
+
+export circuit clearMemos(expectedEpoch: Uint<64>): Bytes<32> {
+  const accountId = Token_clearMemos(AuthPrfPseudonym_authenticate(pad(32, "ComposedCFTPublicSupply"), wit_SecretKey()), expectedEpoch);
+  Blocklist_assertNotBlocked(left<Bytes<32>, ContractAddress>(accountId));
+  return accountId;
+}
+
+export circuit block(account: Bytes<32>): [] {
+  Blocklist__block(left<Bytes<32>, ContractAddress>(account));
+}
+
+export circuit unblock(account: Bytes<32>): [] {
+  Blocklist__unblock(left<Bytes<32>, ContractAddress>(account));
+}
+
+export circuit isBlocked(account: Bytes<32>): Boolean {
+  return Blocklist_isBlocked(left<Bytes<32>, ContractAddress>(account));
+}

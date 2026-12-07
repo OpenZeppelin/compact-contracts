@@ -91,6 +91,8 @@ const SHARED_BOB = makeSharedSecretUser('BOB');
 const NAME = 'ConfidentialToken';
 const SYMBOL = 'CT';
 const DECIMALS = 6n;
+const INIT = true;
+const BAD_INIT = false;
 
 let cft: ConfidentialFungibleTokenSimulator;
 let elgamal: ElGamalSimulator;
@@ -108,6 +110,55 @@ beforeAll(async () => {
   ecdhMask = await EcdhMaskSimulator.create();
 });
 
+// Every exported circuit except `initialize` must refuse to run before
+// `initialize` (see the module header). Views included: a reader should not
+// have to re-derive which circuits are covered.
+describe.skipIf(isLiveBackend())(
+  'ConfidentialFungibleToken: initialization',
+  () => {
+    beforeEach(async () => {
+      cft = await ConfidentialFungibleTokenSimulator.create(
+        NAME,
+        SYMBOL,
+        DECIMALS,
+        BAD_INIT,
+      );
+    });
+
+    type FailingCircuit = [
+      method: keyof ConfidentialFungibleTokenSimulator,
+      args: unknown[],
+    ];
+    const circuitsToFail: FailingCircuit[] = [
+      ['balanceOf', [ALICE.accountId]],
+      ['pendingOf', [ALICE.accountId]],
+      ['allowance', [ALICE.accountId, BOB.accountId]],
+      ['isRegistered', [ALICE.accountId]],
+      ['register', [ALICE.caller]],
+      ['sweep', [ALICE.caller]],
+      ['transfer', [ALICE.caller, BOB.accountId, 1n]],
+      ['_move', [ALICE.caller, BOB.accountId, 1n]],
+      ['approve', [ALICE.caller, BOB.accountId, 1n]],
+      ['transferFrom', [ALICE.caller, ALICE.accountId, BOB.accountId, 1n]],
+      ['_mint', [ALICE.accountId, 1n]],
+      ['_burn', [ALICE.caller, 1n]],
+      ['_burnFrom', [ALICE.caller, ALICE.accountId, 1n]],
+      ['clearMemos', [ALICE.caller, 0n]],
+    ];
+
+    it.each(circuitsToFail)(
+      'should revert %s before initialize',
+      async (method, args) => {
+        await expect(
+          (cft[method] as (...a: unknown[]) => Promise<unknown>)(...args),
+        ).rejects.toThrow(
+          'ConfidentialFungibleToken: contract not initialized',
+        );
+      },
+    );
+  },
+);
+
 describe.skipIf(isLiveBackend())(
   'ConfidentialFungibleToken: registration',
   () => {
@@ -116,6 +167,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -228,6 +280,19 @@ describe.skipIf(isLiveBackend())(
         expect(balance.c2).toEqual(identity);
       });
 
+      it('seeds pending with the identity ciphertext', async () => {
+        await actAs(ALICE);
+        await cft.register(ALICE.caller);
+
+        const ledger = await cft.getPublicState();
+        const identity = identityPoint();
+
+        expect(ledger.CFT__pending.lookup(ALICE.accountId)).toStrictEqual({
+          c1: identity,
+          c2: identity,
+        });
+      });
+
       it('should fail to transfer from an unregistered account', async () => {
         // Registration is a prerequisite for transfer. _debit asserts the
         // sender is registered.
@@ -290,6 +355,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -347,6 +413,7 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
       NAME,
       SYMBOL,
       DECIMALS,
+      INIT,
     );
   });
 
@@ -394,6 +461,21 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: transfer', () => {
     await cft._burn(BOB.caller, 30n);
   });
 
+  it('leaves a fully spent balance distinct from the identity ciphertext', async () => {
+    await fundAlice(100n);
+
+    await cft.transfer(ALICE.caller, BOB.accountId, 100n);
+
+    const balance = await cft.balanceOf(ALICE.accountId);
+    const identity = identityPoint();
+    expect(balance.c1).not.toEqual(identity);
+    expect(balance.c2).not.toEqual(identity);
+
+    // The debit accepts only the true plaintext, so this proves the balance is 0.
+    await cft.privateState.cachePlaintext(balance, 0n);
+    await cft._burn(ALICE.caller, 0n);
+  });
+
   it('rejects a self-transfer', async () => {
     await fundAlice(100n);
     await expect(
@@ -429,6 +511,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -720,6 +803,22 @@ describe.skipIf(isLiveBackend())(
       ).rejects.toThrow('ConfidentialFungibleToken: invalid spender');
     });
 
+    it('rejects an approve exceeding the spendable balance', async () => {
+      await registerAll();
+      await actAs(ALICE);
+      await cft._mint(ALICE.accountId, 100n);
+      await cft.sweep(ALICE.caller);
+      await cft.privateState.cachePlaintext(
+        await cft.balanceOf(ALICE.accountId),
+        100n,
+      );
+      await expect(
+        cft.approve(ALICE.caller, BOB.accountId, 101n),
+      ).rejects.toThrow('ConfidentialFungibleToken: insufficient balance');
+      // The bound is the balance itself: approving exactly 100 is allowed.
+      await cft.approve(ALICE.caller, BOB.accountId, 100n);
+    });
+
     it('rejects transferFrom to the zero account', async () => {
       await approveBob(100n, 40n);
       await actAs(BOB);
@@ -980,6 +1079,47 @@ describe.skipIf(isLiveBackend())(
       ).rejects.toThrow('ElGamal: plaintext mismatch');
     });
 
+    it('keeps a revoked allowance spendable at value 0, appending a memo', async () => {
+      await approveBob(100n, 40n);
+
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        escrow.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, 100n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
+
+      await actAs(BOB);
+      await cft.privateState.cachePlaintext(
+        (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
+        0n,
+      );
+      expect(
+        (await cft.getPublicState()).CFT__memos.member(CHARLIE.accountId),
+      ).toBe(false);
+
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        0n,
+      );
+
+      const charlieMemos = [
+        ...(await cft.getPublicState()).CFT__memos.lookup(CHARLIE.accountId),
+      ];
+      expect(charlieMemos.length).toBe(1);
+      const charlieEk = await elgamal.secretToScalar(CHARLIE.encryptionKey);
+      expect(
+        await ecdhMask.decrypt(
+          charlieMemos[0],
+          charlieEk,
+          padTag('OZ_CFT_ecdh_memo_v1'),
+        ),
+      ).toBe(0n);
+    });
+
     it('revokes an allowance via approve(spender, 0)', async () => {
       await approveBob(100n, 40n);
 
@@ -1001,6 +1141,13 @@ describe.skipIf(isLiveBackend())(
         cft.transferFrom(BOB.caller, ALICE.accountId, CHARLIE.accountId, 1n),
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
+
+    it('approve(spender, 0) stores a real memo, not the sentinel', async () => {
+      await approveBob(100n, 0n);
+
+      const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
+      expect(entry.ownerMemo.ephemeralPk).not.toEqual(identityPoint());
+    });
   },
 );
 
@@ -1016,6 +1163,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -1037,10 +1185,34 @@ describe.skipIf(isLiveBackend())(
       expect(bal).toEqual(await cft.balanceOf(BOB.accountId));
     });
 
-    it('allowance returns the default entry when no escrow exists', async () => {
-      expect(await cft.allowance(ALICE.accountId, BOB.accountId)).toEqual(
-        await cft.allowance(BOB.accountId, CHARLIE.accountId),
-      );
+    it('returns the absent-allowance placeholder when no escrow exists', async () => {
+      // Pin the exact shape, not just that two missing pairs agree: every
+      // point is the identity. The amounts are Enc(0); `ownerMemo` is a
+      // sentinel, not an encrypted zero, and wallets branch on this shape.
+      const id = identityPoint();
+      for (const [owner, spender] of [
+        [ALICE.accountId, BOB.accountId],
+        [BOB.accountId, CHARLIE.accountId],
+      ]) {
+        const entry = await cft.allowance(owner, spender);
+        expect(entry.spenderCt.c1).toEqual(id);
+        expect(entry.spenderCt.c2).toEqual(id);
+        expect(entry.ownerCt.c1).toEqual(id);
+        expect(entry.ownerCt.c2).toEqual(id);
+        expect(entry.ownerMemo.ephemeralPk).toEqual(id);
+        expect(entry.ownerMemo.cts).toStrictEqual([0n]);
+      }
+
+      // The sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.
+      const { ownerMemo } = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const ownerScalar = await elgamal.secretToScalar(ALICE.encryptionKey);
+      await expect(
+        ecdhMask.decrypt(
+          ownerMemo,
+          ownerScalar,
+          padTag('OZ_CFT_escrow_owner_v1'),
+        ),
+      ).rejects.toThrow('identity ephemeral');
     });
   },
 );
@@ -1060,6 +1232,7 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
       NAME,
       SYMBOL,
       DECIMALS,
+      INIT,
     );
   });
 
@@ -1089,6 +1262,19 @@ describe.skipIf(isLiveBackend())('ConfidentialFungibleToken: memos', () => {
     expect(
       (await cft.getPublicState()).CFT__memos.lookup(ALICE.accountId).length(),
     ).toBe(0n);
+  });
+
+  it('clearMemos returns the authenticated caller id', async () => {
+    await actAs(ALICE);
+    await cft.register(ALICE.caller);
+    await cft._mint(ALICE.accountId, 10n);
+
+    const returned = await cft.clearMemos(
+      ALICE.caller,
+      await currentEpoch(ALICE.accountId),
+    );
+
+    expect(returned).toEqual(ALICE.accountId);
   });
 
   it('rejects a clearMemos whose epoch is stale', async () => {
@@ -1249,6 +1435,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
       for (const u of [ALICE, BOB]) {
         await actAs(u);
@@ -1326,6 +1513,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -1445,6 +1633,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -1518,6 +1707,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
     });
 
@@ -1569,6 +1759,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
       await actAs(ALICE);
       await cft.register(ALICE.caller);
@@ -1672,7 +1863,7 @@ describe.skipIf(isLiveBackend())(
 
 describe('ConfidentialFungibleToken: receive-path smoke', () => {
   const deploy = () =>
-    ConfidentialFungibleTokenSimulator.create(NAME, SYMBOL, DECIMALS, {
+    ConfidentialFungibleTokenSimulator.create(NAME, SYMBOL, DECIMALS, INIT, {
       privateState: ConfidentialFungibleTokenPrivateState.withEncryptionKey(
         ALICE.encryptionKey,
       ),
@@ -1852,6 +2043,7 @@ describe.skipIf(isLiveBackend())(
         NAME,
         SYMBOL,
         DECIMALS,
+        INIT,
       );
       await register(BOB_ACCOUNT, BOB_EK);
     });

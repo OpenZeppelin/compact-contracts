@@ -157,14 +157,8 @@ pragma language_version >= 0.28.0;
  *   per role and accept the additional management overhead.
  *   In the event of a compromise, the user should coordinate with admins to revoke all roles
  *   under the compromised `accountCommitment` and re-grant under a new one.
- * - Admins can revoke `(role, accountCommitment)` pairings that were never granted, since on-chain
- *   non-membership proofs are not available for the Merkle tree. This permanently burns the
- *   nullifier for that pairing, blocking any future grant. Admin trust is a fundamental
- *   assumption of this system. Off-chain validation should confirm that a pairing was actually
- *   granted before submitting a revocation transaction.
- * - `renounceRole` allows burning nullifiers for roles the caller does not currently hold,
- *   provided they prove that `accountCommitment`. This requires both the key behind the account and
- *   the blinding, at which point the `accountCommitment` should be considered fully compromised regardless.
+ * - A `(role, accountCommitment)` pairing can only be revoked after it was granted, so the nullifier
+ *   set holds at most one entry per granted pairing.
  * - The Merkle tree capacity of 2^20 leaf slots is a permanent, irrecoverable resource.
  *   There is no mechanism to reclaim slots after revocation, no upgrade path, and no emergency
  *   recovery. Once exhausted, the contract is permanently unable to grant new roles. Deployers
@@ -234,7 +228,8 @@ module ShieldedAccessControl {
 
   /**
    * @description Nullifiers of every pairing ever granted. Makes a repeated grant a no-op so
-   * one pairing can never consume more than one `_operatorRoles` slot.
+   * one pairing can never consume more than one `_operatorRoles` slot, and gates revocation
+   * so a nullifier can only exist for a granted pairing.
    * @type {Set<RoleNullifier>} _grantedRoleNullifiers
    */
   export ledger _grantedRoleNullifiers: Set<RoleNullifier>;
@@ -518,16 +513,18 @@ module ShieldedAccessControl {
    * @notice Roles are often managed via {grantRole} and {revokeRole}: this circuit's
    * purpose is to provide a mechanism for accounts to lose their privileges
    * if they are compromised (such as when a trusted device is misplaced).
+   * Consumers with no need for self-revocation should not export this circuit.
    *
    * @warning Outside observers may be able to use timing and pattern analysis to weaken pseudonymity
    * guarantees if renounceRole is used in tandem with other on-chain actions.
    *
-   * @constraints k=14, rows=13700
+   * @constraints k=14, rows=13718
    *
    * Requirements:
    *
    * - `caller` must not be a contract.
    * - `accountCommitmentConfirmation` must match the account commitment computed from `caller` and `secretBlinding`.
+   * - The `(role, accountCommitment)` pairing must have been granted.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - `caller` is not the zero account.
    * - `secretBlinding` is not zero.
@@ -562,15 +559,15 @@ module ShieldedAccessControl {
   /**
    * @description Permanently revokes `role` from `accountCommitment` by inserting a role nullifier into the
    * `_roleCommitmentNullifiers` set. Once revoked, a new `accountCommitment` must be generated to be re-authorized for
-   * `role`. At this time, proofs of non-membership on values in the Merkle tree LDT are not possible
-   * so a `(role, accountCommitment)` pairing that does not exist can still be revoked.
+   * `role`.
    *
-   * @constraints k=15, rows=25628
+   * @constraints k=15, rows=25646
    *
    * Requirements:
    *
    * - caller must prove they're an admin for `role` under `secretBlinding`.
    * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
+   * - The `(role, accountCommitment)` pairing must have been granted.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - `caller` is not the zero account.
    * - `secretBlinding` is not zero.
@@ -605,18 +602,18 @@ module ShieldedAccessControl {
   /**
    * @description Permanently revokes `role` from `accountCommitment` by inserting a role nullifier into the
    * `_roleCommitmentNullifiers` set. Once revoked, a new `accountCommitment` must be generated to be re-authorized for
-   * `role`. At this time, proofs of non-membership on values in the Merkle tree LDT are not possible
-   * so a `(role, accountCommitment)` pairing that does not exist can still be revoked.
+   * `role`.
    *
    * Internal circuit without access restriction.
    *
    * @warning Exposing this circuit directly in an implementing contract would allow anyone to revoke
    * roles without authorization. It must be wrapped with appropriate access control.
    *
-   * @constraints k=14, rows=9638
+   * @constraints k=14, rows=9656
    *
    * Requirements:
    *
+   * - The `(role, accountCommitment)` pairing must have been granted.
    * - The `(role, accountCommitment)` pairing must not be already revoked.
    * - Contract is initialized.
    *
@@ -638,8 +635,8 @@ module ShieldedAccessControl {
    * @description Core business logic for the grant/revoke role circuits. Asserts that the
    * `(role, accountCommitment)` pairing has not already been revoked. On success, dispatches on
    * `updateType`: a `Grant` inserts the role commitment into `_operatorRoles` unless the
-   * nullifier is already in `_grantedRoleNullifiers`, and a `Revoke` inserts the nullifier
-   * into `_roleCommitmentNullifiers`.
+   * nullifier is already in `_grantedRoleNullifiers`, and a `Revoke` asserts the nullifier
+   * is in `_grantedRoleNullifiers` before inserting it into `_roleCommitmentNullifiers`.
    *
    * Disclosures:
    *
@@ -667,12 +664,14 @@ module ShieldedAccessControl {
     const isRevoked = _roleCommitmentNullifiers.member(disclose(roleNullifier));
     assert(!isRevoked, "ShieldedAccessControl: role is already revoked");
 
+    const isGranted = _grantedRoleNullifiers.member(disclose(roleNullifier));
     if (updateType == UpdateType.Grant) {
-      if (!_grantedRoleNullifiers.member(disclose(roleNullifier))) {
+      if (!isGranted) {
         _grantedRoleNullifiers.insert(disclose(roleNullifier));
         _operatorRoles.insert(disclose(roleCommitment));
       }
     } else {
+      assert(isGranted, "ShieldedAccessControl: role was never granted");
       _roleCommitmentNullifiers.insert(disclose(roleNullifier));
     }
   }

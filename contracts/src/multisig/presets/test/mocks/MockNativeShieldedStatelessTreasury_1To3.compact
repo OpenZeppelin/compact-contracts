@@ -33,7 +33,7 @@ export circuit deposit(coin: ShieldedCoinInfo): [] {
 }
 
 export circuit execute(
-  to: NativeShieldedStatelessTreasury_Proposal_Recipient,
+  to: NativeShieldedStatelessTreasury_Recipient,
   amount: Uint<128>,
   coin: QualifiedShieldedCoinInfo,
   pubkeys: Vector<1, Secp256k1Point>,
