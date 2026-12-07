@@ -42,6 +42,9 @@ const u = (n: bigint): Uint256 => ({ lo: n & MAX128, hi: n >> 128n });
 /** The value of two limbs. */
 const big = (x: Uint256): bigint => (x.hi << 128n) | x.lo;
 
+/** The message of a wrong product, from this module or from `Uint128`. */
+const INVALID_PRODUCT = /Uint(128|256): invalid product/;
+
 /** A `Uint256`. */
 const value = fc.bigInt({ min: 0n, max: MAX256 });
 
@@ -129,80 +132,63 @@ describe('Uint256 property: addition and subtraction', () => {
 });
 
 describe('Uint256 property: multiplication', () => {
-  it('should return the full product of two limbs and accept it', () => {
-    fc.assert(
-      fc.property(limb, limb, (a, b) => {
-        const product = pure.Uint256_mulWide(a, b);
-        expect(big(product)).toBe(a * b);
-        expect(() => pure.Uint256_verifyMulWide(a, b, product)).not.toThrow();
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should reject every wide product other than the right one', () => {
-    fc.assert(
-      fc.property(limb, limb, value, (a, b, claim) => {
-        fc.pre(claim !== a * b);
-        expect(() => pure.Uint256_verifyMulWide(a, b, u(claim))).toThrow(
-          'Uint256: invalid product',
-        );
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should reject the wide products off by a multiple of the field modulus', () => {
-    fc.assert(
-      fc.property(limb, limb, (a, b) => {
-        const product = a * b;
-        for (const lie of [product + P, product - P, product + 2n * P]) {
-          if (lie < 0n || lie > MAX256) {
-            continue;
-          }
-          expect(() => pure.Uint256_verifyMulWide(a, b, u(lie))).toThrow(
-            'Uint256: invalid product',
-          );
-        }
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should return the checked product when it fits, either way round, and accept it', () => {
+  it('should return the product when it fits, either way round, and accept it', () => {
     fc.assert(
       fc.property(fittingFactors, ([a, b]) => {
-        const product = pure.Uint256_mul(u(a), u(b));
+        const product = pure.Uint256_mulChecked(u(a), u(b));
         expect(big(product)).toBe(a * b);
-        expect(big(pure.Uint256_mul(u(b), u(a)))).toBe(a * b);
-        expect(() => pure.Uint256_verifyMul(u(a), u(b), product)).not.toThrow();
-        expect(() => pure.Uint256_verifyMul(u(b), u(a), product)).not.toThrow();
+        expect(big(pure.Uint256_mulChecked(u(b), u(a)))).toBe(a * b);
+        expect(() =>
+          pure.Uint256_verifyMulChecked(u(a), u(b), product),
+        ).not.toThrow();
+        expect(() =>
+          pure.Uint256_verifyMulChecked(u(b), u(a), product),
+        ).not.toThrow();
       }),
       { numRuns: PURE_RUNS },
     );
   });
 
-  it('should fail when the checked product does not fit', () => {
+  it('should fail when the product does not fit', () => {
     fc.assert(
       fc.property(overflowingFactors, ([a, b]) => {
-        expect(() => pure.Uint256_mul(u(a), u(b))).toThrow(
+        expect(() => pure.Uint256_mulChecked(u(a), u(b))).toThrow(
           'Uint256: multiplication overflow',
         );
         expect(() =>
-          pure.Uint256_verifyMul(u(a), u(b), u((a * b) % M256)),
+          pure.Uint256_verifyMulChecked(u(a), u(b), u((a * b) % M256)),
         ).toThrow('Uint256: invalid product');
       }),
       { numRuns: PURE_RUNS },
     );
   });
 
-  it('should reject every checked product other than the right one', () => {
+  // A lie fails in this module's cross term or in Uint128's check of the
+  // full product of two limbs; the unit suite pins which.
+  it('should reject every product other than the right one', () => {
     fc.assert(
       fc.property(fittingFactors, value, ([a, b], claim) => {
         fc.pre(claim !== a * b);
-        expect(() => pure.Uint256_verifyMul(u(a), u(b), u(claim))).toThrow(
-          'Uint256: invalid product',
-        );
+        expect(() =>
+          pure.Uint256_verifyMulChecked(u(a), u(b), u(claim)),
+        ).toThrow(INVALID_PRODUCT);
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject the products off by the field modulus', () => {
+    fc.assert(
+      fc.property(fittingFactors, ([a, b]) => {
+        const product = a * b;
+        for (const lie of [product + P, product - P]) {
+          if (lie < 0n || lie > MAX256) {
+            continue;
+          }
+          expect(() =>
+            pure.Uint256_verifyMulChecked(u(a), u(b), u(lie)),
+          ).toThrow(INVALID_PRODUCT);
+        }
       }),
       { numRuns: PURE_RUNS },
     );
@@ -269,13 +255,14 @@ describe('Uint256 property: square root', () => {
     );
   });
 
+  // The square is the full product of two limbs, checked in Uint128.
   it('should reject every square other than the root squared', () => {
     fc.assert(
       fc.property(value, value, (n, claim) => {
         const root = isqrt(n);
         fc.pre(claim !== root * root);
         expect(() => pure.Uint256_verifySqrt(u(n), root, u(claim))).toThrow(
-          'Uint256: invalid product',
+          'Uint128: invalid product',
         );
       }),
       { numRuns: PURE_RUNS },
@@ -292,10 +279,12 @@ describe('Uint256 property: impure wrappers', () => {
 
   it('should multiply and verify through the wrappers a live run proves', async () => {
     await fc.assert(
-      fc.asyncProperty(limb, limb, async (a, b) => {
-        const product = await uint256.mulWide(a, b);
+      fc.asyncProperty(fittingFactors, async ([a, b]) => {
+        const product = await uint256.mulChecked(u(a), u(b));
         expect(big(product)).toBe(a * b);
-        expect(await uint256.verifyMulWide(a, b, product)).toStrictEqual([]);
+        expect(
+          await uint256.verifyMulChecked(u(a), u(b), product),
+        ).toStrictEqual([]);
       }),
       { numRuns: PROPERTY_RUNS },
     );

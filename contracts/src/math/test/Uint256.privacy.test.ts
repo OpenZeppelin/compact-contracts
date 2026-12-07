@@ -1,8 +1,8 @@
 /**
  * Privacy claims for math/Uint256, read from its source. The module reads
  * only its arguments, declares no witness, publishes nothing, and fails only
- * through its own asserts, so what a caller adds, multiplies or divides stays
- * with the caller.
+ * through its own asserts and those of the `Uint128` product check it calls,
+ * so what a caller adds, multiplies or divides stays with the caller.
  */
 
 import { readFileSync } from 'node:fs';
@@ -38,7 +38,15 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
   it('should import Uint128 and nothing else', () => {
     expect(linesMatching(/^import\b/)).toStrictEqual([
+      'import { Uint256 } from "./Uint128";',
       'import "./Uint128" prefix Uint128_;',
+    ]);
+  });
+
+  it('should re-export the Uint256 type and declare only DivRem', () => {
+    expect(linesMatching(/^export \{/)).toStrictEqual(['export { Uint256 };']);
+    expect(linesMatching(/^export struct\b/)).toStrictEqual([
+      'export struct DivRem {',
     ]);
   });
 
@@ -56,8 +64,6 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(messages).toStrictEqual([
       'Uint256: addition overflow',
       'Uint256: subtraction underflow',
-      'Uint256: invalid product',
-      'Uint256: invalid product',
       'Uint256: invalid product',
       'Uint256: invalid product',
       'Uint256: invalid product',
@@ -92,10 +98,8 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'max',
       'add',
       'sub',
-      'mulWide',
-      'verifyMulWide',
-      'mul',
-      'verifyMul',
+      'mulChecked',
+      'verifyMulChecked',
       'verifyDivRem',
       'verifySqrt',
     ]);
@@ -106,12 +110,16 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
   });
 
   it('should never compare whole values in Field', () => {
-    // The only Field equation is the bounded one in verifyMulWide; every
-    // other Field product is cast back to a Uint before any comparison.
-    expect(linesMatching(/== \(product\.hi as Field\)/)).toHaveLength(1);
-    expect(
-      linesMatching(/\(x as Field\) \* \(y\.hi as Field\)\) as Uint<192>/),
-    ).toHaveLength(2);
+    // The one Field equation, the full product of two limbs, is checked in
+    // Uint128. Every Field product here is a cross term cast back to a
+    // Uint before any comparison.
+    expect(linesMatching(/as Field\) ==/)).toStrictEqual([]);
+    const products = linesMatching(/as Field\) \* \(/);
+    expect(products).toHaveLength(2);
+    for (const product of products) {
+      expect(product).toMatch(/\) as Uint<192>;$/);
+    }
+    expect(linesMatching(/\bUint128_verifyMul\(/)).toHaveLength(2);
   });
 
   it('should contain no if or for statement', () => {
