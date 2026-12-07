@@ -11,15 +11,17 @@ pragma language_version >= 0.28.0;
  *
  * Most operations come in two forms:
  *
- * - `toLimbs`, `divRem`, `div`, `rem`, `sqrt`: the circuit works the answer
- *   out. No extra argument, 13 to 35 times the rows of the matching check.
+ * - `toLimbs`, `divRem`, `div`, `sqrt`: the circuit works the answer out. No
+ *   extra argument, 13 to 39 times the rows of the matching check.
  * - `verifyLimbs`, `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller
  *   passes the answer and the circuit checks it. Cheap. The caller computes
  *   the answer off-chain and passes it as a circuit argument or reads it
  *   from a witness it declares.
  *
  * `mulChecked` returns a `Uint<128>` and fails on overflow. It is cheap as it
- * is and has no `verify` form. The full 256-bit product belongs to `Uint256`.
+ * is and has no `verify` form. A product that may exceed `2^128 - 1` is out of
+ * this module's scope. `rem` has no `verify` form either: a remainder is
+ * checked through `verifyDivRem`, which needs the quotient too.
  *
  * ```compact
  * import "../math/Uint128" prefix Uint128_;
@@ -43,7 +45,8 @@ pragma language_version >= 0.28.0;
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
  *   with the module's own message, except a quotient above the true one in
- *   `verifyDiv`, which fails the compiler's cast.
+ *   `verifyDiv`, which fails the compiler's cast when it or `b` is below
+ *   `2^64`.
  * - A zero divisor fails every division circuit.
  * - `mulChecked` fails on overflow: with `Uint128: multiplication overflow`
  *   when both factors are at or above `2^64`, with the compiler's cast error
