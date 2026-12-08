@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add `ShieldedAccessControl.revokeRoleByNullifier(caller, roleNullifier, secretBlinding)`: an admin of the nullifier's role revokes a grant without its `accountCommitment`. `_revokeRoleByNullifier(roleNullifier)` is the unauthenticated form. An admin of a role can revoke every holder of it (#1373)
+
+### Changed (breaking)
+
+- `ShieldedAccessControl._grantedRoleNullifiers` is a `Map<RoleNullifier, RoleIdentifier>` holding each granted pairing's role, so the ledger layout changes and `_grantRole` publishes the role beside the nullifier (#1373)
+
 ### Fixed
 
 - `FungibleToken._update` writes nothing when `value` is zero, so a zero-value `transfer`, `transferFrom`, `_mint` or `_burn` no longer inserts empty balance entries that invalidate pending transfers (#1373)

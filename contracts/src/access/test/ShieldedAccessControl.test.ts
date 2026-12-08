@@ -155,8 +155,29 @@ const ADMIN_ROLE_COMMITMENT = buildRoleCommitmentHash(
 const ADMIN_ROLE_NULLIFIER = buildNullifierHash(ADMIN_ROLE_COMMITMENT);
 
 const OP1_ROLE_COMMITMENT = buildRoleCommitmentHash(ROLE_OP1, OP1_ACCOUNT_ID);
+const OP1_ROLE_NULLIFIER = buildNullifierHash(OP1_ROLE_COMMITMENT);
+const OP2_ROLE_NULLIFIER = buildNullifierHash(
+  buildRoleCommitmentHash(ROLE_OP2, OP2_ACCOUNT_ID),
+);
+const OP3_ROLE_NULLIFIER = buildNullifierHash(
+  buildRoleCommitmentHash(ROLE_OP3, OP3_ACCOUNT_ID),
+);
+const NEVER_GRANTED_NULLIFIER = buildNullifierHash(
+  buildRoleCommitmentHash(ROLE_NONEXISTENT, UNAUTHORIZED_ACCOUNT_ID),
+);
 
 let contract: ShieldedAccessControlSimulator;
+
+const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+
+/** `_grantedRoleNullifiers` as sorted `[nullifier, role]` hex pairs. */
+const grantedNullifiers = async (): Promise<[string, string][]> =>
+  [
+    ...(await contract.getPublicState())
+      .ShieldedAccessControl__grantedRoleNullifiers,
+  ]
+    .map(([nullifier, role]): [string, string] => [hex(nullifier), hex(role)])
+    .sort();
 
 describe('ShieldedAccessControl', () => {
   describe('when not initialized', () => {
@@ -175,6 +196,8 @@ describe('ShieldedAccessControl', () => {
       ['renounceRole', [ADMIN, ROLE_ADMIN, ADMIN_ACCOUNT_ID, BLINDING]],
       ['_grantRole', [ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
       ['_revokeRole', [ROLE_ADMIN, ADMIN_ACCOUNT_ID]],
+      ['revokeRoleByNullifier', [ADMIN, ADMIN_ROLE_NULLIFIER, BLINDING]],
+      ['_revokeRoleByNullifier', [ADMIN_ROLE_NULLIFIER]],
       ['_setRoleAdmin', [ROLE_ADMIN, ROLE_ADMIN]],
     ];
 
@@ -796,6 +819,28 @@ describe('ShieldedAccessControl', () => {
         expect(rootAfterSecond).toEqual(rootAfterFirst);
       });
 
+      it('should map the nullifier to its role on a first grant', async () => {
+        expect(await grantedNullifiers()).toStrictEqual([]);
+
+        await contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
+
+        expect(await grantedNullifiers()).toStrictEqual([
+          [hex(ADMIN_ROLE_NULLIFIER), hex(ROLE_ADMIN)],
+        ]);
+      });
+
+      it('should leave the nullifier map unchanged on a repeated grant', async () => {
+        await contract._grantRole(ROLE_OP1, OP1_ACCOUNT_ID);
+        const afterFirst = await grantedNullifiers();
+
+        await contract._grantRole(ROLE_OP1, OP1_ACCOUNT_ID);
+
+        expect(afterFirst).toStrictEqual([
+          [hex(OP1_ROLE_NULLIFIER), hex(ROLE_OP1)],
+        ]);
+        expect(await grantedNullifiers()).toStrictEqual(afterFirst);
+      });
+
       it('should consume one slot per distinct pairing under repeated grants', async () => {
         const slotsBefore = (
           await contract.getPublicState()
@@ -1146,6 +1191,190 @@ describe('ShieldedAccessControl', () => {
         expect(
           await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
         ).toBe(true);
+      });
+    });
+
+    describe('revokeRoleByNullifier', () => {
+      // ROLE_OP1 administers ROLE_OP2. OP1's account also holds ROLE_OP3.
+      beforeEach(async () => {
+        await contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
+        await contract._setRoleAdmin(ROLE_OP2, ROLE_OP1);
+        await contract._grantRole(ROLE_OP1, OP1_ACCOUNT_ID);
+        await contract._grantRole(ROLE_OP2, OP2_ACCOUNT_ID);
+        await contract._grantRole(ROLE_OP3, OP3_ACCOUNT_ID);
+        await contract._grantRole(ROLE_OP3, OP1_ACCOUNT_ID);
+      });
+
+      describe('should fail', () => {
+        it('when caller does not have admin role', async () => {
+          await expect(
+            contract.revokeRoleByNullifier(
+              UNAUTHORIZED,
+              OP1_ROLE_NULLIFIER,
+              BLINDING,
+            ),
+          ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
+        });
+
+        it('when caller holds the role but not its admin role', async () => {
+          await expect(
+            contract.revokeRoleByNullifier(
+              OPERATOR_2,
+              OP2_ROLE_NULLIFIER,
+              BLINDING,
+            ),
+          ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
+        });
+
+        it('when a custom admin revokes a nullifier of another role', async () => {
+          await expect(
+            contract.revokeRoleByNullifier(
+              OPERATOR_1,
+              OP3_ROLE_NULLIFIER,
+              BLINDING,
+            ),
+          ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
+        });
+
+        it('when a custom admin revokes a DEFAULT_ADMIN_ROLE nullifier', async () => {
+          await expect(
+            contract.revokeRoleByNullifier(
+              OPERATOR_1,
+              ADMIN_ROLE_NULLIFIER,
+              BLINDING,
+            ),
+          ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
+        });
+
+        it('when the nullifier was never granted', async () => {
+          await expect(
+            contract.revokeRoleByNullifier(
+              ADMIN,
+              NEVER_GRANTED_NULLIFIER,
+              BLINDING,
+            ),
+          ).rejects.toThrow('ShieldedAccessControl: role was never granted');
+        });
+
+        it('when the nullifier is already revoked', async () => {
+          await contract.revokeRoleByNullifier(
+            ADMIN,
+            OP1_ROLE_NULLIFIER,
+            BLINDING,
+          );
+          await expect(
+            contract.revokeRoleByNullifier(ADMIN, OP1_ROLE_NULLIFIER, BLINDING),
+          ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
+        });
+
+        it('when the pairing was revoked by its commitment', async () => {
+          await contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING);
+          await expect(
+            contract.revokeRoleByNullifier(ADMIN, OP1_ROLE_NULLIFIER, BLINDING),
+          ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
+        });
+      });
+
+      describe('should succeed', () => {
+        it('when caller has admin role', async () => {
+          await contract.revokeRoleByNullifier(
+            ADMIN,
+            OP1_ROLE_NULLIFIER,
+            BLINDING,
+          );
+          expect(
+            await contract.canProveRole(OPERATOR_1, ROLE_OP1, BLINDING),
+          ).toBe(false);
+        });
+
+        it('when caller has custom admin role', async () => {
+          await contract.revokeRoleByNullifier(
+            OPERATOR_1,
+            OP2_ROLE_NULLIFIER,
+            BLINDING,
+          );
+          expect(
+            await contract.canProveRole(OPERATOR_2, ROLE_OP2, BLINDING),
+          ).toBe(false);
+        });
+      });
+
+      describe('after revoking by nullifier', () => {
+        beforeEach(async () => {
+          await contract.revokeRoleByNullifier(
+            ADMIN,
+            OP1_ROLE_NULLIFIER,
+            BLINDING,
+          );
+        });
+
+        it('should not re-grant the pairing', async () => {
+          await expect(
+            contract.grantRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
+          ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
+        });
+
+        it('should not revoke the pairing again by its commitment', async () => {
+          await expect(
+            contract.revokeRole(ADMIN, ROLE_OP1, OP1_ACCOUNT_ID, BLINDING),
+          ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
+        });
+
+        it('should keep other roles held under the same commitment', async () => {
+          await contract.assertOnlyRole(OPERATOR_1, ROLE_OP3, BLINDING);
+        });
+
+        it('should keep the nullifier mapped to its role', async () => {
+          const state = await contract.getPublicState();
+          expect(
+            state.ShieldedAccessControl__roleCommitmentNullifiers.member(
+              OP1_ROLE_NULLIFIER,
+            ),
+          ).toBe(true);
+          expect(
+            hex(
+              state.ShieldedAccessControl__grantedRoleNullifiers.lookup(
+                OP1_ROLE_NULLIFIER,
+              ),
+            ),
+          ).toBe(hex(ROLE_OP1));
+        });
+      });
+    });
+
+    describe('_revokeRoleByNullifier', () => {
+      beforeEach(async () => {
+        await contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
+      });
+
+      it('should insert nullifier into set', async () => {
+        await contract._revokeRoleByNullifier(ADMIN_ROLE_NULLIFIER);
+
+        const nullifiers = (await contract.getPublicState())
+          .ShieldedAccessControl__roleCommitmentNullifiers;
+        expect(nullifiers.size()).toBe(1n);
+        expect(nullifiers.member(ADMIN_ROLE_NULLIFIER)).toBe(true);
+        expect(await contract.canProveRole(ADMIN, ROLE_ADMIN, BLINDING)).toBe(
+          false,
+        );
+      });
+
+      it('should throw when re-revoking', async () => {
+        await contract._revokeRoleByNullifier(ADMIN_ROLE_NULLIFIER);
+        await expect(
+          contract._revokeRoleByNullifier(ADMIN_ROLE_NULLIFIER),
+        ).rejects.toThrow('ShieldedAccessControl: role is already revoked');
+      });
+
+      it('should throw when revoking a nullifier that was never granted', async () => {
+        await expect(
+          contract._revokeRoleByNullifier(NEVER_GRANTED_NULLIFIER),
+        ).rejects.toThrow('ShieldedAccessControl: role was never granted');
+        expect(
+          (
+            await contract.getPublicState()
+          ).ShieldedAccessControl__roleCommitmentNullifiers.size(),
+        ).toBe(0n);
       });
     });
 
@@ -1551,6 +1780,69 @@ describe('ShieldedAccessControl', () => {
         expect(
           await contract.canProveRole(ADMIN, ROLE_ADMIN, NEW_BLINDING),
         ).toBe(true);
+      });
+    });
+
+    // ADMIN and OTHER_ADMIN are default admins. Whoever holds ADMIN's key and
+    // blinding grants the admin role to a second commitment of ADMIN's account.
+    describe('when a compromised admin grants itself a second commitment', () => {
+      const SECOND_ADMIN_COMMITMENT = buildAccountCommitment(
+        ADMIN_ACCOUNT,
+        NEW_BLINDING,
+      );
+
+      /** Nullifiers the attacker's grant added, read from the ledger alone. */
+      let published: [string, string][];
+
+      beforeEach(async () => {
+        await contract._grantRole(ROLE_ADMIN, ADMIN_ACCOUNT_ID);
+        await contract._grantRole(ROLE_ADMIN, OTHER_ADMIN_ACCOUNT_ID);
+        const before = new Set(
+          (await grantedNullifiers()).map(([nullifier]) => nullifier),
+        );
+        await contract.grantRole(
+          ADMIN,
+          ROLE_ADMIN,
+          SECOND_ADMIN_COMMITMENT,
+          BLINDING,
+        );
+        published = (await grantedNullifiers()).filter(
+          ([nullifier]) => !before.has(nullifier),
+        );
+      });
+
+      it('should keep the second commitment after the first is revoked', async () => {
+        await contract.revokeRole(
+          OTHER_ADMIN,
+          ROLE_ADMIN,
+          ADMIN_ACCOUNT_ID,
+          BLINDING,
+        );
+
+        await contract.assertOnlyRole(ADMIN, ROLE_ADMIN, NEW_BLINDING);
+      });
+
+      it('should let another admin revoke the second commitment by the nullifier its grant published', async () => {
+        expect(published.map(([, role]) => role)).toStrictEqual([
+          hex(ROLE_ADMIN),
+        ]);
+        await contract.revokeRole(
+          OTHER_ADMIN,
+          ROLE_ADMIN,
+          ADMIN_ACCOUNT_ID,
+          BLINDING,
+        );
+
+        await contract.revokeRoleByNullifier(
+          OTHER_ADMIN,
+          Buffer.from(published[0][0], 'hex'),
+          BLINDING,
+        );
+
+        await expect(
+          contract.assertOnlyRole(ADMIN, ROLE_ADMIN, NEW_BLINDING),
+        ).rejects.toThrow('ShieldedAccessControl: unauthorized account');
+        await contract.assertOnlyRole(OTHER_ADMIN, ROLE_ADMIN, BLINDING);
       });
     });
 
