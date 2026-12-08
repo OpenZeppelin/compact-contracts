@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed (breaking)
+
+- `CustodialConfidentialNoteFungibleToken`: adds the exported fields `_blockRevisions` (per nullifier), `_auditorRevision` and `_ownerRevision`, which `block` and `unblock`, `addAuditor` and `removeAuditor`, and `transferOwnership` each advance by one. The layout changes: `_noteSalt` moves from `[1, 0]` to `[0, 1]`, `_blockRevisions` and `_auditorRevision` take `[0, 2]` and `[0, 3]`, and `_ownerRevision` takes `[1, 0]`. Every other slot keeps its index. Fresh deploys only. (#1338)
+
+### Fixed
+
+- `CustodialConfidentialNoteFungibleToken`: a proved `block`, `unblock`, `addAuditor`, `removeAuditor` or `transferOwnership` that is held back is rejected once a call on the same revision lands: a `block` or `unblock` of the same note, any `addAuditor` or `removeAuditor`, or any `transferOwnership`. It used to land whenever the values it read matched again, for example after a fresh `block` and `unblock` of the same note, or a handover away and back to the same issuer. (#1338)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added
