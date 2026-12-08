@@ -88,11 +88,15 @@ module Ecdsa {
   /**
    * @description Verifies `sig` over `msgHash` under `pk`, accepting only the
    * low-s encoding. Reports the result instead of asserting, so a caller can
-   * fold it into a count or a threshold. The one exception is the identity
-   * point as `pk`: since toolchain 0.35.0 the standard library's
-   * `secp256k1EcdsaVerify` fails the circuit on it instead of returning false.
+   * fold it into a count or a threshold. Returns false, without failing the
+   * circuit, for a zero `r` or `s` and for inputs whose verification point is
+   * the identity (`z*G + r*pk = O`, with `z` the digest as a scalar).
    *
-   * @constraints k=16, rows=50859
+   * @notice An identity `pk` still fails the circuit inside the standard
+   * library's `secp256k1EcdsaVerify` (since toolchain 0.35.0), unless one of the
+   * cases above already returns false.
+   *
+   * @constraints k=17, rows=86534
    *
    * @param {Bytes<32>} msgHash - The digest that was signed.
    * @param {Secp256k1EcdsaSignature} sig - The signature over `msgHash`.
@@ -104,10 +108,42 @@ module Ecdsa {
     sig: Secp256k1EcdsaSignature,
     pk: Secp256k1Point
   ): Boolean {
-    // TODO: inline into the return once a guarded stdlib verify compiles.
-    // Short-circuiting `&&` puts it behind a guard, which trips an internal
-    // error in the compiler's missing-guard-workarounds pass.
-    const verified = secp256k1EcdsaVerify(msgHash, sig, pk);
-    return isLowS(sig.s) && verified;
+    const z = digestToScalar(msgHash);
+    const isZeroR = sig.r == default<Secp256k1Scalar>;
+    const isZeroS = sig.s == default<Secp256k1Scalar>;
+    const isIdentityPoint =
+      ecAdd(ecMulGenerator(z), ecMul(pk, sig.r)) == default<Secp256k1Point>;
+    const isMalformed = isZeroR || isZeroS || isIdentityPoint;
+    const isLow = isLowS(sig.s);
+    // A malformed input would fail the stdlib verify, so it gets a fixed triple
+    // whose verification point is (2^248 + 1)*G.
+    const one = 1 as Bytes<32>;
+    const oneScalar = one as Secp256k1Scalar;
+    const safeHash = isMalformed ? one : msgHash;
+    const safeSig = Secp256k1EcdsaSignature {
+      r: isMalformed ? oneScalar : sig.r,
+      s: isMalformed ? oneScalar : sig.s
+    };
+    const safePk = isMalformed ? ecMulGenerator(oneScalar) : pk;
+    // TODO: revisit once a guarded stdlib verify compiles. Behind `&&` the call
+    // trips an internal error in the compiler's missing-guard-workarounds pass.
+    const verified = secp256k1EcdsaVerify(safeHash, safeSig, safePk);
+    return !isMalformed && isLow && verified;
+  }
+
+  /**
+   * @description Reads a digest as the scalar `z` that `secp256k1EcdsaVerify`
+   * uses: big-endian, reduced mod `n`.
+   *
+   * @param {Bytes<32>} msgHash - The digest.
+   * @returns {Secp256k1Scalar} The digest as a scalar.
+   */
+  pure circuit digestToScalar(msgHash: Bytes<32>): Secp256k1Scalar {
+    const v = msgHash as Vector<32, Uint<8>>;
+    return Bytes[v[31], v[30], v[29], v[28], v[27], v[26], v[25], v[24],
+                 v[23], v[22], v[21], v[20], v[19], v[18], v[17], v[16],
+                 v[15], v[14], v[13], v[12], v[11], v[10], v[9],  v[8],
+                 v[7],  v[6],  v[5],  v[4],  v[3],  v[2],  v[1],  v[0]]
+           as Secp256k1Scalar;
   }
 }
