@@ -292,6 +292,12 @@ module NativeShieldedTokenCore {
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-sent coins by scanning the chain.
    *
+   * @notice The refund coin of a partial burn follows from `coin`, `amount` and
+   * `refundTo`. Whoever knows all three can send `refundTo` a coin with the
+   * same commitment first, and the ledger rejects the burn as a duplicate. That
+   * costs them a real coin of the refund value, which `refundTo` can spend. A
+   * burn of another amount has a different commitment.
+   *
    * @constraints k=16, rows=44589
    *
    * Requirements:

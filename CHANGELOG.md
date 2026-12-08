@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- `ZOwnableNativeShieldedToken.burn` takes `amount` as `Uint<128>`, the width of a coin value and of `_burn` (#1358)
+
+### Fixed
+
+- The `_burn` notes in the native shielded token modules say a partial burn's refund commitment is predictable and can be created first (#1358)
+- The `_mintToSelf` / `_burnFromSelf` notes say a coin record in public ledger state shows self-burn amounts (#1358)
+- `NativeShieldedTokenFamilyPublicSupply`: the privacy notice says a counted burn shows its domain as well as its amount (#1358)
+- The supply extensions and `NativeShieldedTokenDerivedNonce` no longer call a bare burn amount-private without condition, and the derived-nonce griefing notice covers ordinary transfers (#1358)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added

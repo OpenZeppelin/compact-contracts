@@ -48,12 +48,16 @@ pragma language_version >= 0.28.0;
  *
  * @notice Privacy trade-off (read before composing): composing this extension
  * makes contract-mediated BURN amounts PUBLIC. The bare family's `_burn` /
- * `_burnFromSelf` are amount-private (their coin operations emit only
- * commitments and nullifiers, never the value; the `disclose()` wrappers they
- * require are compiler permission markers, not disclosure sinks). The
- * `_addBurned` write here is what puts the burned amount into the public
- * transcript. Compose this only when on-chain auditability is worth more than
- * burn-amount privacy.
+ * `_burnFromSelf` publish no amount (their coin operations emit only
+ * commitments and nullifiers; the `disclose()` wrappers they require are
+ * compiler permission markers). The amount stays private only while the
+ * observer does not know the coin. A contract-held coin minted with a public
+ * nonce (`_deriveNonce()`) can be followed to its change commitment, and the
+ * burned amount found by trying values. The `_addBurned` write here is what
+ * puts the burned amount into the public transcript. Each counted burn also
+ * publishes its `domain`, so which token type was burned. A bare family burn
+ * publishes neither. Compose this only when on-chain auditability is worth
+ * more than burn-amount privacy.
  *
  * @dev Mint amounts are already public via the protocol's `shieldedMints`
  * effect, so `_addMinted` adds accounting, not disclosure. See
