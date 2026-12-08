@@ -83,7 +83,8 @@ pragma language_version >= 0.28.0;
  * contract fixes the signer count `n` at `initialize`. Import one width per
  * contract: two widths share one signer registry, see
  * `Secp256k1EcdsaMultisig`. `NativeShieldedStatelessTreasuryExample` fixes
- * 2-of-3. The `@constraints` tag on `execute` is measured at `t = 2`.
+ * 2-of-3. The `@constraints` tags on `execute` and `rotateEpoch` are
+ * measured at `t = 2`.
  *
  * @dev Compatibility:
  * The wire format the signers implement is the EIP-712 domain
@@ -468,7 +469,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * and takes that output's `mt_index`. Coin plus index is the
    * `QualifiedShieldedCoinInfo` `execute` spends.
    *
-   * @constraints k=13, rows=5898
+   * @constraints k=16, rows=48653
    *
    * @dev Constant shape:
    * One sealed read and one prepend, no branch on the ledger, so two deposits
@@ -605,7 +606,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * @notice `to` must be a `ShieldedUser`. A contract-addressed coin would be
    * unclaimable, making the transaction malformed.
    *
-   * @constraints k=18, rows=131823
+   * @constraints k=18, rows=146786
    *
    * Requirements:
    *
@@ -678,6 +679,8 @@ module NativeShieldedStatelessTreasury<#t> {
    * @description Sets `_epoch` to `newEpoch` and advances `_rotations`,
    * authorized by threshold signatures. Every `Execute` approval signed
    * before it lands is void.
+   *
+   * @constraints k=17, rows=106844
    *
    * Requirements:
    *
