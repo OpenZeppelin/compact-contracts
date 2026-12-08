@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- `FungibleToken._update` writes nothing when `value` is zero, so a zero-value `transfer`, `transferFrom`, `_mint` or `_burn` no longer inserts empty balance entries that invalidate pending transfers (#1373)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added
