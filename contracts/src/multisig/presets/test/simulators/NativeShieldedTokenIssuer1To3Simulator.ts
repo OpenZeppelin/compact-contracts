@@ -96,3 +96,7 @@ export function calculateSignerId(
 ): Uint8Array {
   return pureCircuits._calculateSignerId(pk, salt);
 }
+
+export function calculateCoinNonce(signatures: EcdsaSignature[]): Uint8Array {
+  return pureCircuits._calculateCoinNonce(signatures);
+}

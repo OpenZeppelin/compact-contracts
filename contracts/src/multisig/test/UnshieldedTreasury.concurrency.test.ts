@@ -150,5 +150,81 @@ describe.skipIf(isLiveBackend())('UnshieldedTreasury: concurrency', () => {
       }
       expect(await balance(harness, COLOR)).toBe(AMOUNT - SEND);
     });
+
+    it('is rejected by a non-zero deposit of its color', async () => {
+      const verdict = await race(
+        harness,
+        deposit(COLOR, 1n),
+        deposit(COLOR, AMOUNT),
+      );
+
+      expect(verdict.outcome).toBe('second-rejected');
+      if (verdict.outcome === 'second-rejected') {
+        expect(verdict.reason).toMatch(PINNED_READ_DIVERGED);
+      }
+      expect(await balance(harness, COLOR)).toBe(AMOUNT + 1n);
+    });
+
+    it('survives a zero-value deposit of its color', async () => {
+      const verdict = await race(
+        harness,
+        deposit(COLOR, 0n),
+        deposit(COLOR, AMOUNT),
+      );
+
+      expect(verdict.outcome).toBe('both-landed');
+      expect(await balance(harness, COLOR)).toBe(2n * AMOUNT);
+    });
+
+    it('survives a deposit of another color', async () => {
+      const verdict = await race(
+        harness,
+        deposit(OTHER_COLOR, AMOUNT),
+        deposit(COLOR, AMOUNT),
+      );
+
+      expect(verdict.outcome).toBe('both-landed');
+      expect(await balance(harness, COLOR)).toBe(2n * AMOUNT);
+      expect(await balance(harness, OTHER_COLOR)).toBe(AMOUNT);
+    });
+
+    it('lands once rebuilt on the new state', async () => {
+      const lost = deposit(COLOR, AMOUNT);
+      const verdict = await race(harness, deposit(COLOR, 1n), lost);
+      expect(verdict.outcome).toBe('second-rejected');
+      expect(await balance(harness, COLOR)).toBe(AMOUNT + 1n);
+
+      await harness.apply(lost);
+
+      expect(await balance(harness, COLOR)).toBe(2n * AMOUNT + 1n);
+    });
+
+    it('is rejected by the first deposit of its color', async () => {
+      const verdict = await race(
+        harness,
+        deposit(OTHER_COLOR, AMOUNT),
+        deposit(OTHER_COLOR, AMOUNT),
+      );
+
+      expect(verdict.outcome).toBe('second-rejected');
+      if (verdict.outcome === 'second-rejected') {
+        expect(verdict.reason).toMatch(PINNED_READ_DIVERGED);
+      }
+      expect(await balance(harness, OTHER_COLOR)).toBe(AMOUNT);
+    });
+
+    it('is rejected by a zero-value deposit of a color the treasury has not held', async () => {
+      const verdict = await race(
+        harness,
+        deposit(OTHER_COLOR, 0n),
+        deposit(OTHER_COLOR, AMOUNT),
+      );
+
+      expect(verdict.outcome).toBe('second-rejected');
+      if (verdict.outcome === 'second-rejected') {
+        expect(verdict.reason).toMatch(PINNED_READ_DIVERGED);
+      }
+      expect(await balance(harness, OTHER_COLOR)).toBe(0n);
+    });
   });
 });

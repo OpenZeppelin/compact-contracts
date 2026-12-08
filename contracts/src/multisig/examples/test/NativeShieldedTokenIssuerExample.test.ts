@@ -125,7 +125,6 @@ describe('NativeShieldedTokenIssuerExample', () => {
         }),
       ),
     );
-    expect(state._derivedNonceCounter).toStrictEqual(0n);
     expect(state._instanceSalt).toStrictEqual(INSTANCE_SALT);
     expect(state._signerCount).toStrictEqual(3n);
     expect(state._threshold).toStrictEqual(2n);

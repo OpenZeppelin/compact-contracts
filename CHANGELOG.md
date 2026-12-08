@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed (breaking)
+
+- `NativeShieldedTokenIssuer`: `mint` and `mintToSelf` take the coin nonce from `Prf.evaluate` over the submitted signatures instead of `NativeShieldedTokenDerivedNonce`, so a minted coin cannot be rebuilt from public state. Keep the signatures: the pure `_calculateCoinNonce(signatures)` recomputes the nonce. `_derivedNonceCounter` is removed, so the ledger layout changes. Circuit signatures and EIP-712 types are unchanged. At `t = 2`, `mint` grows from k=17 to k=18 (129,404 rows) and `mintToSelf` stays at k=17 (128,655 rows). (#1352)
+
+### Fixed
+
+- `NativeShieldedTokenIssuer`: a holder cannot block an approved `mint`, `mintToSelf` or partial `burnFromSelf` by creating its coin commitment first, since coin nonces are secret. A holder who has seen the approval, or the `BurnFromSelf` message of a partial `burnFromSelf`, still can. (#1352)
+- `UnshieldedTreasury._deposit`: the concurrency warning covers pending deposits of the same color as well as pending sends. (#1352)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added
