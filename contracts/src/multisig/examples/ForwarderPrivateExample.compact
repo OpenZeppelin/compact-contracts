@@ -19,6 +19,13 @@ pragma language_version >= 0.28.0;
  * @notice Each forwarder is bound to a single parent at deploy. To
  * change the parent, deploy a new forwarder; the old one remains
  * functional for outstanding coins until drained.
+ *
+ * @warning One coin pool per address. `drain` spends any shielded coin this
+ * contract owns. Do not add a module that holds shielded coins to this
+ * contract.
+ *
+ * @notice See the `ForwarderPrivate` module notices for the encryption key a
+ * drain needs and for how a depositor can block a drain.
  */
 
 import CompactStandardLibrary;
@@ -51,11 +58,11 @@ export circuit deposit(coin: ShieldedCoinInfo): [] {
 }
 
 /**
- * @description Spends a previously-deposited shielded coin to the parent,
+ * @description Spends a shielded coin this contract owns to the parent,
  * a coin public key. The caller proves knowledge of `(parent, opSecret)`
  * matching the stored commitment; the coin is sent as a shielded note, so the
  * parent stays hidden from anyone who holds no deposited coin (see the
- * `ForwarderPrivate` module notice). If the input coin's value exceeds `value`,
+ * `ForwarderPrivate` module notices). If the input coin's value exceeds `value`,
  * change is re-emitted back to the contract for future drains.
  *
  * The parent is a `ZswapCoinPublicKey`, never a `ContractAddress`: a shielded
