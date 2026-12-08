@@ -51,11 +51,15 @@ pragma language_version >= 0.28.0;
  *
  * @notice Privacy:
  * - `assertAllowed` publishes one recognized root. The account, the leaf and
- *   its position stay private. The anonymity set is the live leaves under
- *   that root.
+ *   its position stay private. The anonymity set is the leaves under that
+ *   root, so an older root means a smaller set, and a root with one leaf names
+ *   its member. Checks that reuse a path publish the same root and can be
+ *   linked.
  * - `_allow` publishes the leaf, so the list size and each addition are
  *   public.
  * - `_disallow` publishes the root it proved against, the leaf and its index.
+ * - `_revisions` counts the additions and removals of each leaf. Both are
+ *   already public.
  * - Leaves are unsalted. `leafOf` is a public function of the account:
  *   whoever holds a candidate account tests it against `_members` and sees
  *   when it was added or removed. The list hides which member acts, not who
@@ -70,6 +74,8 @@ pragma language_version >= 0.28.0;
  *   the only live position and one `_disallow` removes the account.
  * - `_disallow` tombstones the slot its proven path leads to, then resets the
  *   root history: every path built before the removal stops verifying.
+ * - Roots stay recognized until the next `_disallow`. To retire the roots of
+ *   a small list, remove any account, for instance a placeholder added for it.
  * - `assertAllowed` accepts a non-canonical account as its canonical form. A
  *   composer that stores or commits the raw value must reject a non-canonical
  *   account first.
@@ -77,14 +83,18 @@ pragma language_version >= 0.28.0;
  * @notice Concurrency:
  * - `assertAllowed` pins "root in history". It survives a later `_allow` and
  *   fails after any `_disallow`.
- * - `_allow` conflicts only with an `_allow` of the same account.
+ * - `_allow` conflicts only with an `_allow` or `_disallow` of the same
+ *   account that lands before it.
  * - `_disallow` aborts every in-flight `assertAllowed` and every other
  *   `_disallow`.
- * - An `_allow` in flight when another `_allow` of the same account lands is
- *   rejected, and can land after a later `_disallow` of that account. The
- *   administrator lets a rejected `_allow` expire before removing the account.
+ * - `_allow` and `_disallow` read and advance the account's revision. A call
+ *   proved against an older revision of that account never lands.
  *
  * @notice Composition:
+ * - A contract holds one list per `depth`. Modules that import
+ *   `AllowlistPrivate<depth>` share `_allowed`, `_members` and `_revisions`,
+ *   so a grant through one passes the check of the other. Do not compose two
+ *   separately administered lists at one depth.
  * - Call `assertAllowed` once per account the policy covers. Each call takes
  *   one path and publishes one root.
  * - For a token: `mint` checks the recipient, `transfer` the spender, and the
@@ -95,7 +105,8 @@ pragma language_version >= 0.28.0;
  *
  * @notice Client-side duties:
  * - Fetch the path of `leafOf(account)` from `_allowed` right before proving,
- *   and fetch it again after any removal.
+ *   also after an addition: the newest root has the largest anonymity set.
+ *   After a removal the old path stops verifying.
  * - `isAllowed` has no circuit: a Boolean query would disclose the leaf. Off
  *   chain, `_members.member(leafOf(account))` answers it.
  *
@@ -103,6 +114,7 @@ pragma language_version >= 0.28.0;
  * - A tombstoned slot is never reused, so lifetime additions are capped at
  *   `2^depth`.
  * - On a full tree, every `_allow` fails at the tree insert.
+ * - `_revisions` keeps one entry per account ever allowed.
  * - A removed member keeps its assets. Under a spender check they cannot move
  *   until the account is allowed again or an administrator moves them.
  *
@@ -144,6 +156,13 @@ module AllowlistPrivate<#depth> {
   export ledger _members: Set<Bytes<32>>;
 
   /**
+   * @description How many times each account was allowed or removed. A removed
+   * account keeps its entry.
+   * @type {Map<Bytes<32>, Uint<64>>} _revisions - The revision per leaf.
+   */
+  export ledger _revisions: Map<Bytes<32>, Uint<64>>;
+
+  /**
    * @description The leaf `account` occupies in `_allowed`.
    *
    * @constraints k=13, rows=3973
@@ -165,6 +184,16 @@ module AllowlistPrivate<#depth> {
     return merkleTreePathRoot<depth, Bytes<32>>(
       MerkleTreePath<depth, Bytes<32>> { leaf: leaf, path: path }
     );
+  }
+
+  /**
+   * @description Advances the revision of `leaf`.
+   */
+  circuit bumpRevision(leaf: Bytes<32>): [] {
+    // The read is the guard: the proof carries the revision it read, so the
+    // call cannot land once that revision has moved.
+    const revision = _revisions.member(leaf) ? _revisions.lookup(leaf) : 0;
+    _revisions.insert(leaf, (revision + 1) as Uint<64>);
   }
 
   /**
@@ -194,7 +223,7 @@ module AllowlistPrivate<#depth> {
   /**
    * @description Adds `account` to the list.
    *
-   * @constraints k=13, rows=5952
+   * @constraints k=13, rows=6020
    *
    * @warning No authorization:
    * The composer gates who may call this.
@@ -213,6 +242,7 @@ module AllowlistPrivate<#depth> {
     const leaf = leafOf(account);
     assert(!_members.member(disclose(leaf)),
            "AllowlistPrivate: account already allowed");
+    bumpRevision(disclose(leaf));
     _members.insert(disclose(leaf));
     _allowed.insert(disclose(leaf));
   }
@@ -221,7 +251,7 @@ module AllowlistPrivate<#depth> {
    * @description Removes `account` from the list. The slot is derived from
    * the proven path, so only the account's live leaf is cleared.
    *
-   * @constraints k=14, rows=9441
+   * @constraints k=14, rows=9509
    *
    * @warning No authorization:
    * The composer gates who may call this.
@@ -252,5 +282,6 @@ module AllowlistPrivate<#depth> {
     _allowed.insertIndexDefault(disclose(index));
     _allowed.resetHistory();
     _members.remove(disclose(leaf));
+    bumpRevision(disclose(leaf));
   }
 }

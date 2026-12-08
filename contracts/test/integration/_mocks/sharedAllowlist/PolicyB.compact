@@ -1,0 +1,27 @@
+// TEST-ONLY. A policy module over `AllowlistPrivate<32>`, ungated. Paired with
+// PolicyA (same directory) so a composing contract shows whether the two
+// imports share one list.
+pragma language_version >= 0.28.0;
+
+module PolicyB {
+  import CompactStandardLibrary;
+  import "../../../../src/security/AllowlistPrivate"<32> prefix List_;
+
+  export circuit allowB(account: Either<Bytes<32>, ContractAddress>): [] {
+    List__allow(account);
+  }
+
+  export circuit disallowB(
+    account: Either<Bytes<32>, ContractAddress>,
+    path: Vector<32, MerkleTreePathEntry>,
+  ): [] {
+    List__disallow(account, path);
+  }
+
+  export circuit checkB(
+    account: Either<Bytes<32>, ContractAddress>,
+    path: Vector<32, MerkleTreePathEntry>,
+  ): [] {
+    List_assertAllowed(account, path);
+  }
+}

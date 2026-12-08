@@ -94,6 +94,13 @@ const SET_SLOT = {
   type: { 'type-name': 'Bytes', length: 32 },
 };
 
+// JSON numbers, so `2^64 - 1` reads back rounded to `2^64`.
+const REVISIONS_SLOT = {
+  storage: 'Map',
+  key: { 'type-name': 'Bytes', length: 32 },
+  value: { 'type-name': 'Uint', maxval: Number((1n << 64n) - 1n) },
+};
+
 /**
  * The composition appends two slots after the core's seven. A client reads
  * the list by those indices, so the core's layout is re-pinned here in full.
@@ -139,9 +146,10 @@ describe.skipIf(isLiveBackend())(
         },
         { name: '_allowed', index: 7, exported: true, ...TREE_SLOT },
         { name: '_members', index: 8, exported: true, ...SET_SLOT },
+        { name: '_revisions', index: 9, exported: true, ...REVISIONS_SLOT },
         {
           name: '_noteSalt',
-          index: 9,
+          index: 10,
           exported: false,
           storage: 'Cell',
           type: { 'type-name': 'Bytes', length: 32 },
@@ -192,7 +200,7 @@ describe.skipIf(isLiveBackend())(
       const exported = ledgerSlots(contractInfo())
         .filter(({ exported }) => exported)
         .map(({ name }) =>
-          name === '_allowed' || name === '_members'
+          ['_allowed', '_members', '_revisions'].includes(name)
             ? `AllowlistPrivate_${name}`
             : `Core_${name}`,
         );
@@ -200,6 +208,7 @@ describe.skipIf(isLiveBackend())(
       const declared: Exhaustive<NameOf<ComposedLedger>> = {
         AllowlistPrivate__allowed: true,
         AllowlistPrivate__members: true,
+        AllowlistPrivate__revisions: true,
         Core__commitments: true,
         Core__issuedNonces: true,
         Core__nullifiers: true,

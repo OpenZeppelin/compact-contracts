@@ -9,9 +9,13 @@
  *
  *   1. `assertAllowed` publishes one recognized root and nothing else, so two
  *      members under one root publish byte-identical transcripts,
- *   2. `_allow` publishes the leaf, `_disallow` the root, the leaf and its
- *      index (the stated leaks), and neither publishes the account,
- *   3. the disclose surface of the source is the reviewed one.
+ *   2. the root shows the list as it was when the path was built: a one-member
+ *      root is computable from that member, and a reused old path publishes
+ *      the same old root until a removal retires it,
+ *   3. `_allow` publishes the leaf, `_disallow` the root, the leaf and its
+ *      index (the stated leaks), both publish the leaf's revisions, and
+ *      neither publishes the account,
+ *   4. the disclose surface of the source is the reviewed one.
  *
  * Leaves are unsalted, so the leaf and the account are linkable by anyone who
  * holds a candidate account. That is a stated leak, not a claim tested here.
@@ -32,6 +36,7 @@ import type {
 import {
   bigIntToValue,
   dummyContractAddress,
+  leafHash,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
@@ -122,7 +127,13 @@ class ListProbe {
   }
 
   check(account: Identifier): Promise<[[], Trace]> {
-    const path = this.pathOf(account);
+    return this.checkWith(account, this.pathOf(account));
+  }
+
+  checkWith(
+    account: Identifier,
+    path: MerkleTreePathEntry[],
+  ): Promise<[[], Trace]> {
     return runOn(this.manager, (ctx) =>
       this.contract.impureCircuits.assertAllowed(ctx, account, path),
     );
@@ -141,7 +152,7 @@ class ListProbe {
     );
   }
 
-  private pathOf(account: Identifier): MerkleTreePathEntry[] {
+  pathOf(account: Identifier): MerkleTreePathEntry[] {
     const path = this.state.AllowlistPrivate__allowed.findPathForLeaf(
       allowlist.leafOf(account),
     );
@@ -206,6 +217,28 @@ const drift = (a: Trace, b: Trace): string[] => {
   const right = bytesIn(b);
   expect(left).toHaveLength(right.length);
   return left.filter((value, i) => value !== right[i]);
+};
+
+/** The hash `_allowed` stores for `leaf`. */
+const treeEntryOf = (leaf: Uint8Array): string =>
+  hex(
+    leafHash({
+      value: [leaf],
+      alignment: [{ tag: 'atom', value: { tag: 'bytes', length: 32 } }],
+    }).value[0],
+  );
+
+/** `_revisions` is ledger field 2. */
+const REVISIONS_FIELD = '02';
+
+/** The value after each `_revisions` access to `leaf`, in transcript order. */
+const revisionOps = (trace: Trace, leaf: Uint8Array): string[] => {
+  const published = bytesIn(trace);
+  return published.flatMap((value, i) =>
+    value === REVISIONS_FIELD && published[i + 1] === hex(leaf)
+      ? [published[i + 2]]
+      : [],
+  );
 };
 
 const sourceOf = (relative: string): string =>
@@ -281,6 +314,66 @@ describe.skipIf(isLiveBackend())(
 );
 
 // ---------------------------------------------------------------------------
+// The age of the root
+// ---------------------------------------------------------------------------
+
+describe.skipIf(isLiveBackend())(
+  'AllowlistPrivate privacy: the age of the root',
+  () => {
+    it('should publish, for a one-member list, the root of a fresh list holding only that member', async () => {
+      const probe = await ListProbe.holding([MEMBERS[0]]);
+      const [, trace] = await probe.check(MEMBERS[0]);
+      const recomputed = (await ListProbe.holding([MEMBERS[0]])).state
+        .AllowlistPrivate__allowed;
+
+      expect(recomputed.firstFree()).toBe(1n);
+      expect(appearsIn(bytesIn(trace), recomputed.root().field)).toBe(true);
+    });
+
+    it('should publish the old root with a path built before a later addition', async () => {
+      const probe = await ListProbe.holding([MEMBERS[0]]);
+      const oldRoot = probe.state.AllowlistPrivate__allowed.root().field;
+      const oldPath = probe.pathOf(MEMBERS[0]);
+      await probe.allow(MEMBERS[1]);
+      const currentRoot = probe.state.AllowlistPrivate__allowed.root().field;
+
+      const [, first] = await probe.checkWith(MEMBERS[0], oldPath);
+      const [, second] = await probe.checkWith(MEMBERS[0], oldPath);
+
+      expect(currentRoot).not.toBe(oldRoot);
+      expect(appearsIn(bytesIn(first), oldRoot)).toBe(true);
+      expect(appearsIn(bytesIn(first), currentRoot)).toBe(false);
+      expect(first).toStrictEqual(second);
+    });
+
+    it('should publish the current root with a path fetched after the addition', async () => {
+      const probe = await ListProbe.holding([MEMBERS[0]]);
+      const oldRoot = probe.state.AllowlistPrivate__allowed.root().field;
+      await probe.allow(MEMBERS[1]);
+      const currentRoot = probe.state.AllowlistPrivate__allowed.root().field;
+
+      const [, trace] = await probe.check(MEMBERS[0]);
+
+      expect(appearsIn(bytesIn(trace), currentRoot)).toBe(true);
+      expect(appearsIn(bytesIn(trace), oldRoot)).toBe(false);
+    });
+
+    it('should retire the old root once a placeholder is allowed and removed', async () => {
+      const placeholder = keyAccount('PLACEHOLDER');
+      const probe = await ListProbe.holding([MEMBERS[0]]);
+      const oldPath = probe.pathOf(MEMBERS[0]);
+      await probe.allow(placeholder);
+      await probe.disallow(placeholder);
+
+      await expect(probe.checkWith(MEMBERS[0], oldPath)).rejects.toThrow(
+        'AllowlistPrivate: account not allowed',
+      );
+      await probe.check(MEMBERS[0]);
+    });
+  },
+);
+
+// ---------------------------------------------------------------------------
 // The stated leaks of the list edits
 // ---------------------------------------------------------------------------
 
@@ -326,6 +419,38 @@ describe.skipIf(isLiveBackend())(
       expect(moved).toContain(leafOne);
       expect(moved).toContain('01');
     });
+
+    it('should move only the leaf and its tree entry between two additions', async () => {
+      const [, atThree] = await (
+        await ListProbe.holding(MEMBERS.slice(0, 3))
+      ).allow(MEMBERS[3]);
+      const [, atFour] = await (
+        await ListProbe.holding(MEMBERS.slice(0, 3))
+      ).allow(MEMBERS[4]);
+
+      const leaf = allowlist.leafOf(MEMBERS[3]);
+      expect(drift(atThree, atFour)).toStrictEqual([
+        ...Array(4).fill(hex(leaf)),
+        treeEntryOf(leaf),
+      ]);
+    });
+
+    // Each `_revisions` access publishes the leaf and one value: whether the
+    // entry exists, the revision read, or the revision written.
+    it('should publish the revision it reads and the next one on _allow and _disallow', async () => {
+      const account = MEMBERS[3];
+      const leaf = allowlist.leafOf(account);
+      const probe = await ListProbe.holding(MEMBERS.slice(0, 3));
+
+      const [, first] = await probe.allow(account);
+      const [, removal] = await probe.disallow(account);
+      const [, again] = await probe.allow(account);
+
+      expect(revisionOps(first, leaf)).toStrictEqual(['', '01']);
+      expect(revisionOps(removal, leaf)).toStrictEqual(['01', '01', '02']);
+      expect(revisionOps(again, leaf)).toStrictEqual(['01', '02', '03']);
+      expect(probe.state.AllowlistPrivate__revisions.lookup(leaf)).toBe(3n);
+    });
   },
 );
 
@@ -336,7 +461,7 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'AllowlistPrivate privacy: the disclose surface',
   () => {
-    // The root twice, the leaf four times, the slot once.
+    // The root twice, the leaf six times, the slot once.
     it('should disclose only at the reviewed sites', () => {
       const sites = codeLines(MODULE_SOURCE).filter((line) =>
         line.includes('disclose('),
@@ -345,11 +470,13 @@ describe.skipIf(isLiveBackend())(
       expect(sites).toStrictEqual([
         'assert(_allowed.checkRoot(disclose(rootOf(leafOf(account), path))),',
         'assert(!_members.member(disclose(leaf)),',
+        'bumpRevision(disclose(leaf));',
         '_members.insert(disclose(leaf));',
         '_allowed.insert(disclose(leaf));',
         'assert(_allowed.checkRoot(disclose(rootOf(leaf, path))),',
         '_allowed.insertIndexDefault(disclose(index));',
         '_members.remove(disclose(leaf));',
+        'bumpRevision(disclose(leaf));',
       ]);
     });
 
@@ -370,7 +497,7 @@ describe.skipIf(isLiveBackend())(
       ]);
     });
 
-    it('should write no public state outside the tree and the member set', () => {
+    it('should write no public state outside the tree, the member set and the revisions', () => {
       const ledgerFields = codeLines(MODULE_SOURCE).filter((line) =>
         /^(export\s+)?(sealed\s+)?ledger\s/.test(line),
       );
@@ -378,12 +505,14 @@ describe.skipIf(isLiveBackend())(
       expect(ledgerFields).toStrictEqual([
         'export ledger _allowed: HistoricMerkleTree<depth, Bytes<32>>;',
         'export ledger _members: Set<Bytes<32>>;',
+        'export ledger _revisions: Map<Bytes<32>, Uint<64>>;',
       ]);
     });
 
-    // The fold's two `?:` arms are both `Field` arithmetic, so neither is a
-    // ledger branch.
-    it('should keep the module free of branches and loops', () => {
+    // The `?:` in `bumpRevision` is the one ledger branch: it reads
+    // `_revisions` only when the leaf has an entry, which the map shows. The
+    // fold's `?:` arms are `Field` arithmetic.
+    it('should keep the module free of if statements and loops', () => {
       const branching = codeLines(MODULE_SOURCE).filter(
         (line) => /\bif\s*\(/.test(line) || /\bfor\s*\(/.test(line),
       );

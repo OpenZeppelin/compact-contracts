@@ -34,6 +34,7 @@ export {
   Token__isInitialized,
   Token__allowed,
   Token__members,
+  Token__revisions,
   Token__blocked,
   Token__auditTrails,
   Token__deliveries,

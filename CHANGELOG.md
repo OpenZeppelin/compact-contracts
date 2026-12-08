@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed (breaking)
+
+- `AllowlistPrivate` adds the exported field `_revisions` (per leaf), which `_allow` and `_disallow` read and advance. `CustodialConfidentialNoteFungibleToken` exports it, and with a seventeenth field its layout nests anew: both salts sit in group 0 and every other slot in group 1 (#1372)
+
+### Fixed
+
+- `AllowlistPrivate`: a proved `_allow` held back while the account is removed no longer lands and relists it (#1372)
+- `AllowlistPrivate`: the notices say an older root narrows the anonymity set and how to retire it, and that modules importing the list at one depth share it (#1372)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added

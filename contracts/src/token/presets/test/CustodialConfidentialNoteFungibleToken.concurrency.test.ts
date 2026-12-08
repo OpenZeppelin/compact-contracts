@@ -604,6 +604,30 @@ describe.skipIf(isLiveBackend())(
       },
     );
 
+    it('should not let a held duplicate allow land after a disallow of its account', async () => {
+      const call: Call = {
+        actor: 'issuer',
+        circuitId: 'allow',
+        args: [CAROL, ISSUER_SK],
+      };
+      const snapshot = await harness.snapshot();
+      const first = await harness.build(call, snapshot);
+      const duplicate = await harness.build(call, snapshot);
+      await harness.land(first);
+      await harness.apply({
+        actor: 'issuer',
+        circuitId: 'disallow',
+        args: [CAROL, await allowPathOf(CAROL), ISSUER_SK],
+      });
+
+      const outcome = await harness.attempt(duplicate);
+
+      expect(outcome.outcome).toBe('rejected');
+      const state = await view();
+      expect(state.Token__members.member(preset.leafOf(CAROL))).toBe(false);
+      expect(state.Token__revisions.lookup(preset.leafOf(CAROL))).toBe(2n);
+    });
+
     it.each(['transfer', 'burn'] as const)(
       'should not let an in-flight %s of a note land after the note is blocked',
       async (operation) => {

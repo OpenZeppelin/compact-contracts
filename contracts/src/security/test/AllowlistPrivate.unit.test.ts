@@ -84,7 +84,17 @@ const cells = async () => {
       [Symbol.iterator]: () => state.AllowlistPrivate__allowed.history(),
     }),
     members: [...state.AllowlistPrivate__members].map(hex).sort(),
+    revisions: [...state.AllowlistPrivate__revisions]
+      .map(([leaf, revision]) => [hex(leaf), revision] as const)
+      .sort(([left], [right]) => left.localeCompare(right)),
   };
+};
+
+/** `account`'s revision, or undefined when it has no entry. */
+const revisionOf = async (account: Identifier): Promise<bigint | undefined> => {
+  const revisions = (await list.getPublicState()).AllowlistPrivate__revisions;
+  const leaf = allowlist.leafOf(account);
+  return revisions.member(leaf) ? revisions.lookup(leaf) : undefined;
 };
 
 const isMember = async (account: Identifier): Promise<boolean> =>
@@ -554,6 +564,39 @@ describe('AllowlistPrivate: re-allowing a removed account', () => {
     expect((await list.getPublicState()).AllowlistPrivate__members.size()).toBe(
       5n,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// _revisions
+// ---------------------------------------------------------------------------
+
+describe('AllowlistPrivate: _revisions', () => {
+  beforeEach(async () => {
+    list = await AllowlistPrivateSimulator.create();
+  });
+
+  it('should count each addition and removal of an account', async () => {
+    await list._allow(MEMBERS[0]);
+    expect(await revisionOf(MEMBERS[0])).toBe(1n);
+
+    await list._disallow(MEMBERS[0], await list.allowPathOf(MEMBERS[0]));
+    expect(await revisionOf(MEMBERS[0])).toBe(2n);
+
+    await list._allow(MEMBERS[0]);
+    expect(await revisionOf(MEMBERS[0])).toBe(3n);
+  });
+
+  it('should hold an entry only for accounts ever allowed', async () => {
+    await list._allow(MEMBERS[0]);
+    await list._disallow(MEMBERS[0], await list.allowPathOf(MEMBERS[0]));
+    await list._allow(MEMBERS[1]);
+
+    const state = await list.getPublicState();
+    expect(state.AllowlistPrivate__revisions.size()).toBe(2n);
+    expect(await revisionOf(MEMBERS[1])).toBe(1n);
+    expect(await revisionOf(MEMBERS[2])).toBeUndefined();
+    expect(await revisionOf(OUTSIDER)).toBeUndefined();
   });
 });
 
