@@ -9,12 +9,16 @@ pragma language_version >= 0.28.0;
  * A threshold ECDSA multisig treasury for shielded coins. Anyone may
  * deposit; value leaves only through `execute`, a single tx carrying `t`
  * registered signers' approvals. There is no proposal lifecycle: signatures
- * are collected off-chain and verified in that one tx.
+ * are collected off-chain and verified in that one tx. `rotateEpoch`, under
+ * the same approvals, voids every outstanding `execute` approval.
+ *
+ * Every deposit also appends its coin data, encrypted to the operators'
+ * deposit key, to `_deposits`, so a third-party deposit stays spendable.
  *
  * Composes `Secp256k1EcdsaMultisig` (signer commitments, approval checks),
  * `ShieldedTreasuryStateless` as `Treasury_` (deposit and send, no coin
- * state on the ledger) and `RecipientTypes` for the `Recipient` and
- * `RecipientKind` types.
+ * state on the ledger), `EcdhMask` and `PrfExpand` (the deposit log) and
+ * `RecipientTypes` for the `Recipient` and `RecipientKind` types.
  *
  * @dev Notation:
  * - `H<T>(...)`: `persistentHash<T>` (SHA-256) over the Compact encoding of
@@ -25,7 +29,13 @@ pragma language_version >= 0.28.0;
  * - `self`: `kernel.self().bytes`, this contract's address.
  * - `nonce`: the `_nonce` value read at the start of `execute`, the
  *   signature replay counter.
+ * - `rotation`: the `_rotations` value read by `execute` or `rotateEpoch`,
+ *   the number of rotations landed so far.
+ * - `epoch`: `_epoch`, the signer-chosen value the last rotation set, zero
+ *   before the first.
  * - `cm`: a signer commitment, the registry key.
+ * - `dk = g^d`: `_depositKey`, the operators' Jubjub deposit key; `d` is the
+ *   deposit scalar.
  *
  * @dev Derivations:
  * - Domain separator: `DS = Eip712_domainSeparator(
@@ -35,20 +45,32 @@ pragma language_version >= 0.28.0;
  *   and a 32-byte address does not fit `address`. `self` inside the struct
  *   separates deployments instead.
  * - Execute digest: `keccak(0x1901 ‖ DS ‖ keccak([EXECUTE_TYPEHASH, self,
- *   uint64Word(nonce), uint8Word(to.kind), to.address, coin.color,
- *   uint128Word(amount)]))`.
- * - Type hash: `EXECUTE_TYPEHASH = keccak("Execute(bytes32 contractAddress,
- *   uint256 nonce,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,
+ *   uint64Word(nonce), uint64Word(rotation), epoch, uint64Word(deadline),
+ *   uint8Word(to.kind), to.address, coin.color, uint128Word(amount)]))`.
+ * - `EXECUTE_TYPEHASH = keccak("Execute(bytes32 contractAddress,
+ *   uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,
+ *   uint8 recipientKind,bytes32 recipient,bytes32 coinColor,
  *   uint256 amount)")`, written as a literal word.
+ * - RotateEpoch digest: `keccak(0x1901 ‖ DS ‖ keccak([ROTATE_EPOCH_TYPEHASH,
+ *   self, uint64Word(rotation), newEpoch]))`.
+ * - `ROTATE_EPOCH_TYPEHASH = keccak("RotateEpoch(bytes32 contractAddress,
+ *   uint256 rotation,bytes32 newEpoch)")`, written as a literal word.
  * - Signer commitment: `cm = H<SignerCommitmentInput>({ pkX, pkY, salt,
  *   domain: pad(32, "Secp256k1EcdsaMultisig:signer") })`, `pkX` / `pkY`
  *   the affine coordinates as `Bytes<32>`. `_calculateSignerId` is the
  *   exported pure circuit.
+ * - Deposit ephemeral: `e = PrfExpand.expand(pad(32, "NSST:deposit:e"),
+ *   zero slot, [coin, dk], secretSeed)`, reduced to a Jubjub scalar.
+ * - Deposit entry: `EcdhMask.encrypt<3>(dk, [nonceLo, colorLo, tail], e,
+ *   ["NSST:deposit:nonce", "NSST:deposit:color", "NSST:deposit:value"])`.
+ *   `nonceLo` and `colorLo` are bytes 0 to 30 of `coin.nonce` and
+ *   `coin.color` as a little-endian `Uint<248>`; `tail = nonce[31] +
+ *   color[31] * 2^8 + value * 2^16`.
  * - Encoding: `H` hashes the Compact encoding, not a byte concatenation.
  *   Digest integers are big-endian ABI words (`utils/EvmAbi`), so an EVM
  *   signer's typed-data encoder reproduces them.
- *   `contracts/src/multisig/test/EcdsaTestUtils.ts` pins the digest through
- *   ethers (`executeMsgHash`).
+ *   `contracts/src/multisig/test/EcdsaTestUtils.ts` pins the digests through
+ *   ethers (`executeMsgHash`, `rotateEpochMsgHash`).
  *
  * @notice Implementing contracts register the signer set from their
  * constructor by calling this module's `initialize`, and MUST NOT import
@@ -56,74 +78,100 @@ pragma language_version >= 0.28.0;
  *
  * @dev Parameterization:
  * `t` is the approval width and the threshold, fixed at import
- * (`"../presets/NativeShieldedStatelessTreasury"<t>`): `execute` verifies
- * exactly `t` distinct signers. The implementing contract fixes the signer
- * count `n` at `initialize`. Import one width per contract: two widths share
- * one signer registry, see `Secp256k1EcdsaMultisig`.
- * `NativeShieldedStatelessTreasuryExample` fixes 2-of-3. The `@constraints`
- * tag on `execute` is measured at `t = 2`.
+ * (`"../presets/NativeShieldedStatelessTreasury"<t>`): `execute` and
+ * `rotateEpoch` verify exactly `t` distinct signers. The implementing
+ * contract fixes the signer count `n` at `initialize`. Import one width per
+ * contract: two widths share one signer registry, see
+ * `Secp256k1EcdsaMultisig`. `NativeShieldedStatelessTreasuryExample` fixes
+ * 2-of-3. The `@constraints` tag on `execute` is measured at `t = 2`.
  *
  * @dev Compatibility:
  * The wire format the signers implement is the EIP-712 domain
- * (`NativeShieldedStatelessTreasury`, version `1`, salt), the `Execute` type
- * string, the `Secp256k1EcdsaMultisig:signer` commitment domain (owned by
- * `Secp256k1EcdsaMultisig`), the `cm` preimage struct, and the `Vector<t>` /
- * `Vector<n>` shapes the implementing contract fixes. Changing any of them
- * breaks every existing signer setup. The test suite pins them through
- * `EcdsaTestUtils.ts`.
+ * (`NativeShieldedStatelessTreasury`, version `1`, salt), the `Execute` and
+ * `RotateEpoch` type strings, the `Secp256k1EcdsaMultisig:signer` commitment
+ * domain (owned by `Secp256k1EcdsaMultisig`), the `cm` preimage struct, and
+ * the `Vector<t>` / `Vector<n>` shapes the implementing contract fixes. The
+ * wire format the operators read is the `EncryptedDeposit` layout, the three
+ * pad tags and the `tail` packing. Changing any of them breaks every existing
+ * signer or operator setup. The test suite pins them through
+ * `EcdsaTestUtils.ts` and a reference deposit codec written from this
+ * header.
  *
  * @notice Privacy:
  * - Public, per tx:
- *   - Entry point: `deposit` or `execute`.
+ *   - Entry point: `deposit`, `execute` or `rotateEpoch`.
  *   - Approvers: the `t` signer commitments (`disclose(commitment)` in
  *     `Signer_assertSigner`), so WHICH signers approved.
  *   - Deposit: the coin commitment as a receive claim, with this contract
- *     named in the Zswap output (`disclose(coin)` in `Treasury__deposit`).
- *   - Execute: the spent coin's nullifier and the sent and change coin
- *     commitments. The returned `ShieldedSendResult` stays with the caller.
+ *     named in the Zswap output (`disclose(coin)` in `Treasury__deposit`),
+ *     and one `_deposits` entry: `E` and three pads, uniform to anyone
+ *     without `d`.
+ *   - Execute: the spent coin's nullifier, the sent and change coin
+ *     commitments, and `deadline`, which the block-time check publishes. The
+ *     returned `ShieldedSendResult` stays with the caller.
+ *   - Rotation: the new epoch and the approvers. It moves no coin.
  * - Public, as state:
- *   - Cells: `_nonce`, `_domainSeparator`, and the `Secp256k1EcdsaMultisig`
- *     cells (`_signers`, `_signerCount`, `_threshold`, `_instanceSalt`)
- *     behind its prefix. `_nonce` and `_domainSeparator` are exported, so an
- *     implementing contract can surface them in its `ledger()` reader, as
- *     the example does; the rest are read through the view circuits.
- *   - Absent: no coin map, no balances, no received or sent totals.
+ *   - Cells: `_nonce`, `_rotations`, `_epoch`, `_domainSeparator`,
+ *     `_depositKey`, and the `Secp256k1EcdsaMultisig` cells (`_signers`,
+ *     `_signerCount`, `_threshold`, `_instanceSalt`) behind its prefix. The
+ *     preset's own cells are exported, so an implementing contract can
+ *     surface them in its `ledger()` reader, as the example does; the rest
+ *     are read through the view circuits.
+ *   - `_deposits`: one encrypted entry per deposit, newest first.
+ *   - Absent: no balances, no received or sent totals, no plaintext coin
+ *     data.
  * - Private:
  *   - Signer material: public keys and signatures are verified in-circuit,
  *     never disclosed.
  *   - Operation data: the amount and the recipient.
+ *   - Deposit data: the coin's nonce, color and value, the seed and `e`.
+ * - Deposit scalar: whoever holds `d` reads every deposit's nonce, color and
+ *   value. Spending still takes `t` signatures.
  * - Signer identity: keys sit behind `cm` with a public salt, so an observer
  *   holding a candidate key can test membership; one without cannot
  *   correlate a signer across deployments.
- * - Auditability: no balance is stored, but a coin commitment is a hash of
- *   the coin's data, so whoever knows a held coin can link its receive to
- *   its later spend. The change coin's nonce derives from the spent coin's,
- *   so that observer can follow the change too.
  * - Depositor tracing: keeping coin data off the ledger hides balances from
- *   the public, not from a depositor. Whoever knows a deposited coin can find
- *   the `execute` that spends it, recover the amount sent, test candidate
- *   recipients against the sent coin's commitment, and derive the change
- *   coin, so every later spend descending from that change and the balance it
- *   carries are traceable by that depositor. See `ShieldedTreasuryStateless`
- *   for the derivation.
+ *   the public, not from a depositor or a holder of `d`. Whoever knows a
+ *   deposited coin can find the `execute` that spends it. A full spend shows
+ *   the amount. On a partial spend the amount stays hidden unless that
+ *   observer can guess it: each guess is checked against the change
+ *   commitment. A correct guess opens the change coin and lets candidate
+ *   recipients be tested, so later spends can be followed the same way. See
+ *   `ShieldedTreasuryStateless` for the derivation.
  *
  * @notice Security:
  * - Digest binding: the `Execute` struct binds its type hash, `self`,
- *   `nonce`, the recipient kind and address, `coin.color` and `amount` under
- *   `DS`, so a signature authorizes one spend on one instance at one nonce,
- *   and is neither replayable nor redirectable. Removing the `self` word
- *   removes cross-instance replay protection, since `DS` cannot carry the
- *   address.
+ *   `nonce`, `rotation`, `epoch`, `deadline`, the recipient kind and address,
+ *   `coin.color` and `amount` under `DS`, so a signature authorizes one spend
+ *   on one instance at one nonce, and is neither replayable nor
+ *   redirectable. Removing the `self` word removes cross-instance replay
+ *   protection, since `DS` cannot carry the address.
+ * - Expiry: `execute` rejects an approval once the block time reaches its
+ *   `deadline`.
+ * - Cancellation: `rotateEpoch` advances `_rotations`, which every `Execute`
+ *   digest binds, so it voids every outstanding `Execute` approval. Setting
+ *   an old epoch again does not revive one.
+ * - Rotation approvals: bound to `rotation`, so each is single use. They
+ *   carry no deadline: a held one stays usable until any rotation lands.
+ * - Chain fork: `epoch` separates the branches once the signers rotate to a
+ *   different random value on each. A rotation approval replays on the other
+ *   branch while both share a rotation count, so the signers submit their
+ *   rotations themselves.
  * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
  *   high-s encoding is an invalid signature.
  * - Distinct signers: `assertApprovals` takes exactly `t` keys and rejects a
  *   repeated commitment, so no set of fewer than `t` registered signers
  *   moves value. `initialize` rejects `n < t`.
- * - Recipient kind: `execute` rejects any recipient but a `ShieldedUser`. A
- *   contract-addressed coin would be unclaimable, making the transaction
- *   malformed.
+ * - Recipient: `execute` rejects any recipient but a `ShieldedUser`, and the
+ *   zero key, the shielded burn address. A contract-addressed coin would be
+ *   unclaimable, making the transaction malformed.
  * - Open deposits: `deposit` has no access control, by design. Only
  *   `execute` moves value out.
+ * - Deposit key: fixed at `initialize`, with no rotation circuit. A leaked
+ *   `d` exposes every deposit's coin data, past and future.
+ * - Deposit log: the pads are malleable and nothing binds an entry to a
+ *   leaf beyond the circuit that wrote both. An operator accepts a recovered
+ *   coin only once its commitment is found among this contract's outputs.
  * - No coin bookkeeping: with no coin registry, a double spend or a coin the
  *   contract does not own is rejected by the protocol at application time
  *   rather than by an assert here. Sufficiency (`coin.value >= amount`) is
@@ -135,43 +183,58 @@ pragma language_version >= 0.28.0;
  *   the nonce does not advance and the sender pays no fee.
  *
  * @notice Concurrency:
- * - Replay nonce: `execute` reads `_nonce` into the digest. The read is
- *   pinned, so any two executes in one block conflict: at most one lands per
- *   block, and the losing signers re-sign at the next nonce.
+ * - Of the cells that change, `execute` reads `_nonce`, `_rotations` and
+ *   `_epoch`, and `rotateEpoch` reads `_rotations`. All reads are pinned.
+ * - Two `execute`s: the first lands, the second is rejected, and its signers
+ *   re-sign at the next nonce.
+ * - `execute` then `rotateEpoch`: both land.
+ * - `rotateEpoch` then `execute`: the `execute` is rejected. That is the
+ *   cancel.
+ * - Two `rotateEpoch`s: the first lands, the second is rejected.
+ * - Deposits: `deposit` reads only the sealed `_depositKey` and prepends to
+ *   `_deposits`, so it commutes with everything, other deposits included.
  * - `getNonce`: submitted as a tx it pins `_nonce` and conflicts with a
  *   same-block `execute`.
- * - Deposits: `deposit` writes no ledger state, so it commutes with
- *   everything, a same-block `execute` included.
  * - Views: the signer views read only state written by `initialize`, so they
  *   commute with everything.
  *
  * @notice Scope:
- * Deposit and send only. No mint, no burn, no unshielded rail, and no
- * on-chain proposal: the recipient types come from `RecipientTypes`, which
- * holds no ledger state, so no `_proposals` map or `_nextProposalId` is
- * allocated. `execute` checks `to.kind` itself rather than calling
- * `ProposalManager.toShieldedRecipient`. Coins
- * the treasury holds are ordinary Zswap coins it neither tracks nor
- * restricts.
+ * Deposit and send only. No mint, no burn (the zero recipient is rejected),
+ * no unshielded rail, and no on-chain proposal: the recipient types come
+ * from `RecipientTypes`, which holds no ledger state, so no `_proposals` map
+ * or `_nextProposalId` is allocated. `execute` checks `to.kind` itself rather
+ * than calling `ProposalManager.toShieldedRecipient`. Coins the treasury
+ * holds are ordinary Zswap coins it neither tracks nor restricts.
  *
  * @notice Client-side duties:
  * - Before deploy: pick a random `instanceSalt`, derive each `cm` with
  *   `_calculateSignerId(pk, salt)`, pass them as `signerCommitments`.
- * - Per operation: read `getNonce()`, rebuild the digest as
- *   `EcdsaTestUtils.ts` does, collect `t` low-s signatures off-chain, submit
- *   keys and signatures in matching `Vector<t>` positions.
- * - Coin tracking: keep the treasury's coins off-chain, recovering each
- *   coin's `mt_index` from the indexer's `ZswapOutput` / ledger events to
- *   build the `QualifiedShieldedCoinInfo` that `execute` takes.
+ *   Generate the deposit scalar `d`, share it with the operators, and pass
+ *   `g^d` as `depositKey`.
+ * - Per deposit: pass a `secretSeed` of 32 bytes from a CSPRNG, secret and
+ *   fresh for each call.
+ * - Per operation: read `getNonce()`, `_rotations` and `_epoch`, pick a
+ *   `deadline` for the approval, rebuild the digest as `EcdsaTestUtils.ts`
+ *   does, collect `t` low-s signatures off-chain, submit keys and signatures
+ *   in matching `Vector<t>` positions.
+ * - Cancel: sign and submit a `rotateEpoch` at the current `_rotations`.
+ * - Chain fork: on each branch, rotate to a fresh random epoch, different per
+ *   branch, and submit the rotation yourselves before signing new
+ *   operations.
+ * - Coin tracking: scan `_deposits` from the length last seen, open each
+ *   entry with `readDeposit`, and keep it iff its commitment appears among
+ *   this contract's `ZswapOutput` events; the event gives the `mt_index` that
+ *   completes the `QualifiedShieldedCoinInfo` `execute` takes.
  * - Change coin: persist the one `execute` returns. `sendShielded` emits it
  *   as a fresh self-owned output, and it replaces the spent coin as the
  *   treasury's holding.
  *
  * @notice Scalability:
- * - Throughput: one `execute` per block (see Concurrency). Deposits write no
- *   ledger state, so they do not contend.
- * - State: constant-size, one counter, the domain separator and an
- *   `n`-entry signer set. Nothing grows per deposit or spend.
+ * - Throughput: at most one `execute` and one `rotateEpoch` per block (see
+ *   Concurrency). Deposits do not contend.
+ * - State: two counters, the epoch, the domain separator, the deposit key
+ *   and an `n`-entry signer set, plus `_deposits`, which gains one entry per
+ *   deposit and is never pruned.
  * - Coins: no merge circuit, so the off-chain pool gains one coin per
  *   deposit and `execute` spends exactly one of them. A spend larger than
  *   the largest single coin is not expressible.
@@ -192,13 +255,47 @@ module NativeShieldedStatelessTreasury<#t> {
   import CompactStandardLibrary;
 
   import "../Secp256k1EcdsaMultisig"<t> prefix Secp256k1EcdsaMultisig_;
+  import "../../crypto/EcdhMask" prefix EcdhMask_;
   import "../../crypto/Eip712" prefix Eip712_;
+  import "../../crypto/prf/PrfExpand" prefix PrfExpand_;
   import "../../utils/EvmAbi" prefix EvmAbi_;
   import "../RecipientTypes";
   import "../ShieldedTreasuryStateless" prefix Treasury_;
 
   // Implementing contracts need these for the re-exported `execute` signature.
   export { Recipient, RecipientKind };
+
+  /**
+   * @description One deposit's coin data, encrypted to `_depositKey`. Public
+   * once written; no field is secret on its own.
+   * @type {JubjubPoint} ephemeralPk - `E = g^e`. Never the identity.
+   * @type {Uint<248>} nonceCt - Pad over bytes 0 to 30 of the coin nonce.
+   * @type {Uint<248>} colorCt - Pad over bytes 0 to 30 of the coin color.
+   * @type {Uint<248>} valueCt - Pad over `tail`: byte 31 of the nonce, byte
+   * 31 of the color, then the value.
+   *
+   * @dev The `Uint<248>` pads keep every atom below 32 bytes, which the
+   * generated `List` accessors require.
+   */
+  export struct EncryptedDeposit {
+    ephemeralPk: JubjubPoint;
+    nonceCt: Uint<248>;
+    colorCt: Uint<248>;
+    valueCt: Uint<248>;
+  }
+
+  /**
+   * @description An entry with its pads stripped, nothing checked.
+   * @type {Bytes<32>} nonce - The coin nonce.
+   * @type {Bytes<32>} color - The coin color.
+   * @type {Uint<248>} value - The coin value, below `2^128` for an entry
+   * encrypted to the scalar used.
+   */
+  export struct RecoveredDeposit {
+    nonce: Bytes<32>;
+    color: Bytes<32>;
+    value: Uint<248>;
+  }
 
   /**
    * @description Signature replay counter. `execute` reads it into its
@@ -209,19 +306,42 @@ module NativeShieldedStatelessTreasury<#t> {
   export ledger _nonce: Counter;
 
   /**
-   * @description The EIP-712 domain separator every `execute` digest is built
-   * under, derived from `(name, version, instanceSalt)`. Set once at
-   * construction.
+   * @description The EIP-712 domain separator every digest is built under,
+   * derived from `(name, version, instanceSalt)`. Set once at construction.
    */
   export sealed ledger _domainSeparator: Bytes<32>;
 
   /**
-   * @description Registers the signer set at threshold `t` and fixes the
-   * EIP-712 domain separator.
+   * @description The value the last `rotateEpoch` set, zero before the
+   * first. Bound into every `Execute` digest.
+   */
+  export ledger _epoch: Bytes<32>;
+
+  /**
+   * @description Number of rotations landed. Bound into every `Execute` and
+   * `RotateEpoch` digest.
+   */
+  export ledger _rotations: Counter;
+
+  /**
+   * @description The operators' Jubjub key every deposit entry is encrypted
+   * to. Set once at construction.
+   */
+  export sealed ledger _depositKey: JubjubPoint;
+
+  /**
+   * @description Every deposit's encrypted coin data, newest first.
+   * Append-only: no circuit reads, removes or overwrites an entry.
+   */
+  export ledger _deposits: List<EncryptedDeposit>;
+
+  /**
+   * @description Registers the signer set at threshold `t`, fixes the
+   * EIP-712 domain separator and sets the deposit key.
    *
    * @notice Call from the implementing contract's constructor only. It writes
-   * the `sealed` `_domainSeparator`, so implementing contracts MUST NOT expose
-   * `initialize` as a post-deploy circuit.
+   * the `sealed` `_domainSeparator` and `_depositKey`, so implementing
+   * contracts MUST NOT expose `initialize` as a post-deploy circuit.
    *
    * The EIP-712 domain fixed here is `(name, version, salt)`. `chainId` and
    * `verifyingContract` are absent: no network identifier is available
@@ -243,14 +363,17 @@ module NativeShieldedStatelessTreasury<#t> {
    * - `instanceSalt` should be cryptographically random.
    * - `signerCommitments` must not contain duplicates.
    * - `n` must be at least `t`.
+   * - `depositKey` is not the identity point.
    *
    * @param {Bytes<32>} instanceSalt - Per-deployment salt for commitment derivation.
    * @param {Vector<n, Bytes<32>>} signerCommitments - Hashed signer identities.
+   * @param {JubjubPoint} depositKey - `g^d`, `d` the operators' deposit scalar.
    * @returns {[]} Empty tuple.
    */
   export circuit initialize<#n>(
     instanceSalt: Bytes<32>,
-    signerCommitments: Vector<n, Bytes<32>>
+    signerCommitments: Vector<n, Bytes<32>>,
+    depositKey: JubjubPoint
   ): [] {
     Secp256k1EcdsaMultisig_initialize<n>(instanceSalt, signerCommitments);
 
@@ -261,11 +384,15 @@ module NativeShieldedStatelessTreasury<#t> {
       hashedVersion,
       disclose(instanceSalt)
     );
+
+    assert(depositKey != ecMulGenerator(0 as JubjubScalar),
+           "NativeShieldedStatelessTreasury: identity deposit key");
+    _depositKey = disclose(depositKey);
   }
 
   /**
    * @description `keccak256` of the `Execute` type string:
-   * `Execute(bytes32 contractAddress,uint256 nonce,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`
+   * `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`
    *
    * @dev Written as a literal word. `compactc` emits a full keccak
    * permutation even for a constant argument, so hashing the type string
@@ -276,10 +403,29 @@ module NativeShieldedStatelessTreasury<#t> {
    */
   pure circuit EXECUTE_TYPEHASH(): Bytes<32> {
     const typeHash: Vector<32, Uint<8>> = [
-      0x8e, 0x36, 0xc9, 0x78, 0xf2, 0x00, 0x15, 0xe8,
-      0x1d, 0x7a, 0x53, 0xef, 0xc3, 0x2e, 0x2b, 0x08,
-      0xf1, 0x24, 0x97, 0xa5, 0x05, 0x7c, 0x70, 0x20,
-      0x7f, 0x8b, 0xc4, 0xb7, 0xc6, 0xcf, 0x5e, 0x15
+      0xa0, 0x2a, 0x21, 0xed, 0x24, 0x00, 0xdb, 0x9c,
+      0x58, 0x34, 0x1a, 0xc5, 0x64, 0xcc, 0xaa, 0x79,
+      0xd9, 0x38, 0xcd, 0xf9, 0x71, 0xda, 0x7b, 0x51,
+      0x32, 0xf4, 0xa6, 0x45, 0x07, 0x79, 0x14, 0x24
+    ];
+
+    return typeHash as Bytes<32>;
+  }
+
+  /**
+   * @description `keccak256` of the `RotateEpoch` type string:
+   * `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 newEpoch)`
+   *
+   * @dev Written as a literal word, as `EXECUTE_TYPEHASH` is.
+   *
+   * @returns {Bytes<32>} The `RotateEpoch` type hash.
+   */
+  pure circuit ROTATE_EPOCH_TYPEHASH(): Bytes<32> {
+    const typeHash: Vector<32, Uint<8>> = [
+      0x64, 0x4e, 0x62, 0x0b, 0xe7, 0xec, 0x94, 0x5d,
+      0x54, 0x0e, 0x45, 0xb4, 0x55, 0x41, 0x2f, 0x14,
+      0x5f, 0x03, 0xc3, 0x13, 0xb0, 0x0c, 0x55, 0xa0,
+      0x71, 0x9d, 0x44, 0xc2, 0x97, 0x86, 0x8a, 0x67
     ];
 
     return typeHash as Bytes<32>;
@@ -308,24 +454,137 @@ module NativeShieldedStatelessTreasury<#t> {
   }
 
   /**
-   * @description Receives a shielded coin into the multisig treasury.
+   * @description Receives a shielded coin into the multisig treasury and
+   * prepends its nonce, color and value, encrypted to `_depositKey`, to
+   * `_deposits`.
    *
-   * No access control which allows anyone to deposit. The coin is claimed at the
-   * protocol level through receiveShielded. No coin data is stored on the
-   * public ledger, so no balance is readable from it; a depositor can still
-   * follow the coin they deposited (see the module notice).
+   * No access control which allows anyone to deposit. The coin is claimed at
+   * the protocol level through receiveShielded. Only holders of the deposit
+   * scalar can read the entry; a depositor can still follow the coin they
+   * deposited (see the module notice).
    *
-   * The operator discovers the coin's Merkle tree index by subscribing
-   * to ZswapOutput events via the indexer, filtering by contract address,
-   * and extracting mt_index. Combined with the known ShieldedCoinInfo,
-   * this produces the QualifiedShieldedCoinInfo needed for spending.
+   * An operator opens the entry with `readDeposit`, finds the coin's
+   * commitment among this contract's `ZswapOutput` events from the indexer,
+   * and takes that output's `mt_index`. Coin plus index is the
+   * `QualifiedShieldedCoinInfo` `execute` spends.
    *
    * @constraints k=13, rows=5898
    *
+   * @dev Constant shape:
+   * One sealed read and one prepend, no branch on the ledger, so two deposits
+   * never conflict.
+   *
+   * Requirements:
+   *
+   * - `secretSeed` is not zero.
+   *
    * @param {ShieldedCoinInfo} coin - The incoming shielded coin.
+   * @param {Bytes<32>} secretSeed - The ephemeral seed: 32 bytes from a
+   * CSPRNG, secret and fresh for each call.
    */
-  export circuit deposit(coin: ShieldedCoinInfo): [] {
+  export circuit deposit(coin: ShieldedCoinInfo, secretSeed: Bytes<32>): [] {
+    assert(secretSeed != default<Bytes<32>>,
+           "NativeShieldedStatelessTreasury: zero seed");
     Treasury__deposit(coin);
+
+    const depositKey = _depositKey;
+    const e = degradeToTransient(PrfExpand_expand<[ShieldedCoinInfo, JubjubPoint]>(
+      pad(32, "NSST:deposit:e"),
+      default<Bytes<32>>,
+      [coin, depositKey],
+      secretSeed
+    )) as JubjubScalar;
+    const nonce = coin.nonce as Vector<32, Uint<8>>;
+    const color = coin.color as Vector<32, Uint<8>>;
+    const tail = (nonce[31] as Field)
+      + (color[31] as Field) * 256
+      + (coin.value as Field) * 65536;
+    const enc = EcdhMask_encrypt<3>(depositKey,
+                                    [lowLimb(nonce), lowLimb(color), tail as Uint<248>],
+                                    e,
+                                    DEPOSIT_PAD_TAGS());
+    _deposits.pushFront(disclose(EncryptedDeposit {
+      ephemeralPk: enc.ephemeralPk,
+      nonceCt: enc.cts[0],
+      colorCt: enc.cts[1],
+      valueCt: enc.cts[2]
+    }));
+  }
+
+  /**
+   * @description Strips the pads from a `_deposits` entry with the deposit
+   * scalar. Pure and off-chain.
+   *
+   * @notice Raw result:
+   * Nothing derived from `depositScalar` or the plaintext is checked, so the
+   * circuit is no oracle for a candidate scalar. A wrong scalar returns
+   * garbage; the operator drops `value >= 2^128` and keeps the coin only if
+   * its commitment is among this contract's outputs.
+   *
+   * Requirements:
+   *
+   * - `entry.ephemeralPk` is not the identity point.
+   *
+   * @param {EncryptedDeposit} entry - The entry to open.
+   * @param {JubjubScalar} depositScalar - `d`, the secret behind `_depositKey`.
+   * @returns {RecoveredDeposit} The coin's nonce, color and value.
+   */
+  export pure circuit readDeposit(
+    entry: EncryptedDeposit,
+    depositScalar: JubjubScalar
+  ): RecoveredDeposit {
+    assert(entry.ephemeralPk != ecMulGenerator(0 as JubjubScalar),
+           "NativeShieldedStatelessTreasury: identity ephemeral");
+    const plain = EcdhMask_decrypt<3>(
+      EcdhMask_Ciphertext<3> {
+        ephemeralPk: entry.ephemeralPk,
+        cts: [entry.nonceCt, entry.colorCt, entry.valueCt]
+      },
+      depositScalar,
+      DEPOSIT_PAD_TAGS()
+    );
+    const tail = (plain[2] as Bytes<31>) as Vector<31, Uint<8>>;
+    return RecoveredDeposit {
+      nonce: joinLimb(plain[0], tail[0]),
+      color: joinLimb(plain[1], tail[1]),
+      value: (slice<29>(tail, 2) as Bytes<29>) as Uint<232>
+    };
+  }
+
+  /**
+   * @description The pad tags of a deposit entry, in `EncryptedDeposit`
+   * field order.
+   *
+   * @returns {Vector<3, Bytes<32>>} The nonce, color and value tags.
+   */
+  pure circuit DEPOSIT_PAD_TAGS(): Vector<3, Bytes<32>> {
+    return [
+      pad(32, "NSST:deposit:nonce"),
+      pad(32, "NSST:deposit:color"),
+      pad(32, "NSST:deposit:value")
+    ];
+  }
+
+  /**
+   * @description Bytes 0 to 30 of a 32-byte value as a little-endian
+   * `Uint<248>`.
+   *
+   * @param {Vector<32, Uint<8>>} bytes - The value's bytes.
+   * @returns {Uint<248>} The low 31 bytes.
+   */
+  pure circuit lowLimb(bytes: Vector<32, Uint<8>>): Uint<248> {
+    return (slice<31>(bytes, 0) as Bytes<31>) as Uint<248>;
+  }
+
+  /**
+   * @description The inverse of `lowLimb` plus the top byte.
+   *
+   * @param {Uint<248>} limb - Bytes 0 to 30, little-endian.
+   * @param {Uint<8>} top - Byte 31.
+   * @returns {Bytes<32>} The joined value.
+   */
+  pure circuit joinLimb(limb: Uint<248>, top: Uint<8>): Bytes<32> {
+    return [...((limb as Bytes<31>) as Vector<31, Uint<8>>), top] as Bytes<32>;
   }
 
   /**
@@ -333,10 +592,11 @@ module NativeShieldedStatelessTreasury<#t> {
    *
    * The circuit reads the current nonce from the ledger, increments it,
    * then reconstructs the EIP-712 digest that signers must have signed
-   * off-chain: the `Execute` struct (contract address, nonce, recipient kind,
-   * recipient, coin color, amount) hashed under this deployment's domain
-   * separator. The digest is bound to the contract instance and the full recipient (kind and
-   * address), so a signature authorizes exactly one operation on one instance.
+   * off-chain: the `Execute` struct (contract address, nonce, rotation,
+   * epoch, deadline, recipient kind, recipient, coin color, amount) hashed
+   * under this deployment's domain separator. The digest is bound to the
+   * contract instance and the full recipient (kind and address), so a
+   * signature authorizes exactly one operation on one instance.
    *
    * Approvals are checked by `Secp256k1EcdsaMultisig`, which derives each
    * signer's commitment from their public key and the instance salt and
@@ -349,15 +609,19 @@ module NativeShieldedStatelessTreasury<#t> {
    *
    * Requirements:
    *
+   * - The block time is before `deadline`.
    * - No two entries may be the same signer.
    * - Every public key must hash to a registered signer commitment.
    * - Every signature must be valid over the message hash and use the low-s
    *   encoding.
    * - `to.kind` must be `ShieldedUser`.
+   * - `to.address` is not zero.
    * - Coin value must be >= amount.
    *
    * @param {Recipient} to - The recipient.
    * @param {Uint<128>} amount - The amount to send.
+   * @param {Uint<64>} deadline - Seconds since the Unix epoch, at and after
+   * which the approval is void.
    * @param {QualifiedShieldedCoinInfo} coin - The coin to spend (from operator's pool).
    * @param {Vector<t, Secp256k1Point>} pubkeys - Public keys of approving signers.
    * @param {Vector<t, Secp256k1EcdsaSignature>} signatures - ECDSA signatures over the operation.
@@ -367,6 +631,7 @@ module NativeShieldedStatelessTreasury<#t> {
   export circuit execute(
     to: Recipient,
     amount: Uint<128>,
+    deadline: Uint<64>,
     coin: QualifiedShieldedCoinInfo,
     pubkeys: Vector<t, Secp256k1Point>,
     signatures: Vector<t, Secp256k1EcdsaSignature>
@@ -375,14 +640,20 @@ module NativeShieldedStatelessTreasury<#t> {
     const currentNonce = _nonce;
     _nonce.increment(1);
 
+    assert(blockTimeLt(disclose(deadline)),
+           "NativeShieldedStatelessTreasury: approval expired");
+
     // Construct message hash
-    const msgHash = Eip712_hashTypedData(_domainSeparator, keccak256<Vector<7, Bytes<32>>>([
+    const msgHash = Eip712_hashTypedData(_domainSeparator, keccak256<Vector<10, Bytes<32>>>([
       EXECUTE_TYPEHASH(),
       // Binds the digest to this deployment. The domain cannot carry the
       // address, so removing this word removes cross-instance replay
       // protection.
       kernel.self().bytes,
       EvmAbi_uint64Word(currentNonce),
+      EvmAbi_uint64Word(_rotations),
+      _epoch,
+      EvmAbi_uint64Word(deadline),
       EvmAbi_uint8Word(to.kind as Uint<8>),
       to.address,
       coin.color,
@@ -395,10 +666,51 @@ module NativeShieldedStatelessTreasury<#t> {
       to.kind == RecipientKind.ShieldedUser,
       "NativeShieldedStatelessTreasury: recipient must be a coin public key"
     );
+    assert(to.address != default<Bytes<32>>,
+           "NativeShieldedStatelessTreasury: zero recipient");
     const recipient = left<ZswapCoinPublicKey, ContractAddress>(
       ZswapCoinPublicKey { bytes: to.address }
     );
     return Treasury__send(coin, recipient, amount);
+  }
+
+  /**
+   * @description Sets `_epoch` to `newEpoch` and advances `_rotations`,
+   * authorized by threshold signatures. Every `Execute` approval signed
+   * before it lands is void.
+   *
+   * Requirements:
+   *
+   * - No two entries may be the same signer.
+   * - Every public key must hash to a registered signer commitment.
+   * - Every signature must be valid over the `RotateEpoch` digest at the
+   *   current `_rotations` and use the low-s encoding.
+   *
+   * @param {Bytes<32>} newEpoch - The epoch to set; after a chain fork, a
+   * fresh random value per branch.
+   * @param {Vector<t, Secp256k1Point>} pubkeys - Public keys of approving signers.
+   * @param {Vector<t, Secp256k1EcdsaSignature>} signatures - ECDSA signatures over the rotation.
+   *
+   * @returns {[]} Empty tuple.
+   */
+  export circuit rotateEpoch(
+    newEpoch: Bytes<32>,
+    pubkeys: Vector<t, Secp256k1Point>,
+    signatures: Vector<t, Secp256k1EcdsaSignature>
+  ): [] {
+    const rotation = _rotations;
+    _rotations.increment(1);
+
+    const msgHash = Eip712_hashTypedData(_domainSeparator, keccak256<Vector<4, Bytes<32>>>([
+      ROTATE_EPOCH_TYPEHASH(),
+      kernel.self().bytes,
+      EvmAbi_uint64Word(rotation),
+      newEpoch
+    ]));
+
+    Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
+
+    _epoch = disclose(newEpoch);
   }
 
   /**

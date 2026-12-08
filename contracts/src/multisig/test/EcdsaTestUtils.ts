@@ -93,10 +93,21 @@ const EXECUTE_TYPES = {
   Execute: [
     { name: 'contractAddress', type: 'bytes32' },
     { name: 'nonce', type: 'uint256' },
+    { name: 'rotation', type: 'uint256' },
+    { name: 'epoch', type: 'bytes32' },
+    { name: 'deadline', type: 'uint256' },
     { name: 'recipientKind', type: 'uint8' },
     { name: 'recipient', type: 'bytes32' },
     { name: 'coinColor', type: 'bytes32' },
     { name: 'amount', type: 'uint256' },
+  ],
+};
+
+const ROTATE_EPOCH_TYPES = {
+  RotateEpoch: [
+    { name: 'contractAddress', type: 'bytes32' },
+    { name: 'rotation', type: 'uint256' },
+    { name: 'newEpoch', type: 'bytes32' },
   ],
 };
 
@@ -188,11 +199,18 @@ export function burnFromSelfMsgHash(params: {
   );
 }
 
-/** NativeShieldedStatelessTreasury `execute` digest. `contractAddress` is `kernel.self().bytes`. */
+/**
+ * NativeShieldedStatelessTreasury `execute` digest. `contractAddress` is
+ * `kernel.self().bytes`. `rotation`, `epoch` and `deadline` default to zero,
+ * the first two matching a deployment that has never rotated.
+ */
 export function executeMsgHash(params: {
   contractAddress: Uint8Array;
   instanceSalt: Uint8Array;
   nonce: bigint;
+  rotation?: bigint;
+  epoch?: Uint8Array;
+  deadline?: bigint;
   to: KindRecipient;
   coinColor: Uint8Array;
   amount: bigint;
@@ -204,10 +222,33 @@ export function executeMsgHash(params: {
       {
         contractAddress: hexOf(params.contractAddress),
         nonce: params.nonce,
+        rotation: params.rotation ?? 0n,
+        epoch: hexOf(params.epoch ?? new Uint8Array(32)),
+        deadline: params.deadline ?? 0n,
         recipientKind: params.to.kind,
         recipient: hexOf(params.to.address),
         coinColor: hexOf(params.coinColor),
         amount: params.amount,
+      },
+    ),
+  );
+}
+
+/** NativeShieldedStatelessTreasury `rotateEpoch` digest. */
+export function rotateEpochMsgHash(params: {
+  contractAddress: Uint8Array;
+  instanceSalt: Uint8Array;
+  rotation: bigint;
+  newEpoch: Uint8Array;
+}): Uint8Array {
+  return bytesOf(
+    TypedDataEncoder.hash(
+      domain('NativeShieldedStatelessTreasury', params.instanceSalt),
+      ROTATE_EPOCH_TYPES,
+      {
+        contractAddress: hexOf(params.contractAddress),
+        rotation: params.rotation,
+        newEpoch: hexOf(params.newEpoch),
       },
     ),
   );
