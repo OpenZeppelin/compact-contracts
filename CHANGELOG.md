@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-### Fixed
-
-- `ForwarderPrivate`: document that `_drain` spends any shielded coin the contract owns, that a depositor can block a drain of a chosen `value`, and that a drain must encrypt to the parent's encryption key. The tracing notice no longer says a partial drain's amount can always be recovered. (#1347)
-
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added
