@@ -87,10 +87,12 @@ async function rotationDigest(
   m: NativeShieldedStatelessTreasury_1To3Simulator,
   newEpoch: Uint8Array,
 ): Promise<Uint8Array> {
+  const state = await m.getPublicState();
   return rotateEpochMsgHash({
     contractAddress: addressOf(m),
     instanceSalt: INSTANCE_SALT,
-    rotation: (await m.getPublicState())._rotations,
+    rotation: state._rotations,
+    epoch: state._epoch,
     newEpoch,
   });
 }

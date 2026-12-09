@@ -228,10 +228,12 @@ async function rotationDigest(
   m: NativeShieldedStatelessTreasury_2To3Simulator,
   newEpoch: Uint8Array,
 ): Promise<Uint8Array> {
+  const state = await m.getLedger();
   return rotateEpochMsgHash({
     contractAddress: addressOf(m),
     instanceSalt: INSTANCE_SALT,
-    rotation: (await m.getLedger())._rotations,
+    rotation: state._rotations,
+    epoch: state._epoch,
     newEpoch,
   });
 }
@@ -1234,6 +1236,28 @@ describe('NativeShieldedStatelessTreasury', () => {
         ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
       });
 
+      // Two dry instances share one address, as the two branches of a chain
+      // fork do.
+      it.skipIf(isLiveBackend())(
+        'rejects on one branch a rotation approved for the other once their epochs differ (dry only)',
+        async () => {
+          const other = await freshMultisig();
+          expect(other.contractAddress).toEqual(multisig.contractAddress);
+          await rotate(multisig, EPOCH_A);
+          await rotate(other, EPOCH_B);
+
+          const digest = await rotationDigest(multisig, ZERO_EPOCH);
+          await expect(
+            other.rotateEpoch(
+              ZERO_EPOCH,
+              [S1.publicKey, S2.publicKey],
+              [sign(S1, digest), sign(S2, digest)],
+            ),
+          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          expect((await other.getLedger())._epoch).toStrictEqual(EPOCH_B);
+        },
+      );
+
       it('rejects an Execute signature offered as a rotation', async () => {
         const digest = executeMsgHash({
           contractAddress: addressOf(multisig),
@@ -1269,6 +1293,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           RotateEpoch: [
             { name: 'contractAddress', type: 'bytes32' },
             { name: 'rotation', type: 'uint256' },
+            { name: 'epoch', type: 'bytes32' },
             { name: 'newEpoch', type: 'bytes32' },
           ],
         };
@@ -1281,7 +1306,7 @@ describe('NativeShieldedStatelessTreasury', () => {
               ),
             ),
           ).toEqual(
-            '0x644e620be7ec945d540e45b455412f145f03c313b00c55a0719d44c297868a67',
+            '0x63195c70ee0c951e6b529ad3844fad82357e7add06640105a12de73054441062',
           );
         });
 
@@ -1290,6 +1315,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             TypedDataEncoder.hashStruct('RotateEpoch', ROTATE_EPOCH_TYPES, {
               contractAddress: hexOf(addressOf(multisig)),
               rotation: 0n,
+              epoch: hexOf(ZERO_EPOCH),
               newEpoch: hexOf(EPOCH_A),
             }),
           );
@@ -1304,12 +1330,29 @@ describe('NativeShieldedStatelessTreasury', () => {
             contractAddress: addressOf(multisig),
             instanceSalt: INSTANCE_SALT,
             rotation: 1n,
+            epoch: ZERO_EPOCH,
             newEpoch: EPOCH_A,
           });
 
           await expect(rotateSignedBy([S1, S2], digest)).rejects.toThrow(
             'Secp256k1EcdsaMultisig: invalid signature',
           );
+        });
+
+        it('rejects a digest bound to a different epoch', async () => {
+          await rotate(multisig, EPOCH_B);
+          const digest = rotateEpochMsgHash({
+            contractAddress: addressOf(multisig),
+            instanceSalt: INSTANCE_SALT,
+            rotation: 1n,
+            epoch: ZERO_EPOCH,
+            newEpoch: EPOCH_A,
+          });
+
+          await expect(rotateSignedBy([S1, S2], digest)).rejects.toThrow(
+            'Secp256k1EcdsaMultisig: invalid signature',
+          );
+          expect((await multisig.getLedger())._rotations).toEqual(1n);
         });
       });
     });

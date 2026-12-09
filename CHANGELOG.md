@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 newEpoch)`, so a rotation approval is single use. It does not touch `_nonce`. (#1348)
+- Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 
 ### Changed (breaking)

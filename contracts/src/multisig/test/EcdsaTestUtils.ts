@@ -107,6 +107,7 @@ const ROTATE_EPOCH_TYPES = {
   RotateEpoch: [
     { name: 'contractAddress', type: 'bytes32' },
     { name: 'rotation', type: 'uint256' },
+    { name: 'epoch', type: 'bytes32' },
     { name: 'newEpoch', type: 'bytes32' },
   ],
 };
@@ -234,11 +235,15 @@ export function executeMsgHash(params: {
   );
 }
 
-/** NativeShieldedStatelessTreasury `rotateEpoch` digest. */
+/**
+ * NativeShieldedStatelessTreasury `rotateEpoch` digest. `epoch` is the
+ * `_epoch` the rotation replaces.
+ */
 export function rotateEpochMsgHash(params: {
   contractAddress: Uint8Array;
   instanceSalt: Uint8Array;
   rotation: bigint;
+  epoch: Uint8Array;
   newEpoch: Uint8Array;
 }): Uint8Array {
   return bytesOf(
@@ -248,6 +253,7 @@ export function rotateEpochMsgHash(params: {
       {
         contractAddress: hexOf(params.contractAddress),
         rotation: params.rotation,
+        epoch: hexOf(params.epoch),
         newEpoch: hexOf(params.newEpoch),
       },
     ),

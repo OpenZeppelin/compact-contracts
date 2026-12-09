@@ -572,6 +572,7 @@ describe.skipIf(isLiveBackend())(
         contractAddress: Uint8Array.from(Buffer.from(TREASURY_ADDRESS, 'hex')),
         instanceSalt: INSTANCE_SALT,
         rotation: 0n,
+        epoch: probe.state._epoch,
         newEpoch: NEW_EPOCH,
       });
       const signatures = [sign(S1, digest), sign(S2, digest)];
@@ -635,11 +636,12 @@ describe.skipIf(isLiveBackend())(
 
     // Registry membership is a `member` query, not a pinned cell read, so
     // `_signers` does not show among the reads.
-    it('reads the rotation count, the domain and the registry cells, and writes only the rotation count and the epoch', async () => {
+    it('reads the rotation count, the epoch, the domain and the registry cells, and writes only the rotation count and the epoch', async () => {
       const { trace } = await rotationTrace();
 
       expect(ledgerReads(trace)).toStrictEqual([
         '_domainSeparator',
+        '_epoch',
         '_instanceSalt',
         '_rotations',
         '_threshold',

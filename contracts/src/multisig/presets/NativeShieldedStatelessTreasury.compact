@@ -52,9 +52,10 @@ pragma language_version >= 0.28.0;
  *   uint8 recipientKind,bytes32 recipient,bytes32 coinColor,
  *   uint256 amount)")`, written as a literal word.
  * - RotateEpoch digest: `keccak(0x1901 ‖ DS ‖ keccak([ROTATE_EPOCH_TYPEHASH,
- *   self, uint64Word(rotation), newEpoch]))`.
+ *   self, uint64Word(rotation), epoch, newEpoch]))`.
  * - `ROTATE_EPOCH_TYPEHASH = keccak("RotateEpoch(bytes32 contractAddress,
- *   uint256 rotation,bytes32 newEpoch)")`, written as a literal word.
+ *   uint256 rotation,bytes32 epoch,bytes32 newEpoch)")`, written as a
+ *   literal word.
  * - Signer commitment: `cm = H<SignerCommitmentInput>({ pkX, pkY, salt,
  *   domain: pad(32, "Secp256k1EcdsaMultisig:signer") })`, `pkX` / `pkY`
  *   the affine coordinates as `Bytes<32>`. `_calculateSignerId` is the
@@ -152,12 +153,13 @@ pragma language_version >= 0.28.0;
  * - Cancellation: `rotateEpoch` advances `_rotations`, which every `Execute`
  *   digest binds, so it voids every outstanding `Execute` approval. Setting
  *   an old epoch again does not revive one.
- * - Rotation approvals: bound to `rotation`, so each is single use. They
- *   carry no deadline: a held one stays usable until any rotation lands.
+ * - Rotation approvals: bound to `rotation` and to the `epoch` they replace,
+ *   so each is single use. They carry no deadline: a held one stays usable
+ *   until any rotation lands.
  * - Chain fork: `epoch` separates the branches once the signers rotate to a
- *   different random value on each. A rotation approval replays on the other
- *   branch while both share a rotation count, so the signers submit their
- *   rotations themselves.
+ *   different random value on each. From then on an approval of either kind
+ *   is valid on one branch only. Until then a rotation approval replays on
+ *   the other branch, so the signers submit their rotations themselves.
  * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
  *   high-s encoding is an invalid signature.
  * - Distinct signers: `assertApprovals` takes exactly `t` keys and rejects a
@@ -185,7 +187,8 @@ pragma language_version >= 0.28.0;
  *
  * @notice Concurrency:
  * - Of the cells that change, `execute` reads `_nonce`, `_rotations` and
- *   `_epoch`, and `rotateEpoch` reads `_rotations`. All reads are pinned.
+ *   `_epoch`, and `rotateEpoch` reads `_rotations` and `_epoch`. All reads
+ *   are pinned.
  * - Two `execute`s: the first lands, the second is rejected, and its signers
  *   re-sign at the next nonce.
  * - `execute` then `rotateEpoch`: both land.
@@ -220,8 +223,8 @@ pragma language_version >= 0.28.0;
  *   in matching `Vector<t>` positions.
  * - Cancel: sign and submit a `rotateEpoch` at the current `_rotations`.
  * - Chain fork: on each branch, rotate to a fresh random epoch, different per
- *   branch, and submit the rotation yourselves before signing new
- *   operations.
+ *   branch, and submit the rotation yourselves. Sign new operations only
+ *   once the two `_epoch` values differ.
  * - Coin tracking: scan `_deposits` from the length last seen, open each
  *   entry with `readDeposit`, and keep it iff its commitment appears among
  *   this contract's `ZswapOutput` events; the event gives the `mt_index` that
@@ -314,7 +317,7 @@ module NativeShieldedStatelessTreasury<#t> {
 
   /**
    * @description The value the last `rotateEpoch` set, zero before the
-   * first. Bound into every `Execute` digest.
+   * first. Bound into every `Execute` and `RotateEpoch` digest.
    */
   export ledger _epoch: Bytes<32>;
 
@@ -415,7 +418,7 @@ module NativeShieldedStatelessTreasury<#t> {
 
   /**
    * @description `keccak256` of the `RotateEpoch` type string:
-   * `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 newEpoch)`
+   * `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`
    *
    * @dev Written as a literal word, as `EXECUTE_TYPEHASH` is.
    *
@@ -423,10 +426,10 @@ module NativeShieldedStatelessTreasury<#t> {
    */
   pure circuit ROTATE_EPOCH_TYPEHASH(): Bytes<32> {
     const typeHash: Vector<32, Uint<8>> = [
-      0x64, 0x4e, 0x62, 0x0b, 0xe7, 0xec, 0x94, 0x5d,
-      0x54, 0x0e, 0x45, 0xb4, 0x55, 0x41, 0x2f, 0x14,
-      0x5f, 0x03, 0xc3, 0x13, 0xb0, 0x0c, 0x55, 0xa0,
-      0x71, 0x9d, 0x44, 0xc2, 0x97, 0x86, 0x8a, 0x67
+      0x63, 0x19, 0x5c, 0x70, 0xee, 0x0c, 0x95, 0x1e,
+      0x6b, 0x52, 0x9a, 0xd3, 0x84, 0x4f, 0xad, 0x82,
+      0x35, 0x7e, 0x7a, 0xdd, 0x06, 0x64, 0x01, 0x05,
+      0xa1, 0x2d, 0xe7, 0x30, 0x54, 0x44, 0x10, 0x62
     ];
 
     return typeHash as Bytes<32>;
@@ -680,14 +683,14 @@ module NativeShieldedStatelessTreasury<#t> {
    * authorized by threshold signatures. Every `Execute` approval signed
    * before it lands is void.
    *
-   * @constraints k=17, rows=106844
+   * @constraints k=17, rows=111040
    *
    * Requirements:
    *
    * - No two entries may be the same signer.
    * - Every public key must hash to a registered signer commitment.
    * - Every signature must be valid over the `RotateEpoch` digest at the
-   *   current `_rotations` and use the low-s encoding.
+   *   current `_rotations` and `_epoch`, and use the low-s encoding.
    *
    * @param {Bytes<32>} newEpoch - The epoch to set; after a chain fork, a
    * fresh random value per branch.
@@ -704,10 +707,11 @@ module NativeShieldedStatelessTreasury<#t> {
     const rotation = _rotations;
     _rotations.increment(1);
 
-    const msgHash = Eip712_hashTypedData(_domainSeparator, keccak256<Vector<4, Bytes<32>>>([
+    const msgHash = Eip712_hashTypedData(_domainSeparator, keccak256<Vector<5, Bytes<32>>>([
       ROTATE_EPOCH_TYPEHASH(),
       kernel.self().bytes,
       EvmAbi_uint64Word(rotation),
+      _epoch,
       newEpoch
     ]));
 

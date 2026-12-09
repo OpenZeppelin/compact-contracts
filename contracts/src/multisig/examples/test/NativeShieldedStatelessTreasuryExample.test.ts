@@ -179,10 +179,12 @@ describe('NativeShieldedStatelessTreasuryExample', () => {
 
   describe('rotateEpoch', () => {
     const rotate = async (newEpoch: Uint8Array) => {
+      const state = await example.getPublicState();
       const digest = rotateEpochMsgHash({
         contractAddress: addressOf(example),
         instanceSalt: INSTANCE_SALT,
-        rotation: (await example.getPublicState())._rotations,
+        rotation: state._rotations,
+        epoch: state._epoch,
         newEpoch,
       });
       await example.circuits.impure.rotateEpoch(

@@ -6,9 +6,9 @@
  * reproduces a real block conflict deterministically.
  *
  * `execute` pins `_nonce`, `_rotations` and `_epoch`; `rotateEpoch` pins
- * `_rotations` only; `deposit` pins nothing that moves. A dry verdict covers
- * contract state only, so the coins themselves are outside what these cases
- * observe.
+ * `_rotations` and `_epoch`; `deposit` pins nothing that moves. A dry
+ * verdict covers contract state only, so the coins themselves are outside
+ * what these cases observe.
  */
 
 import {
@@ -142,10 +142,12 @@ const rotateEpoch = async (
   harness: ConcurrencyHarness,
   newEpoch: Uint8Array,
 ): Promise<Call> => {
+  const state = await view(harness);
   const digest = rotateEpochMsgHash({
     contractAddress: TREASURY_BYTES,
     instanceSalt: INSTANCE_SALT,
-    rotation: (await view(harness))._rotations,
+    rotation: state._rotations,
+    epoch: state._epoch,
     newEpoch,
   });
   return {
