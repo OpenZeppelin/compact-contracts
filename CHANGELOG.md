@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed (breaking)
+
+- `ConfidentialFungibleToken`: `EscrowEntry` gains `spenderCapMemo`, the approved cap encrypted to the spender by `approve`. The stored layout changes, so fresh deploys only (#???)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added

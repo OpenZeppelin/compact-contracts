@@ -21,7 +21,10 @@ import {
   type ContractAddress,
   type Either,
 } from './simulators/ConfidentialFungibleTokenSimulator.js';
-import { ConfidentialFungibleTokenPrivateState } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+import {
+  ConfidentialFungibleTokenPrivateState,
+  DEFAULT_RANDOMNESS_SEED,
+} from './witnesses/ConfidentialFungibleTokenWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -515,6 +518,9 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
+    const OWNER_MEMO_DOMAIN = padTag('OZ_CFT_escrow_owner_v1');
+    const SPENDER_CAP_MEMO_DOMAIN = padTag('OZ_CFT_escrow_spender_v1');
+
     const registerAll = async () => {
       for (const u of [ALICE, BOB, CHARLIE]) {
         await actAs(u);
@@ -880,8 +886,6 @@ describe.skipIf(isLiveBackend())(
     });
 
     it('lets the owner re-approve after a PARTIAL spend by decrypting the ownerMemo', async () => {
-      const OWNER_MEMO_DOMAIN = padTag('OZ_CFT_escrow_owner_v1');
-
       await approveBob(100n, 40n); // Alice: spendable 100 -> 60; escrow(Alice,Bob) = 40.
 
       // Bob partially spends 25 to Charlie (remaining allowance -> 15)
@@ -924,6 +928,125 @@ describe.skipIf(isLiveBackend())(
         55n,
       );
       await cft._burn(ALICE.caller, 55n);
+    });
+
+    it('lets the spender learn the cap from the spenderCapMemo and spend it', async () => {
+      // Far past any discrete-log search over the escrow ciphertext.
+      const cap = 2n ** 100n + 7n;
+      await approveBob(cap, cap);
+
+      // Bob is told nothing: the entry and his EK give him the cap.
+      await actAs(BOB);
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const learned = await ecdhMask.decrypt(
+        escrow.spenderCapMemo,
+        await elgamal.secretToScalar(BOB.encryptionKey),
+        SPENDER_CAP_MEMO_DOMAIN,
+      );
+      expect(learned).toBe(cap);
+
+      await cft.privateState.cachePlaintext(escrow.spenderCt, learned);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        learned,
+      );
+
+      // The whole cap moved: nothing is left to spend.
+      const drained = await cft.allowance(ALICE.accountId, BOB.accountId);
+      await cft.privateState.cachePlaintext(drained.spenderCt, 0n);
+      await expect(
+        cft._burnFrom(BOB.caller, ALICE.accountId, 1n),
+      ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
+    });
+
+    it('keeps the spenderCapMemo across a spend and replaces it on re-approve', async () => {
+      await approveBob(100n, 40n);
+      const bobEk = await elgamal.secretToScalar(BOB.encryptionKey);
+
+      // The memo records the approved cap, not the remaining 15.
+      const { before, after } = await spendEscrow(25n, 40n);
+      expect(after.spenderCapMemo).toStrictEqual(before.spenderCapMemo);
+      expect(
+        await ecdhMask.decrypt(
+          after.spenderCapMemo,
+          bobEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).toBe(40n);
+
+      await actAs(ALICE);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        after.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, 60n + 15n);
+      await cft.approve(ALICE.caller, BOB.accountId, 20n);
+
+      const reapproved = await cft.allowance(ALICE.accountId, BOB.accountId);
+      expect(
+        await ecdhMask.decrypt(
+          reapproved.spenderCapMemo,
+          bobEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).toBe(20n);
+    });
+
+    it('keys the spenderCapMemo to the spender, its tag and its own randomness', async () => {
+      await approveBob(100n, 40n);
+      const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const aliceEk = await elgamal.secretToScalar(ALICE.encryptionKey);
+      const bobEk = await elgamal.secretToScalar(BOB.encryptionKey);
+
+      expect(
+        await ecdhMask.decrypt(
+          entry.spenderCapMemo,
+          aliceEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).not.toBe(40n);
+      expect(
+        await ecdhMask.decrypt(entry.spenderCapMemo, bobEk, OWNER_MEMO_DOMAIN),
+      ).not.toBe(40n);
+
+      // Equal points would mean the memo and the escrow ciphertext share one
+      // scalar under the spender's key, which lets an observer test guesses of
+      // the cap.
+      expect(entry.spenderCapMemo.ephemeralPk).not.toEqual(entry.spenderCt.c1);
+    });
+
+    it('derives the spenderCapMemo ephemeral from the seed and the owner', async () => {
+      await approveBob(100n, 40n);
+      await fundAndApprove(CHARLIE, 100n, 70n);
+      const fromAlice = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const fromCharlie = await cft.allowance(CHARLIE.accountId, BOB.accountId);
+
+      const ephemeralFor = (owner: TestUser) =>
+        ecMulGenerator(
+          degradeToTransient(
+            persistentHash(new CompactTypeVector(3, new CompactTypeBytes(32)), [
+              padTag('approve_spender_memo'),
+              DEFAULT_RANDOMNESS_SEED,
+              owner.accountId,
+            ]),
+          ),
+        );
+      expect(fromAlice.spenderCapMemo.ephemeralPk).toEqual(ephemeralFor(ALICE));
+      expect(fromCharlie.spenderCapMemo.ephemeralPk).toEqual(
+        ephemeralFor(CHARLIE),
+      );
+
+      // Both memos are under Bob's key and both owners use one seed. A shared
+      // ephemeral would share the pad, and the ciphertexts would then differ
+      // by exactly the difference of the caps.
+      expect(fromCharlie.spenderCapMemo.ephemeralPk).not.toEqual(
+        fromAlice.spenderCapMemo.ephemeralPk,
+      );
+      expect(
+        fromCharlie.spenderCapMemo.cts[0] - fromAlice.spenderCapMemo.cts[0],
+      ).not.toBe(30n);
     });
 
     it('re-randomizes every escrow value across spends under one spender seed', async () => {
@@ -1142,11 +1265,12 @@ describe.skipIf(isLiveBackend())(
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
 
-    it('approve(spender, 0) stores a real memo, not the sentinel', async () => {
+    it('approve(spender, 0) stores real memos, not the sentinel', async () => {
       await approveBob(100n, 0n);
 
       const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
       expect(entry.ownerMemo.ephemeralPk).not.toEqual(identityPoint());
+      expect(entry.spenderCapMemo.ephemeralPk).not.toEqual(identityPoint());
     });
   },
 );
@@ -1187,8 +1311,8 @@ describe.skipIf(isLiveBackend())(
 
     it('returns the absent-allowance placeholder when no escrow exists', async () => {
       // Pin the exact shape, not just that two missing pairs agree: every
-      // point is the identity. The amounts are Enc(0); `ownerMemo` is a
-      // sentinel, not an encrypted zero, and wallets branch on this shape.
+      // point is the identity. The amounts are Enc(0); the two memos are
+      // sentinels, not encrypted zeros, and wallets branch on this shape.
       const id = identityPoint();
       for (const [owner, spender] of [
         [ALICE.accountId, BOB.accountId],
@@ -1201,16 +1325,29 @@ describe.skipIf(isLiveBackend())(
         expect(entry.ownerCt.c2).toEqual(id);
         expect(entry.ownerMemo.ephemeralPk).toEqual(id);
         expect(entry.ownerMemo.cts).toStrictEqual([0n]);
+        expect(entry.spenderCapMemo.ephemeralPk).toEqual(id);
+        expect(entry.spenderCapMemo.cts).toStrictEqual([0n]);
       }
 
-      // The sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.
-      const { ownerMemo } = await cft.allowance(ALICE.accountId, BOB.accountId);
+      // A sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.
+      const { ownerMemo, spenderCapMemo } = await cft.allowance(
+        ALICE.accountId,
+        BOB.accountId,
+      );
       const ownerScalar = await elgamal.secretToScalar(ALICE.encryptionKey);
       await expect(
         ecdhMask.decrypt(
           ownerMemo,
           ownerScalar,
           padTag('OZ_CFT_escrow_owner_v1'),
+        ),
+      ).rejects.toThrow('identity ephemeral');
+      const spenderScalar = await elgamal.secretToScalar(BOB.encryptionKey);
+      await expect(
+        ecdhMask.decrypt(
+          spenderCapMemo,
+          spenderScalar,
+          padTag('OZ_CFT_escrow_spender_v1'),
         ),
       ).rejects.toThrow('identity ephemeral');
     });
