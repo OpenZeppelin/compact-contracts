@@ -24,7 +24,10 @@ import {
   pureCircuits,
 } from '../../../../artifacts/multisig/examples/NativeShieldedStatelessTreasuryExample/contract/index.js';
 import { NativeShieldedStatelessTreasury_2To3Simulator } from '../../presets/test/simulators/NativeShieldedStatelessTreasury_2To3Simulator.js';
-import { executeMsgHash } from '../../test/EcdsaTestUtils.js';
+import {
+  executeMsgHash,
+  rotateEpochMsgHash,
+} from '../../test/EcdsaTestUtils.js';
 import {
   EmptyPrivateState,
   emptyWitnesses,
@@ -40,6 +43,7 @@ const DEADLINE = 4_000_000_000n;
 const DEPOSIT_SCALAR = 0x5eed_1234_5678n;
 const DEPOSIT_KEY = ecMulGenerator(DEPOSIT_SCALAR);
 const SEED = new Uint8Array(32).fill(0x5e);
+const NEW_EPOCH = new Uint8Array(32).fill(0xa1);
 
 const S1 = signerFromLabel('v2-example-signer-1');
 const S2 = signerFromLabel('v2-example-signer-2');
@@ -81,6 +85,9 @@ const ExampleSimulator = createSimulator<
   witnessesFactory: () => emptyWitnesses(),
   artifactName: 'NativeShieldedStatelessTreasuryExample',
 });
+
+const addressOf = (e: InstanceType<typeof ExampleSimulator>) =>
+  Uint8Array.from(Buffer.from(e.contractAddress, 'hex'));
 
 describe('NativeShieldedStatelessTreasuryExample', () => {
   let example: InstanceType<typeof ExampleSimulator>;
@@ -148,9 +155,7 @@ describe('NativeShieldedStatelessTreasuryExample', () => {
         recovered,
       );
       const digest = executeMsgHash({
-        contractAddress: Uint8Array.from(
-          Buffer.from(example.contractAddress, 'hex'),
-        ),
+        contractAddress: addressOf(example),
         instanceSalt: INSTANCE_SALT,
         nonce: await c.getNonce(),
         deadline: DEADLINE,
@@ -169,6 +174,58 @@ describe('NativeShieldedStatelessTreasuryExample', () => {
       );
 
       expect(await c.getNonce()).toEqual(1n);
+    });
+  });
+
+  describe('rotateEpoch', () => {
+    const rotate = async (newEpoch: Uint8Array) => {
+      const digest = rotateEpochMsgHash({
+        contractAddress: addressOf(example),
+        instanceSalt: INSTANCE_SALT,
+        rotation: (await example.getPublicState())._rotations,
+        newEpoch,
+      });
+      await example.circuits.impure.rotateEpoch(
+        newEpoch,
+        [S1.publicKey, S2.publicKey],
+        [sign(S1, digest), sign(S2, digest)],
+      );
+    };
+
+    it('sets the epoch and counts the rotation with two registered signers', async () => {
+      await rotate(NEW_EPOCH);
+
+      const state = await example.getPublicState();
+      expect(state._epoch).toStrictEqual(NEW_EPOCH);
+      expect(state._rotations).toEqual(1n);
+    });
+
+    it('rejects an execute approval signed before the rotation', async () => {
+      const c = example.circuits.impure;
+      const to = makeRecipient(shieldedTestKey().left.bytes);
+      const coin = { ...makeCoin(COLOR, AMOUNT), mt_index: 0n };
+      const digest = executeMsgHash({
+        contractAddress: addressOf(example),
+        instanceSalt: INSTANCE_SALT,
+        nonce: await c.getNonce(),
+        deadline: DEADLINE,
+        to,
+        coinColor: coin.color,
+        amount: 100n,
+      });
+      await rotate(NEW_EPOCH);
+
+      await expect(
+        c.execute(
+          to,
+          100n,
+          DEADLINE,
+          coin,
+          [S1.publicKey, S2.publicKey],
+          [sign(S1, digest), sign(S2, digest)],
+        ),
+      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+      expect(await c.getNonce()).toEqual(0n);
     });
   });
 });
