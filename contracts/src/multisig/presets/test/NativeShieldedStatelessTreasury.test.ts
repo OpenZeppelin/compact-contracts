@@ -491,12 +491,16 @@ describe('NativeShieldedStatelessTreasury', () => {
         });
       });
 
+      // One instance cannot take the same coin twice: the ledger rejects the
+      // repeated commitment. A second instance shares the deposit key.
       it('gives one coin under two seeds two unrelated entries', async () => {
         const coin = makeCoin(COLOR, AMOUNT);
+        const other = await freshMultisig();
         await multisig.deposit(coin, seedOf('first'));
-        await multisig.deposit(coin, seedOf('second'));
+        await other.deposit(coin, seedOf('second'));
 
-        const [second, first] = await multisig.getDeposits();
+        const [first] = await multisig.getDeposits();
+        const [second] = await other.getDeposits();
         expect(second.ephemeralPk).not.toStrictEqual(first.ephemeralPk);
         expect(second.nonceCt).not.toEqual(first.nonceCt);
         expect(second.colorCt).not.toEqual(first.colorCt);
