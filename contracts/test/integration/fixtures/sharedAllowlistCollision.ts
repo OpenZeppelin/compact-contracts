@@ -31,7 +31,8 @@ const SharedAllowlistCollisionSimulatorBase = createSimulator<
 
 /**
  * Drives the SharedAllowlistCollision contract: PolicyA and PolicyB each
- * import `AllowlistPrivate<32>`, PolicyShallow imports it at depth 16.
+ * import `AllowlistPrivate<32>` from one directory, PolicyShallow imports it at
+ * depth 16, PolicyApart at depth 32 from another directory.
  */
 export class SharedAllowlistCollisionSimulator extends SharedAllowlistCollisionSimulatorBase {
   static async create(): Promise<SharedAllowlistCollisionSimulator> {
@@ -41,6 +42,10 @@ export class SharedAllowlistCollisionSimulator extends SharedAllowlistCollisionS
 
   public allowA(account: Identifier): Promise<[]> {
     return this.circuits.impure.allowA(account);
+  }
+
+  public allowApart(account: Identifier): Promise<[]> {
+    return this.circuits.impure.allowApart(account);
   }
 
   public allowB(account: Identifier): Promise<[]> {
@@ -73,13 +78,20 @@ export class SharedAllowlistCollisionSimulator extends SharedAllowlistCollisionS
     return this.circuits.impure.checkB(account, path);
   }
 
-  /** The leaf of `account`, which both depth-32 policies hash alike. */
+  public checkApart(
+    account: Identifier,
+    path: MerkleTreePathEntry[],
+  ): Promise<[]> {
+    return this.circuits.impure.checkApart(account, path);
+  }
+
+  /** The leaf of `account`, which every depth-32 policy hashes alike. */
   public leafOf(account: Identifier): Uint8Array {
     return pureCircuits.leafOf(account);
   }
 
   /**
-   * The path of `account`'s leaf in the depth-32 tree.
+   * The path of `account`'s leaf in the tree PolicyA and PolicyB share.
    *
    * @throws If the account has no live leaf.
    */
@@ -91,6 +103,23 @@ export class SharedAllowlistCollisionSimulator extends SharedAllowlistCollisionS
     );
     if (path === undefined) {
       throw new Error('allowPathOf: leaf not found in tree');
+    }
+    return path.path;
+  }
+
+  /**
+   * The path of `account`'s leaf in PolicyApart's tree.
+   *
+   * @throws If the account has no live leaf.
+   */
+  public async apartPathOf(
+    account: Identifier,
+  ): Promise<MerkleTreePathEntry[]> {
+    const path = (await this.getPublicState()).Apart__allowed.findPathForLeaf(
+      this.leafOf(account),
+    );
+    if (path === undefined) {
+      throw new Error('apartPathOf: leaf not found in tree');
     }
     return path.path;
   }

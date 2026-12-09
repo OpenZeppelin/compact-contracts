@@ -3,20 +3,22 @@
 // WARNING: FOR TESTING PURPOSES ONLY. Every list edit is ungated. DO NOT deploy
 // or use this contract in any production application.
 
-// Composes two policy modules (PolicyA, PolicyB) that each import
-// `AllowlistPrivate<32>`, and PolicyShallow, which imports it at depth 16. The
-// `allowlistStateSharing` spec pins that A and B share one list and the depth-16
-// import holds its own. PolicyB's fields are not exported.
+// Composes two policy modules in one directory (PolicyA, PolicyB) that each
+// import `AllowlistPrivate<32>`, PolicyShallow, which imports it at depth 16,
+// and PolicyApart, which imports it at depth 32 from another directory. The
+// `allowlistStateSharing` spec pins that A and B share one list and the other
+// two each hold their own. PolicyB's fields are not exported.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 import "./sharedAllowlist/PolicyA" prefix A_;
 import "./sharedAllowlist/PolicyB" prefix B_;
 import "./sharedAllowlist/PolicyShallow" prefix Shallow_;
+import "./separateAllowlist/PolicyApart" prefix Apart_;
 
 export { ContractAddress, Either };
 
-export { A__allowed, A__members, A__revisions, Shallow__members };
+export { A__allowed, A__members, A__revisions, Shallow__members, Apart__allowed, Apart__members };
 
 export circuit allowA(account: Either<Bytes<32>, ContractAddress>): [] {
   A_allowA(account);
@@ -24,6 +26,10 @@ export circuit allowA(account: Either<Bytes<32>, ContractAddress>): [] {
 
 export circuit allowShallow(account: Either<Bytes<32>, ContractAddress>): [] {
   Shallow_allowShallow(account);
+}
+
+export circuit allowApart(account: Either<Bytes<32>, ContractAddress>): [] {
+  Apart_allowApart(account);
 }
 
 export circuit allowB(account: Either<Bytes<32>, ContractAddress>): [] {
@@ -56,6 +62,13 @@ export circuit checkB(
   path: Vector<32, MerkleTreePathEntry>,
 ): [] {
   B_checkB(account, path);
+}
+
+export circuit checkApart(
+  account: Either<Bytes<32>, ContractAddress>,
+  path: Vector<32, MerkleTreePathEntry>,
+): [] {
+  Apart_checkApart(account, path);
 }
 
 export pure circuit leafOf(account: Either<Bytes<32>, ContractAddress>): Bytes<32> {

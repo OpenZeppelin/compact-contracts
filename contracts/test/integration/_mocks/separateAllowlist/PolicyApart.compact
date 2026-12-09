@@ -1,0 +1,23 @@
+// TEST-ONLY. A policy module over `AllowlistPrivate<32>`, ungated. Composed
+// beside PolicyA and PolicyB from another directory to show that it gets its
+// own list.
+pragma language_version >= 0.28.0;
+
+module PolicyApart {
+  import CompactStandardLibrary;
+  import "../../../../src/security/AllowlistPrivate"<32> prefix AllowlistPrivate_;
+  import { _allowed, _members } from "../../../../src/security/AllowlistPrivate"<32>;
+
+  export { _allowed, _members };
+
+  export circuit allowApart(account: Either<Bytes<32>, ContractAddress>): [] {
+    AllowlistPrivate__allow(account);
+  }
+
+  export circuit checkApart(
+    account: Either<Bytes<32>, ContractAddress>,
+    path: Vector<32, MerkleTreePathEntry>,
+  ): [] {
+    AllowlistPrivate_assertAllowed(account, path);
+  }
+}

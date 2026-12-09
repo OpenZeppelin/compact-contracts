@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `AllowlistPrivate`: a proved `_allow` held back while the account is removed no longer lands and relists it (#1372)
-- `AllowlistPrivate`: the notices say an older root narrows the anonymity set and how to retire it, and that modules importing the list at one depth share it (#1372)
+- `AllowlistPrivate`: the notices say an older root narrows the anonymity set and how to retire it, and that modules in one directory importing the list at one depth share it (#1372)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

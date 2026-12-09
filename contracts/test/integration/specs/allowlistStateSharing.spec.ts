@@ -1,10 +1,13 @@
 /**
  * `SharedAllowlistCollision` composes PolicyA and PolicyB, which each import
- * `AllowlistPrivate<32>`, and PolicyShallow, which imports it at depth 16.
+ * `AllowlistPrivate<32>` from one directory, PolicyShallow, which imports it at
+ * depth 16, and PolicyApart, which imports it at depth 32 from another
+ * directory.
  *
- * The compiler gives the two depth-32 imports one `_allowed`, `_members` and
- * `_revisions`, so the policies edit and check one list. The depth-16 import
- * holds its own three slots. The module's Composition notice states both.
+ * The compiler gives the two same-directory imports one `_allowed`, `_members`
+ * and `_revisions`, so those policies edit and check one list. The depth-16
+ * import and the other-directory import each hold their own three slots. The
+ * module's Composition notice states both.
  *
  * Dry-only: this is a compiler-semantics test.
  */
@@ -50,7 +53,7 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate state sharing', () => {
     contract = await SharedAllowlistCollisionSimulator.create();
   });
 
-  it('should hold one set of list slots per depth', () => {
+  it('should hold one set of list slots per directory and depth', () => {
     const slots = ledgerSlots(
       readContractInfo('integration/SharedAllowlistCollision'),
     );
@@ -66,6 +69,9 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate state sharing', () => {
       ['_members', undefined],
       ['_members', undefined],
       ['_revisions', undefined],
+      ['_revisions', undefined],
+      ['_allowed', 32],
+      ['_members', undefined],
       ['_revisions', undefined],
     ]);
   });
@@ -106,5 +112,31 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate state sharing', () => {
     const state = await contract.getPublicState();
     expect(state.Shallow__members.member(leaf)).toBe(true);
     expect(state.A__revisions.lookup(leaf)).toBe(1n);
+  });
+
+  it('should keep the other-directory list apart from the shared one', async () => {
+    await contract.allowA(ACCOUNT);
+    const leaf = contract.leafOf(ACCOUNT);
+    expect((await contract.getPublicState()).Apart__members.member(leaf)).toBe(
+      false,
+    );
+
+    await contract.allowApart(ACCOUNT);
+
+    expect((await contract.getPublicState()).Apart__members.member(leaf)).toBe(
+      true,
+    );
+  });
+
+  it("should still pass the other-directory policy's check after a removal through policy A", async () => {
+    await contract.allowA(ACCOUNT);
+    await contract.allowApart(ACCOUNT);
+
+    await contract.disallowA(ACCOUNT, await contract.allowPathOf(ACCOUNT));
+
+    expect(await isMember(ACCOUNT)).toBe(false);
+    expect(
+      await contract.checkApart(ACCOUNT, await contract.apartPathOf(ACCOUNT)),
+    ).toStrictEqual([]);
   });
 });

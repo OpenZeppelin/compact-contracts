@@ -91,10 +91,13 @@ pragma language_version >= 0.28.0;
  *   proved against an older revision of that account never lands.
  *
  * @notice Composition:
- * - A contract holds one list per `depth`. Modules that import
- *   `AllowlistPrivate<depth>` share `_allowed`, `_members` and `_revisions`,
- *   so a grant through one passes the check of the other. Do not compose two
- *   separately administered lists at one depth.
+ * - Modules in one directory that import `AllowlistPrivate<depth>` share
+ *   `_allowed`, `_members` and `_revisions`, so a grant through one passes the
+ *   check of the other. A module in another directory, an import by the
+ *   contract file itself, or another `depth` gets its own list.
+ * - Do not put two separately administered lists in one directory at one
+ *   `depth`. Policies that must share one list stay in one directory: moved
+ *   apart, a removal through one leaves the account allowed in the other.
  * - Call `assertAllowed` once per account the policy covers. Each call takes
  *   one path and publishes one root.
  * - For a token: `mint` checks the recipient, `transfer` the spender, and the
