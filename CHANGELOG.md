@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Removed
+
+- The archived `ShieldedToken` module, its tests and the `compile:archive` script. It no longer compiled on Compact 0.36.0 (#1360)
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added

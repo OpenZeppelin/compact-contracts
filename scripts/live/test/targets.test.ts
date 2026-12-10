@@ -94,20 +94,6 @@ describe('resolvePlan', () => {
     expect(resolution.plan.fileFilters).toStrictEqual(['Forwarder']);
   });
 
-  it('rejects an excluded category by name', () => {
-    // `archive` never reaches `liveCategories()`, so without the excluded-set
-    // branch it would be reported as an unknown target — true but unhelpful.
-    const resolution = resolvePlan(['archive'], CATEGORIES);
-
-    expect(resolution.ok).toBe(false);
-    if (resolution.ok) return;
-    expect(resolution.message).toContain(
-      "'archive' is excluded from live runs",
-    );
-    expect(resolution.message).toContain('Live targets: multisig, token');
-    expect(resolution.message).toContain("'integration'");
-  });
-
   it('rejects an unknown first arg instead of running it as a file filter', () => {
     // Rejecting here is what keeps a typo from burning a compile / env-up /
     // harness-smoke cycle only to match no files.
@@ -119,6 +105,7 @@ describe('resolvePlan', () => {
       "'someFileFilter' is not a live target",
     );
     expect(resolution.message).toContain('Live targets: multisig, token');
+    expect(resolution.message).toContain("'integration'");
   });
 
   it('runs every category when unscoped', () => {

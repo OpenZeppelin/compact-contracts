@@ -3,7 +3,6 @@
   "include": [
     "src/**/test/witnesses/**/*.ts"
   ],
-  "exclude": ["src/archive/"],
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
