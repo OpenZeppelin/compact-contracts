@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
 
+### Changed
+
+- Move the Midnight JS stack to its stable releases (#1378):
+  - `midnight-js` `5.0.0-beta.7` → `5.0.1`
+  - `@midnight-ntwrk/compact-js` `2.5.5-rc.8` → `3.0.2`
+  - `@midnightntwrk/ledger-v9` `1.0.0-rc.5` → `1.0.2`
+  - `@openzeppelin/compact-simulator` `^0.5.0` → `^0.6.0`
+  - `@openzeppelin/compact-cli` `^0.2.0` → `^0.3.0`
+  - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.5.3`
+- The local stack runs proof server `9.0.1`, node `2.1.101` and indexer `4.4.101`. (#1378)
+
 ### Removed
 
 - The archived `ShieldedToken` module, its tests and the `compile:archive` script. It no longer compiled on Compact 0.36.0 (#1360)
