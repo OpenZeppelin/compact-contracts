@@ -254,6 +254,16 @@ pragma language_version >= 0.28.0;
  * conflict. Documented limitation; acceptable for the v1 target use case
  * (tokenized deposits).
  *
+ * An escrow spend (`transferFrom`, `_burnFrom`) reads and rewrites the
+ * `(owner, spender)` escrow entry, and `approve` reads it to refund. So a
+ * spend conflicts with the owner's `approve` for that spender: of two built
+ * against the same entry, the one that lands second is rejected and must be
+ * rebuilt. The spender can produce the conflict at any value, 0 included, and
+ * so can hold off a re-approve or a revoke for as long as they keep landing
+ * spends. A spender can already take the whole escrow, so this delays the
+ * owner without adding to what `approve` risks. Approvals for other spenders
+ * and the owner's own spends read neither.
+ *
  * Domain separation. The memo KDF and per-operation randomness are
  * domain-separated by a version tag but NOT bound to a chain id or
  * contract-instance identifier, so cross-DEPLOYMENT isolation (the same wallet
@@ -1169,9 +1179,15 @@ module ConfidentialFungibleToken {
    * @notice Returns the caller's (approver's) `accountId` for caller-side gating.
    *
    * @notice `approve(spender, 0)` refunds any prior escrow and stores a
-   * zero-valued entry. The spender can still call `transferFrom` at value 0,
-   * which moves nothing but appends a memo, as any registered account can
-   * with `transfer(to, 0)` (see "Residual griefing").
+   * zero-valued entry. The spender can still spend from it at value 0, which
+   * moves nothing but rewrites the entry and, through `transferFrom`, appends
+   * a memo to `to`, as any registered account can with `transfer(to, 0)` (see
+   * "Residual griefing").
+   *
+   * @notice An escrow spend that lands first rejects an in-flight `approve`
+   * for the same spender, which must be rebuilt against the new entry. An
+   * `approve` that lands first rejects the spender's in-flight spends (see
+   * "Concurrency" in the module header).
    *
    * @dev Also stores an owner-readable `ownerMemo` (ECDH one-time pad; see
    * `crypto/EcdhMask`) in the escrow entry, carrying the current remaining
