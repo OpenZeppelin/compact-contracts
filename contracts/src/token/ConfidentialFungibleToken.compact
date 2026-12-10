@@ -27,6 +27,16 @@ pragma language_version >= 0.28.0;
  * the authenticator's account derivation, for example
  * `AuthPrfPseudonym.deriveIdentifier`.
  *
+ * @warning Cross-deployment linkage. The encryption public key is a function
+ * of the EK alone: no salt or contract address enters `ElGamal.derivePk`.
+ * Registering the same EK on two deployments publishes the same `pk` in both
+ * `_encryptionKeys` maps and links the two accounts, even when the
+ * authenticator's salts differ and the account ids are unrelated. The sharing
+ * permitted above is safe against key recovery, not against this link. A
+ * wallet that wants unlinkable accounts uses a distinct EK per deployment,
+ * for example derived from a master secret and the contract address, or from
+ * the deployment salt when registering before the address exists.
+ *
  * @notice Supply. The mint/burn building blocks (`_mint`/`_burn`/`_burnFrom`)
  * live here; total-supply tracking is an optional add-on
  * (`extensions/ConfidentialFungibleTokenPublicSupply`) a composing contract pairs
