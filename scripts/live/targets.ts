@@ -22,13 +22,6 @@ import {
  * from happening in the first place.
  */
 
-// The live suite runs every `src/<category>` that has tests (see
-// `liveCategories`) — there is no separate live-ready allowlist to keep in sync,
-// since all current categories are backend-aware. A category that must NOT run
-// live is an explicit opt-out here (only legacy `archive` today, which the
-// unit/unit-live vitest projects also exclude — see vitest.config).
-const EXCLUDED_CATEGORIES = new Set(['archive']);
-
 /** The composed-contract target. Not a `src/` category, so it is matched before
  * the category branch — {@link liveCategories} will never contain it. */
 export const INTEGRATION = 'integration';
@@ -64,7 +57,7 @@ export function liveCategories(): string[] {
         : entry.name.endsWith('.test.ts'),
     );
   return readdirSync(SRC, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !EXCLUDED_CATEGORIES.has(d.name))
+    .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .filter((name) => hasTests(path.join(SRC, name)))
     .sort();
@@ -95,19 +88,15 @@ export function resolvePlan(
     !integration && args.length > 0 && allCategories.includes(args[0]);
 
   // The first positional arg always names the target (TESTING.md). If it is
-  // present but names neither an active live category — an excluded one like
-  // `archive`, or a typo — nor `integration`, reject it here so the caller can
-  // fail fast, BEFORE the expensive compile / env-up / harness-smoke setup (no
-  // args = every category, the default).
+  // present but names neither a live category nor `integration`, reject it here
+  // so the caller can fail fast, BEFORE the expensive compile / env-up /
+  // harness-smoke setup (no args = every category, the default).
   if (args.length > 0 && !integration && !scoped) {
-    const reason = EXCLUDED_CATEGORIES.has(args[0])
-      ? `'${args[0]}' is excluded from live runs (see EXCLUDED_CATEGORIES)`
-      : `'${args[0]}' is not a live target`;
     return {
       ok: false,
       message:
-        `${reason}.\nLive targets: ${allCategories.join(', ')}, plus ` +
-        `'${INTEGRATION}'.`,
+        `'${args[0]}' is not a live target.\nLive targets: ` +
+        `${allCategories.join(', ')}, plus '${INTEGRATION}'.`,
     };
   }
 

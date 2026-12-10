@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
+- Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
+
+### Changed (breaking)
+
+- `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
+- `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
+- `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
+
 ### Changed
 
 - Move the Midnight JS stack to its stable releases (#1378):
@@ -17,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@openzeppelin/compact-cli` `^0.2.0` → `^0.3.0`
   - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.5.3`
 - The local stack runs proof server `9.0.1`, node `2.1.101` and indexer `4.4.101`. (#1378)
+
+### Removed
+
+- The archived `ShieldedToken` module, its tests and the `compile:archive` script. It no longer compiled on Compact 0.36.0 (#1360)
+
+### Fixed
+
+- `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
+- The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
