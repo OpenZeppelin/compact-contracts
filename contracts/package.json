@@ -63,7 +63,7 @@
     "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
     "@noble/curves": "^2.2.0",
     "@noble/hashes": "^2.4.0",
-    "@openzeppelin/compact-deployer": "^0.5.2",
+    "@openzeppelin/compact-deployer": "^0.5.3",
     "@openzeppelin/compact-simulator": "^0.6.0",
     "@tsconfig/node24": "^24.0.6",
     "@types/node": "26.6.6",

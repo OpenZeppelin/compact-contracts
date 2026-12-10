@@ -1091,7 +1091,7 @@ __metadata:
     "@noble/curves": "npm:^2.2.0"
     "@noble/hashes": "npm:^2.4.0"
     "@openzeppelin/compact-cli": "npm:^0.3.0"
-    "@openzeppelin/compact-deployer": "npm:^0.5.2"
+    "@openzeppelin/compact-deployer": "npm:^0.5.3"
     "@openzeppelin/compact-simulator": "npm:^0.6.0"
     "@tsconfig/node24": "npm:^24.0.6"
     "@types/node": "npm:26.6.6"
@@ -1106,9 +1106,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@openzeppelin/compact-deployer@npm:^0.5.1, @openzeppelin/compact-deployer@npm:^0.5.2":
-  version: 0.5.2
-  resolution: "@openzeppelin/compact-deployer@npm:0.5.2"
+"@openzeppelin/compact-deployer@npm:^0.5.1, @openzeppelin/compact-deployer@npm:^0.5.3":
+  version: 0.5.3
+  resolution: "@openzeppelin/compact-deployer@npm:0.5.3"
   dependencies:
     "@midnight-ntwrk/compact-js": "npm:3.0.2"
     "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
@@ -1132,7 +1132,7 @@ __metadata:
     rxjs: "npm:^7.8.1"
     smol-toml: "npm:^1.7.1"
     zod: "npm:^3.23.8"
-  checksum: 10/07ae537d06225bbf893bae9d25a787fc9adbede8fb2e178fb45a16a363c6b0d00a8388a6493684c9b7dcfd1e1818b63cad7bfe135b47e9e33815ebbd1412b81f
+  checksum: 10/39718faced68b479dd8718895faadb3ed913d66316f69e5238373d8722f3bfa9eecd9cdf4c333eaef8a947ee1502621573ff489d98cc105422cdf4160dc9fa1c
   languageName: node
   linkType: hard
 
