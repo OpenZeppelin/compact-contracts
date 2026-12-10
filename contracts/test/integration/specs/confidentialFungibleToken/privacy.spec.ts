@@ -62,7 +62,7 @@ describe.skipIf(isLiveBackend())(
         spenderCt: CIPHERTEXT,
         ownerCt: CIPHERTEXT,
         ownerMemo: MEMO,
-        spenderCapMemo: MEMO,
+        spenderMemo: MEMO,
       });
       expect(entry.spenderCt).not.toEqual(entry.ownerCt);
     });

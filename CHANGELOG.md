@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (breaking)
 
-- `ConfidentialFungibleToken`: `EscrowEntry` gains `spenderCapMemo`, the approved cap encrypted to the spender by `approve`. The stored layout changes, so fresh deploys only (#1377)
+- `ConfidentialFungibleToken`: `EscrowEntry` gains `spenderMemo`, the remaining allowance encrypted to the spender, set by `approve` and refreshed on every spend. The stored layout changes, so fresh deploys only. `transferFrom` and `_burnFrom` grow by about 15k rows each (`transferFrom` 61114 -> 76041, k=16 -> k=17; `_burnFrom` 36716 -> 51672) (#1377)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
