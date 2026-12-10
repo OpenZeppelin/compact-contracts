@@ -116,8 +116,32 @@ runs:
       shell: bash
       run: yarn install --immutable
 
+    # `setup-compact-action` runs `compact update` on every job, cache hit or
+    # miss, and that call queries the GitHub releases API. The action passes
+    # `github.token` to its install step but NOT to its update step, so the
+    # query goes out unauthenticated: 60 requests an hour per runner egress IP,
+    # shared by every job of every repository on that runner. Runs 32812144831
+    # and the PR checks of #1313 hit the ceiling and died in setup with
+    #
+    #   API rate limit exceeded for ...
+    #   Error: Failed to update ... Error: Failed to run compactc
+    #   Caused by: No default compiler set
+    #
+    # A cache hit is the fragile path, not the safe one: it skips the install
+    # step, so nothing has set the default compiler, and `compact update` is
+    # what sets it. Its failure is swallowed by `|| true` and the next line
+    # (`compact compile --version`) is what actually fails the job.
+    #
+    # The CLI reads `GITHUB_TOKEN` for that query (a bad token fails with
+    # "Bad credentials"), and a composite action's steps inherit this step's
+    # environment, so exporting the token here authenticates the query (1000
+    # requests an hour) for every workflow that uses this action, without
+    # handing the token to any later step. The upstream fix is for its update
+    # step to take `github.token` the way its install step already does.
     - name: Setup Compact Compiler
       if: ${{ inputs.skip-compact != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       uses: midnightntwrk/setup-compact-action@836895c8fffbbea6bd986af2b17e8941ff29d1f8 # v1
       with:
         compact-version: "0.36.0"
