@@ -123,11 +123,10 @@ module Ecdsa {
    * circuit, for a zero `r` or `s` and for inputs whose verification point is
    * the identity (`z*G + r*pk = O`, with `z` the digest as a scalar).
    *
-   * @notice An identity `pk` still fails the circuit inside the standard
-   * library's `secp256k1EcdsaVerify` (since toolchain 0.35.0), unless one of the
-   * cases above already returns false.
+   * @notice An identity `pk` always fails the circuit inside the standard
+   * library's `secp256k1EcdsaVerify` (since toolchain 0.35.0).
    *
-   * @constraints k=17, rows=86534
+   * @constraints k=17, rows=68728
    *
    * @param {Bytes<32>} msgHash - The digest that was signed.
    * @param {Secp256k1EcdsaSignature} sig - The signature over `msgHash`.
@@ -140,25 +139,24 @@ module Ecdsa {
     pk: Secp256k1Point
   ): Boolean {
     const z = digestToScalar(msgHash);
-    const isZeroR = sig.r == default<Secp256k1Scalar>;
-    const isZeroS = sig.s == default<Secp256k1Scalar>;
-    const isIdentityPoint =
-      ecAdd(ecMulGenerator(z), ecMul(pk, sig.r)) == default<Secp256k1Point>;
+    const zero = default<Secp256k1Scalar>;
+    const negR = zero - sig.r;
+    const isZeroR = sig.r == zero;
+    const isZeroS = sig.s == zero;
+    const isIdentityPoint = ecMulGenerator(z) == ecMul(pk, negR);
     const isMalformed = isZeroR || isZeroS || isIdentityPoint;
     const isLow = isLowS(sig.s);
-    // A malformed input would fail the stdlib verify, so it gets a fixed triple
-    // whose verification point is (2^248 + 1)*G.
+    // A flagged input is verified as z = 2^248, r = 0, s = 1: s inverts and
+    // the verification point is 2^248*G for any pk, never the identity.
     const one = 1 as Bytes<32>;
-    const oneScalar = one as Secp256k1Scalar;
     const safeHash = isMalformed ? one : msgHash;
     const safeSig = Secp256k1EcdsaSignature {
-      r: isMalformed ? oneScalar : sig.r,
-      s: isMalformed ? oneScalar : sig.s
+      r: isMalformed ? zero : sig.r,
+      s: isMalformed ? one as Secp256k1Scalar : sig.s
     };
-    const safePk = isMalformed ? ecMulGenerator(oneScalar) : pk;
     // TODO: revisit once a guarded stdlib verify compiles. Behind `&&` the call
     // trips an internal error in the compiler's missing-guard-workarounds pass.
-    const verified = secp256k1EcdsaVerify(safeHash, safeSig, safePk);
+    const verified = secp256k1EcdsaVerify(safeHash, safeSig, pk);
     return !isMalformed && isLow && verified;
   }
 

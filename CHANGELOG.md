@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `ElGamal.rerandomize` rejects a result whose `c1` is the identity point with `ElGamal: identity c1`, so fresh randomness cannot cancel the input's mask (#1374)
-- `Ecdsa.secp256k1EcdsaVerifyLowS` returns `false` for a zero `r` or `s` and for inputs whose verification point is the identity, instead of failing the circuit. It grows from 50,859 rows (k=16) to 86,534 (k=17), which a caller pays once per signature it verifies through this circuit (#1374)
+- `Ecdsa.secp256k1EcdsaVerifyLowS` returns `false` for a zero `r` or `s` and for inputs whose verification point is the identity, instead of failing the circuit. It grows from 50,859 rows (k=16) to 68,728 (k=17), which a caller pays once per signature it verifies through this circuit (#1374)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

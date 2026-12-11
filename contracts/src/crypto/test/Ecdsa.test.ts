@@ -361,14 +361,16 @@ describe('Ecdsa', () => {
       ).toBe(false);
     });
 
-    it('rejects the identity point as the public key when s = 0', async () => {
-      expect(
-        await contract.secp256k1EcdsaVerifyLowS(
+    it('fails on the identity point as the public key when s = 0', async () => {
+      await expect(
+        contract.secp256k1EcdsaVerifyLowS(
           DIGEST,
           { r: LOW_S_SIG.r, s: 0n },
           IDENTITY,
         ),
-      ).toBe(false);
+      ).rejects.toThrow(
+        'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
     });
 
     it('accepts low-s and rejects high-s signatures from several signers', async () => {
