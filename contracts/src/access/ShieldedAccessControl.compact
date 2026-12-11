@@ -678,9 +678,9 @@ module ShieldedAccessControl {
    * - A revocation of the same nullifier.
    *
    * Revocations of different nullifiers share no pinned read, but a call is held to the gas it declared
-   * for the state it was built on. The first revocation a deployment records can make other in-flight
-   * calls that read `_roleCommitmentNullifiers` run out of gas. Let it land before submitting the rest
-   * of a recovery.
+   * for the state it was built on. A call in flight can be rejected for gas when another call lands
+   * first, even when the two touch different fields. Submit a recovery's revocations one at a time, and
+   * rebuild any call that is rejected.
    *
    * @param {Caller} caller - The authenticated caller.
    * @param {RoleNullifier} roleNullifier - The nullifier of the grant to revoke, as stored in `_grantedRoleNullifiers`.
