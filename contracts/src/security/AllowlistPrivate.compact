@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (security/AllowlistPrivate.compact)
+// OpenZeppelin Compact Contracts v0.5.0-rc.1 (security/AllowlistPrivate.compact)
 
 pragma language_version >= 0.28.0;
 
