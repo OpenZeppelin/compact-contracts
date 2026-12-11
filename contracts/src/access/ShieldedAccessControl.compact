@@ -667,6 +667,20 @@ module ShieldedAccessControl {
    * - A nullifier for the respective role commitment.
    * - A role identifier.
    *
+   * Concurrency. The call is rejected when one of these lands first:
+   *
+   * - A new grant of any role, which changes the `_operatorRoles` root the caller's proof is built on.
+   *   Re-granting an active pairing inserts nothing and rejects nothing. A compromised admin can
+   *   stall a role-gated recovery by granting, at one grant per stalled call.
+   * - A revocation or renouncement of the caller's grant of the admin role.
+   * - A `_setRoleAdmin` that changes the admin of the nullifier's role.
+   * - A revocation of the same nullifier.
+   *
+   * Revocations of different nullifiers share no pinned read, but a call is held to the gas it declared
+   * for the state it was built on. The first revocation a deployment records can make other in-flight
+   * calls that read `_roleCommitmentNullifiers` run out of gas. Let it land before submitting the rest
+   * of a recovery.
+   *
    * @param {Caller} caller - The authenticated caller.
    * @param {RoleNullifier} roleNullifier - The nullifier of the grant to revoke, as stored in `_grantedRoleNullifiers`.
    * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
@@ -707,6 +721,10 @@ module ShieldedAccessControl {
    * Disclosures:
    *
    * - A nullifier for the respective role commitment.
+   *
+   * Concurrency. Among its pinned reads, only a revocation of the same nullifier that lands first
+   * rejects the call. It pins no `_operatorRoles` root, so a grant changes none of them, unless the
+   * wrapping authority proves a role from this module. The gas note on {revokeRoleByNullifier} applies.
    *
    * @param {RoleNullifier} roleNullifier - The nullifier of the grant to revoke, as stored in `_grantedRoleNullifiers`.
    *
