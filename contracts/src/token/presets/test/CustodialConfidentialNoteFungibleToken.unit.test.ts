@@ -171,7 +171,9 @@ const cells = async (sim = token) => {
     issuedNonces: state.Token__issuedNonces.size(),
     initialized: state.Token__isInitialized,
     owner: state.Token__owner,
+    ownerRevision: state.Token__ownerRevision,
     auditors: state.Token__auditTrails.size(),
+    auditorRevision: state.Token__auditorRevision,
     auditRecords: BigInt((await sim.trailOf(AUDIT_KEY)).length),
     deliveries: state.Token__deliveries.length(),
   };
@@ -299,6 +301,9 @@ const listCells = async (sim = token) => {
     allowedRoot: state.Token__allowed.root(),
     members: [...state.Token__members].map(hex).sort(),
     blocked: [...state.Token__blocked],
+    blockRevisions: [...state.Token__blockRevisions]
+      .map(([nullifier, revision]) => [hex(nullifier), revision] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
   };
 };
 
@@ -331,7 +336,9 @@ describe('CustodialConfidentialNoteFungibleToken: initialize', () => {
       issuedNonces: 0n,
       initialized: true,
       owner: ISSUER,
+      ownerRevision: 0n,
       auditors: 1n,
+      auditorRevision: 1n,
       auditRecords: 0n,
       deliveries: 0n,
     });
@@ -1100,12 +1107,16 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
     token = await deployAs(ISSUER_SK);
   });
 
-  it('should set the owner and nothing else', async () => {
+  it('should set the owner and bump the owner revision, and nothing else', async () => {
     const before = await cells();
 
     await token.transferOwnership(SUCCESSOR, ISSUER_SK);
 
-    expect(await cells()).toStrictEqual({ ...before, owner: SUCCESSOR });
+    expect(await cells()).toStrictEqual({
+      ...before,
+      owner: SUCCESSOR,
+      ownerRevision: before.ownerRevision + 1n,
+    });
     expect(await token.owner()).toStrictEqual(SUCCESSOR);
   });
 
@@ -1135,12 +1146,15 @@ describe('CustodialConfidentialNoteFungibleToken: transferOwnership', () => {
     await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
   });
 
-  it('should keep the issuer when handed to the current id', async () => {
+  it('should keep the issuer and bump the owner revision when handed to the current id', async () => {
     const before = await cells();
 
     await token.transferOwnership(ISSUER, ISSUER_SK);
 
-    expect(await cells()).toStrictEqual(before);
+    expect(await cells()).toStrictEqual({
+      ...before,
+      ownerRevision: before.ownerRevision + 1n,
+    });
     await mintAs(ALICE, 100n, ISSUER_SK, freshSeed());
   });
 
@@ -1564,6 +1578,119 @@ describe('CustodialConfidentialNoteFungibleToken: block', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Revisions: the counter each issuer call advances
+// ---------------------------------------------------------------------------
+
+describe('CustodialConfidentialNoteFungibleToken: revisions', () => {
+  let nullifier: Uint8Array;
+
+  beforeEach(async () => {
+    token = await deployAs(ISSUER_SK);
+    nullifier = preset.nullifierOf(await issue(ALICE, 100n));
+  });
+
+  const blockState = async () => {
+    const { blocked, blockRevisions } = await listCells();
+    return { blocked, blockRevisions };
+  };
+
+  // `bump` moves each revision to 1. `deployAs` already moved the auditor
+  // revision to 1.
+  const REVISIONED: ReadonlyArray<{
+    circuit: string;
+    revision: () => Promise<bigint>;
+    bump: () => Promise<unknown>;
+    call: () => Promise<[]>;
+  }> = [
+    {
+      circuit: 'block',
+      revision: () => token.blockRevisionOf(nullifier),
+      bump: () => token.block(nullifier, ISSUER_SK),
+      call: () => token.block(nullifier, ISSUER_SK),
+    },
+    {
+      circuit: 'unblock',
+      revision: () => token.blockRevisionOf(nullifier),
+      bump: () => token.block(nullifier, ISSUER_SK),
+      call: () => token.unblock(nullifier, ISSUER_SK),
+    },
+    {
+      circuit: 'addAuditor',
+      revision: () => token.auditorRevision(),
+      bump: async () => undefined,
+      call: () => token.addAuditor(OTHER_KEY, ISSUER_SK),
+    },
+    {
+      circuit: 'removeAuditor',
+      revision: () => token.auditorRevision(),
+      bump: async () => undefined,
+      call: () => token.removeAuditor(AUDIT_KEY, ISSUER_SK),
+    },
+    {
+      circuit: 'transferOwnership',
+      revision: () => token.ownerRevision(),
+      bump: () => token.transferOwnership(ISSUER, ISSUER_SK),
+      call: () => token.transferOwnership(SUCCESSOR, ISSUER_SK),
+    },
+  ];
+
+  it.each(REVISIONED)(
+    'should bump the revision by one on $circuit',
+    async ({ revision, bump, call }) => {
+      await bump();
+      expect(await revision()).toBe(1n);
+
+      await call();
+
+      expect(await revision()).toBe(2n);
+    },
+  );
+
+  it('should move a nullifier with no revision yet to revision 1 on block', async () => {
+    expect((await listCells()).blockRevisions).toStrictEqual([]);
+
+    await token.block(nullifier, ISSUER_SK);
+
+    expect(await blockState()).toStrictEqual({
+      blocked: [blockedEntryOf(nullifier)],
+      blockRevisions: [[hex(nullifier), 1n]],
+    });
+  });
+
+  it('should keep the revision of a nullifier after unblock', async () => {
+    await token.block(nullifier, ISSUER_SK);
+    await token.unblock(nullifier, ISSUER_SK);
+
+    expect(await blockState()).toStrictEqual({
+      blocked: [],
+      blockRevisions: [[hex(nullifier), 2n]],
+    });
+  });
+
+  it('should keep a revision per nullifier', async () => {
+    const other = preset.nullifierOf(await issue(BOB, 50n));
+
+    await token.block(nullifier, ISSUER_SK);
+
+    expect(await token.blockRevisionOf(nullifier)).toBe(1n);
+    expect(await token.blockRevisionOf(other)).toBe(0n);
+    await token.block(other, ISSUER_SK);
+    expect(await token.blockRevisionOf(other)).toBe(1n);
+    expect(await token.blockRevisionOf(nullifier)).toBe(1n);
+  });
+
+  it('should bump the revision when a blocked note is blocked again', async () => {
+    await token.block(nullifier, ISSUER_SK);
+    await token.block(nullifier, ISSUER_SK);
+
+    expect(await blockState()).toStrictEqual({
+      blocked: [blockedEntryOf(nullifier)],
+      blockRevisions: [[hex(nullifier), 2n]],
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Abnormal callers of the issuer's list and block circuits
 // ---------------------------------------------------------------------------
 
@@ -1596,16 +1723,16 @@ describe('CustodialConfidentialNoteFungibleToken: abnormal callers of allow, dis
     },
     {
       circuit: 'block',
-      call: (_, sk) => token.block(NULLIFIER, sk),
+      call: async (_, sk) => token.block(NULLIFIER, sk),
       after: (members) => members,
       blocked: 1,
     },
     {
       circuit: 'unblock',
-      call: (_, sk) => token.unblock(NULLIFIER, sk),
+      call: async (_, sk) => token.unblock(NULLIFIER, sk),
       after: (members) => members,
       blocked: 0,
-      setup: () => token.block(NULLIFIER, ISSUER_SK),
+      setup: async () => token.block(NULLIFIER, ISSUER_SK),
     },
   ];
 
@@ -2080,11 +2207,11 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
     [
       {
         circuit: 'addAuditor',
-        call: (sk: Uint8Array) => token.addAuditor(OTHER_KEY, sk),
+        call: async (sk: Uint8Array) => token.addAuditor(OTHER_KEY, sk),
       },
       {
         circuit: 'removeAuditor',
-        call: (sk: Uint8Array) => token.removeAuditor(AUDIT_KEY, sk),
+        call: async (sk: Uint8Array) => token.removeAuditor(AUDIT_KEY, sk),
       },
     ].flatMap((gated) => [
       { ...gated, label: 'another secret', sk: MALLORY_SK },
@@ -2104,11 +2231,11 @@ describe('CustodialConfidentialNoteFungibleToken: auditors', () => {
   it.each([
     {
       circuit: 'addAuditor',
-      call: () => token.addAuditor(OTHER_KEY, ISSUER_SK),
+      call: async () => token.addAuditor(OTHER_KEY, ISSUER_SK),
     },
     {
       circuit: 'removeAuditor',
-      call: () => token.removeAuditor(AUDIT_KEY, ISSUER_SK),
+      call: async () => token.removeAuditor(AUDIT_KEY, ISSUER_SK),
     },
   ])('should not run $circuit before initialize', async ({ call }) => {
     token = await CustodialConfidentialNoteFungibleTokenSimulator.create({

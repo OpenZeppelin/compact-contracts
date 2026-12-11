@@ -17,7 +17,6 @@ export { ShieldedCoinInfo, QualifiedShieldedCoinInfo };
 import {
   _counter,
   _domainSeparator,
-  _derivedNonceCounter,
   _instanceSalt,
   _signers,
   _signerCount,
@@ -31,7 +30,6 @@ import {
 export {
   _counter,
   _domainSeparator,
-  _derivedNonceCounter,
   _instanceSalt,
   _signers,
   _signerCount,
@@ -79,6 +77,12 @@ export pure circuit _calculateSignerId(
   salt: Bytes<32>
 ): Bytes<32> {
   return NativeShieldedTokenIssuer__calculateSignerId(pk, salt);
+}
+
+export pure circuit _calculateCoinNonce(
+  signatures: Vector<2, Secp256k1EcdsaSignature>
+): Bytes<32> {
+  return NativeShieldedTokenIssuer__calculateCoinNonce(signatures);
 }
 
 export circuit mint(

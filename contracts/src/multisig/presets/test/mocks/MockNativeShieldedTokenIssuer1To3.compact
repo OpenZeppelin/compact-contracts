@@ -42,6 +42,12 @@ export pure circuit _calculateSignerId(
   return NativeShieldedTokenIssuer__calculateSignerId(pk, salt);
 }
 
+export pure circuit _calculateCoinNonce(
+  signatures: Vector<1, Secp256k1EcdsaSignature>
+): Bytes<32> {
+  return NativeShieldedTokenIssuer__calculateCoinNonce(signatures);
+}
+
 export circuit mint(
   amount: Uint<64>,
   recipient: ZswapCoinPublicKey,

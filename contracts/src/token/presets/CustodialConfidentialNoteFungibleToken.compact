@@ -76,7 +76,8 @@ pragma language_version >= 0.28.0;
  * - Public, as state: both salts, the owner id, the token metadata, the core's
  *   commitment tree, nullifier set and issued-nonce set, the allowlist tree,
  *   the live-leaf set, the blocked set, the auditor keys with the records
- *   written to each, and the delivery feed.
+ *   written to each, the delivery feed, and the three revisions
+ *   `_blockRevisions`, `_auditorRevision` and `_ownerRevision`.
  * - Public, per tx: the entry point. The core adds one nullifier per note
  *   spent, one tag and one leaf per note created, and the root a spend proves
  *   against.
@@ -90,6 +91,8 @@ pragma language_version >= 0.28.0;
  *   holds a candidate account can test whether it is listed.
  * - `block` publishes the nullifier, so a later spend attempt of that note
  *   links to the `block`.
+ * - A blocked note's nullifier stays in `_blockRevisions` after `unblock`,
+ *   with the count of `block` and `unblock` calls on it.
  * - Every note created adds one encrypted record under the `auditKey` the
  *   caller passed, which is public.
  * - `seize` shows that the note behind the nullifier it publishes was seized.
@@ -137,12 +140,26 @@ pragma language_version >= 0.28.0;
  *   rejects a note already spent.
  *
  * @notice Concurrency:
- * - `mint`, `transferOwnership` and `owner` pin the owner id they read;
- *   `transferOwnership` also writes it.
+ * - Every issuer circuit (`mint`, `seize`, `allow`, `disallow`, `block`,
+ *   `unblock`, `addAuditor`, `removeAuditor` and `transferOwnership`) and the
+ *   `owner` view pin the owner id they read. `transferOwnership` also writes
+ *   it.
+ * - A handover to another id rejects all of those built before it, while
+ *   that id owns the token. This is intended: the caller re-proves. An
+ *   in-flight `block` or `seize` is lost with them, so the new issuer submits
+ *   it again if the note still needs it.
+ * - A handover to the current id, or away and back to it, rejects only an
+ *   in-flight `transferOwnership`, through `_ownerRevision`. Every other
+ *   call built for that id lands as before.
  * - Mints commute with each other and with spends.
- * - A handover rejects every `mint`, `transferOwnership` and `owner` built
- *   before it. This is intended: the caller re-proves.
- * - A handover to the current id moves nothing, so those calls still land.
+ * - Two `block` or `unblock` calls on one note conflict, and the first to
+ *   land wins. Calls on different notes commute.
+ * - Any two `addAuditor` or `removeAuditor` calls conflict, whichever keys
+ *   they name.
+ * - `block`, `unblock`, `addAuditor`, `removeAuditor` and `transferOwnership`
+ *   read and advance a revision, so a call proved against an older revision
+ *   is rejected when it lands, even if the state it read has come back. The
+ *   caller re-proves it.
  * - `transfer` and `burn` follow the core's rules: only two spends of the
  *   SAME note conflict.
  * - One `disallow` resets the allowlist root history, so it aborts every
@@ -237,6 +254,26 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @type {Bytes<32>} _noteSalt - The note salt.
    */
   export sealed ledger _noteSalt: Bytes<32>;
+
+  /**
+   * @description How many times `block` and `unblock` have run on each
+   * nullifier. An absent nullifier is at 0.
+   * @type {Map<Bytes<32>, Uint<64>>} _blockRevisions - The revision per
+   * nullifier.
+   */
+  export ledger _blockRevisions: Map<Bytes<32>, Uint<64>>;
+
+  /**
+   * @description How many times `addAuditor` and `removeAuditor` have run.
+   * @type {Uint<64>} _auditorRevision - The auditor registry revision.
+   */
+  export ledger _auditorRevision: Uint<64>;
+
+  /**
+   * @description How many times `transferOwnership` has run.
+   * @type {Uint<64>} _ownerRevision - The owner revision.
+   */
+  export ledger _ownerRevision: Uint<64>;
 
   /**
    * @description Sets both salts, the first issuer and the token metadata.
@@ -599,9 +636,10 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
 
   /**
    * @description Blocks the note whose nullifier is `nullifier`, so its
-   * owner can neither transfer nor burn it. Idempotent.
+   * owner can neither transfer nor burn it. Advances the nullifier's
+   * revision, so it conflicts with any other `block` or `unblock` of the note.
    *
-   * @constraints k=13, rows=4079
+   * @constraints k=13, rows=4156
    *
    * Requirements:
    *
@@ -615,14 +653,30 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit block(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    bumpBlockRevision(nullifier);
     Blocklist__block(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**
-   * @description Unblocks the note whose nullifier is `nullifier`.
-   * Idempotent.
+   * @description Advances `nullifier`'s block revision by one.
    *
-   * @constraints k=13, rows=4077
+   * @param {Bytes<32>} nullifier - The note's `nullifierOf`.
+   * @return {[]} - Empty tuple.
+   */
+  circuit bumpBlockRevision(nullifier: Bytes<32>): [] {
+    const key = disclose(nullifier);
+    // The read is the guard: the proof carries the revision it read, so the
+    // call cannot land once that revision has moved.
+    const revision = _blockRevisions.member(key) ? _blockRevisions.lookup(key) : 0;
+    _blockRevisions.insert(key, (revision + 1) as Uint<64>);
+  }
+
+  /**
+   * @description Unblocks the note whose nullifier is `nullifier`. Advances
+   * the nullifier's revision, so it conflicts with any other `block` or
+   * `unblock` of the note.
+   *
+   * @constraints k=13, rows=4154
    *
    * Requirements:
    *
@@ -636,13 +690,16 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit unblock(nullifier: Bytes<32>, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    bumpBlockRevision(nullifier);
     Blocklist__unblock(left<Bytes<32>, ContractAddress>(nullifier));
   }
 
   /**
    * @description Registers `auditKey` as an auditor, with no records yet.
+   * Advances `_auditorRevision`, so it conflicts with any other `addAuditor`
+   * or `removeAuditor`.
    *
-   * @constraints k=13, rows=4708
+   * @constraints k=13, rows=4754
    *
    * Requirements:
    *
@@ -657,13 +714,18 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit addAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    // The read is the guard: the proof carries the revision it read, so the
+    // call cannot land once that revision has moved.
+    _auditorRevision = (_auditorRevision + 1) as Uint<64>;
     Audit__addAuditor(auditKey);
   }
 
   /**
    * @description Removes `auditKey` and drops its records from the state.
+   * Advances `_auditorRevision`, so it conflicts with any other `addAuditor`
+   * or `removeAuditor`.
    *
-   * @constraints k=13, rows=4012
+   * @constraints k=13, rows=4058
    *
    * @warning Last key:
    * With no key left, no note can be created until one is added.
@@ -680,6 +742,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    */
   export circuit removeAuditor(auditKey: JubjubPoint, secretKey: Bytes<32>): [] {
     Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_issuerSalt, secretKey));
+    // The read is the guard: the proof carries the revision it read, so the
+    // call cannot land once that revision has moved.
+    _auditorRevision = (_auditorRevision + 1) as Uint<64>;
     Audit__removeAuditor(auditKey);
   }
 
@@ -697,9 +762,11 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   }
 
   /**
-   * @description Hands the issuer role to `newOwner`.
+   * @description Hands the issuer role to `newOwner`. Advances
+   * `_ownerRevision`, also when `newOwner` is the current issuer, so it
+   * conflicts with any other `transferOwnership`.
    *
-   * @constraints k=13, rows=4231
+   * @constraints k=13, rows=4277
    *
    * @warning One step:
    * A wrong `newOwner` ends minting for good.
@@ -721,6 +788,9 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
                    secretKey: Bytes<32>
                    ): [] {
     const caller = AuthPrfPseudonym_authenticate(_issuerSalt, secretKey);
+    // The read is the guard: the proof carries the revision it read, so the
+    // call cannot land once that revision has moved.
+    _ownerRevision = (_ownerRevision + 1) as Uint<64>;
     Ownable_transferOwnership(caller, newOwner);
   }
 
