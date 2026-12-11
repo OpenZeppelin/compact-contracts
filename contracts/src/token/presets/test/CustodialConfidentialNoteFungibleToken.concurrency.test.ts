@@ -1,14 +1,20 @@
 /**
  * Concurrency claims for the CustodialConfidentialNoteFungibleToken preset.
  *
- * Every case builds two calls against one snapshot, lands the first, then
- * applies the second. See `#test-utils/concurrency/types.ts` for why that
- * reproduces a real conflict deterministically.
+ * Every case builds calls against one snapshot and applies them in order, the
+ * held-call cases with fresh calls landing in between. See
+ * `#test-utils/concurrency/types.ts` for why that reproduces a real conflict
+ * deterministically.
  *
  * What each operation pins:
  *
- *   `mint`, `seize`,               read `Ownable._owner`, pinning its value.
- *   `transferOwnership`, `owner`   `transferOwnership` also writes it.
+ *   every issuer circuit, `owner`  read `Ownable._owner`, pinning its value.
+ *                                  `transferOwnership` also writes it.
+ *   `transferOwnership`            pins and bumps `_ownerRevision`.
+ *   `addAuditor`, `removeAuditor`  pin and bump `_auditorRevision`.
+ *   `block`, `unblock`             pin and bump the nullifier's
+ *                                  `_blockRevisions` entry, or pin its
+ *                                  absence.
  *   `transfer`, `burn`             read `_noteSalt`, which never moves, and
  *                                  pin the spent note's nullifier. The root
  *                                  they prove against stays in history.
@@ -22,13 +28,14 @@
  *   `mint`, `transfer`, `burn`,    push one delivery per new note, reading
  *   `seize`                        and pinning nothing.
  *
- * So a handover invalidates every in-flight call that reads the owner, two
- * spends conflict only on one note, and nothing else conflicts. Six
- * operations give 36 ordered pairs, doubled where both spend, each asserted
- * against {@link predict}. Every call records to one registered key and
- * nothing in the matrix writes the allowlist, the blocked set or the auditor
- * registry: the cases after it race `allow`, `disallow`, `block`,
- * `addAuditor` and `removeAuditor`.
+ * So a handover invalidates every in-flight call that reads the owner, and a
+ * second handover even to the same id. Two spends conflict only on one note,
+ * two `block`/`unblock` calls only on one nullifier, and any two registry
+ * calls conflict. Six operations give 36 ordered pairs, doubled where both
+ * spend, each asserted against {@link predict}. Every call records to one
+ * registered key and nothing in the matrix writes the allowlist, the blocked
+ * set or the auditor registry: the cases after it race `allow`, `disallow`,
+ * `block`, `unblock`, `addAuditor` and `removeAuditor`.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -40,7 +47,7 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';
 import { labelledSecret } from '#test-utils/concurrency/parties.js';
-import { race } from '#test-utils/concurrency/race.js';
+import { race, replayHeld } from '#test-utils/concurrency/race.js';
 import type {
   Call,
   ConcurrencyHarness,
@@ -97,6 +104,12 @@ const RECOVERY = preset.deriveIdentifier(NOTE_SALT, labelledSecret('recovery'));
 
 /** Registered only by the cases that race the registry. */
 const OTHER_KEY = ecMulGenerator(999888777666555n);
+
+/** Two keys no case registers before it races. */
+const UNREGISTERED_KEYS = [
+  ecMulGenerator(444555666777888n),
+  ecMulGenerator(555666777888999n),
+] as const;
 
 /** Two candidate ids, so two handovers built on one snapshot stay distinguishable. */
 const TARGETS = [
@@ -206,13 +219,30 @@ const REASON = {
   /** The allowlist root-history read: true at build, false at replay. */
   rootReset:
     'mismatch between expected (<[01]: b1>) and actual (<[-]: b1>) read',
+  /** The block-revision membership read: absent at build, present at replay. */
+  blockRevisionAdded:
+    'mismatch between expected (<[-]: b1>) and actual (<[01]: b1>) read',
 } as const;
 
-/** Why the second call fails, when {@link predict} says it does. */
-const reasonFor = (first: Operation, second: Operation): string =>
-  WRITES_OWNER[first] && READS_OWNER[second]
+/** A revision read: `from` at build, `to` at replay. Both below 256. */
+const revisionMoved = (from: bigint, to: bigint): string => {
+  const atom = (value: bigint): string =>
+    value === 0n ? '-' : value.toString(16).padStart(2, '0');
+  return `mismatch between expected (<[${atom(from)}]: b8>) and actual (<[${atom(to)}]: b8>) read`;
+};
+
+/**
+ * Why the second call fails, when {@link predict} says it does. A second
+ * handover reads the owner revision before the owner.
+ */
+const reasonFor = (first: Operation, second: Operation): string => {
+  if (WRITES_OWNER[first] && WRITES_OWNER[second]) {
+    return revisionMoved(0n, 1n);
+  }
+  return WRITES_OWNER[first] && READS_OWNER[second]
     ? REASON.ownerMoved
     : REASON.noteSpent;
+};
 
 /** The owner left after the race: the last handover that landed, if any. */
 const ownerAfter = (
@@ -293,6 +323,11 @@ describe.skipIf(isLiveBackend())(
     /** The delivery feed's length. */
     const deliveriesIn = async (): Promise<bigint> =>
       (await view()).Token__deliveries.length();
+
+    const blockRevisionOf = async (nullifier: Uint8Array): Promise<bigint> => {
+      const revisions = (await view()).Token__blockRevisions;
+      return revisions.member(nullifier) ? revisions.lookup(nullifier) : 0n;
+    };
 
     /** Gives `holder` a spendable note, committed on the shared ledger. */
     const arm = async (holder: Holder): Promise<Note> =>
@@ -485,15 +520,13 @@ describe.skipIf(isLiveBackend())(
       });
     }
 
-    // The conflict is on the owner's value: a handover that writes the id it
-    // found leaves every pinned read valid.
+    // A handover that writes the id it found leaves every owner read valid.
     it.each([
-      { second: 'mint', owner: ISSUER, leaves: 1n },
-      { second: 'transferOwnership', owner: TARGETS[1], leaves: 0n },
-      { second: 'owner', owner: ISSUER, leaves: 0n },
+      { second: 'mint', leaves: 1n },
+      { second: 'owner', leaves: 0n },
     ] as const)(
       'should let an in-flight $second land after a handover to the same id',
-      async ({ second, owner, leaves }) => {
+      async ({ second, leaves }) => {
         const verdict = await race(
           harness,
           {
@@ -506,10 +539,30 @@ describe.skipIf(isLiveBackend())(
 
         expect(verdict).toStrictEqual({ outcome: 'both-landed' });
         const state = await view();
-        expect(state.Token__owner).toStrictEqual(owner);
+        expect(state.Token__owner).toStrictEqual(ISSUER);
         expect(state.Token__commitments.firstFree()).toBe(leaves);
       },
     );
+
+    it('should not let an in-flight transferOwnership land after a handover to the same id', async () => {
+      const verdict = await race(
+        harness,
+        {
+          actor: 'issuer',
+          circuitId: 'transferOwnership',
+          args: [ISSUER, ISSUER_SK],
+        },
+        await callFor('transferOwnership', 1, 'alice', undefined),
+      );
+
+      expect(verdict).toStrictEqual({
+        outcome: 'second-rejected',
+        reason: revisionMoved(0n, 1n),
+      });
+      const state = await view();
+      expect(state.Token__owner).toStrictEqual(ISSUER);
+      expect(state.Token__ownerRevision).toBe(1n);
+    });
 
     it('should not let an in-flight mint commit a note after a handover', async () => {
       const verdict = await race(
@@ -733,6 +786,78 @@ describe.skipIf(isLiveBackend())(
       },
     );
 
+    const issuerCall = (circuitId: string, ...args: unknown[]): Call => ({
+      actor: 'issuer',
+      circuitId,
+      args,
+    });
+
+    const isBlocked = async (nullifier: Uint8Array): Promise<boolean> =>
+      (await view()).Token__blocked.member({
+        is_left: true,
+        left: nullifier,
+        right: { bytes: new Uint8Array(32) },
+      });
+
+    /** The allowlist call for `operation` on carol, listing her first for a disallow. */
+    const listCall = async (operation: 'allow' | 'disallow'): Promise<Call> => {
+      if (operation === 'allow') return issuerCall('allow', CAROL, ISSUER_SK);
+      await harness.apply(issuerCall('allow', CAROL, ISSUER_SK));
+      return issuerCall('disallow', CAROL, await allowPathOf(CAROL), ISSUER_SK);
+    };
+
+    it.each(['allow', 'disallow'] as const)(
+      'should let an in-flight %s land after addAuditor of another key',
+      async (operation) => {
+        const second = await listCall(operation);
+
+        const verdict = await race(
+          harness,
+          issuerCall('addAuditor', OTHER_KEY, ISSUER_SK),
+          second,
+        );
+
+        expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+        const state = await view();
+        expect(state.Token__auditTrails.member(OTHER_KEY)).toBe(true);
+        expect(state.Token__members.member(preset.leafOf(CAROL))).toBe(
+          operation === 'allow',
+        );
+      },
+    );
+
+    // Bob's note is blocked; every second call touches alice's side only.
+    it.each([
+      'mint',
+      'transfer',
+      'burn',
+      'seize',
+      'allow',
+      'disallow',
+    ] as const)(
+      'should let an in-flight %s land after a block of another note',
+      async (operation) => {
+        const blocked = preset.nullifierOf(await arm('bob'));
+        const listing = operation === 'allow' || operation === 'disallow';
+        const second = listing
+          ? await listCall(operation)
+          : await recordingCall(operation);
+        const commitments = (await view()).Token__commitments.firstFree();
+
+        const verdict = await race(
+          harness,
+          issuerCall('block', blocked, ISSUER_SK),
+          second,
+        );
+
+        expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+        expect(await isBlocked(blocked)).toBe(true);
+        expect((await view()).Token__commitments.firstFree()).toBe(
+          commitments + (listing ? 0n : RECORDS[operation]),
+        );
+      },
+    );
+
     // Two pushes to one list commute: each record and delivery lands in
     // landing order.
     it.each([
@@ -763,22 +888,288 @@ describe.skipIf(isLiveBackend())(
     );
 
     it('should not let a second addAuditor of one key land', async () => {
+      const add = issuerCall('addAuditor', OTHER_KEY, ISSUER_SK);
+
+      const verdict = await race(harness, add, add);
+
+      expect(verdict).toStrictEqual({
+        outcome: 'second-rejected',
+        reason: revisionMoved(1n, 2n),
+      });
+      const state = await view();
+      expect(state.Token__auditTrails.size()).toBe(2n);
+      expect(state.Token__auditorRevision).toBe(2n);
+    });
+
+    it('should let in-flight blocks of two notes both land', async () => {
+      const first = preset.nullifierOf(await arm('alice'));
+      const second = preset.nullifierOf(await arm('bob'));
+
       const verdict = await race(
         harness,
-        {
-          actor: 'issuer',
-          circuitId: 'addAuditor',
-          args: [OTHER_KEY, ISSUER_SK],
-        },
-        {
-          actor: 'issuer',
-          circuitId: 'addAuditor',
-          args: [OTHER_KEY, ISSUER_SK],
-        },
+        issuerCall('block', first, ISSUER_SK),
+        issuerCall('block', second, ISSUER_SK),
       );
 
-      expect(verdict.outcome).toBe('second-rejected');
-      expect((await view()).Token__auditTrails.size()).toBe(2n);
+      expect(verdict).toStrictEqual({ outcome: 'both-landed' });
+      expect(await isBlocked(first)).toBe(true);
+      expect(await isBlocked(second)).toBe(true);
+      expect(await blockRevisionOf(first)).toBe(1n);
+      expect(await blockRevisionOf(second)).toBe(1n);
+    });
+
+    it.each([
+      ['block', 'block'],
+      ['block', 'unblock'],
+      ['unblock', 'block'],
+      ['unblock', 'unblock'],
+    ] as const)(
+      'should not let an in-flight %s and %s of one note both land',
+      async (firstCircuit, secondCircuit) => {
+        const nullifier = preset.nullifierOf(await arm('alice'));
+
+        const verdict = await race(
+          harness,
+          issuerCall(firstCircuit, nullifier, ISSUER_SK),
+          issuerCall(secondCircuit, nullifier, ISSUER_SK),
+        );
+
+        expect(verdict).toStrictEqual({
+          outcome: 'second-rejected',
+          reason: REASON.blockRevisionAdded,
+        });
+        expect(await isBlocked(nullifier)).toBe(firstCircuit === 'block');
+        expect(await blockRevisionOf(nullifier)).toBe(1n);
+      },
+    );
+
+    /**
+     * A registry call, each slot on its own key: `first` and `second` never
+     * touch the same one.
+     */
+    const registryCall = (
+      circuit: 'addAuditor' | 'removeAuditor',
+      slot: 'first' | 'second',
+    ): Call =>
+      circuit === 'addAuditor'
+        ? issuerCall(
+            'addAuditor',
+            slot === 'first' ? UNREGISTERED_KEYS[0] : UNREGISTERED_KEYS[1],
+            ISSUER_SK,
+          )
+        : issuerCall(
+            'removeAuditor',
+            slot === 'first' ? OTHER_KEY : AUDIT_KEY,
+            ISSUER_SK,
+          );
+
+    // One revision covers the whole registry, so even calls on different keys
+    // conflict.
+    it.each([
+      ['addAuditor', 'addAuditor'],
+      ['addAuditor', 'removeAuditor'],
+      ['removeAuditor', 'addAuditor'],
+      ['removeAuditor', 'removeAuditor'],
+    ] as const)(
+      'should not let an in-flight %s and %s of different keys both land',
+      async (firstCircuit, secondCircuit) => {
+        await harness.apply(issuerCall('addAuditor', OTHER_KEY, ISSUER_SK));
+        const before = (await view()).Token__auditTrails.size();
+
+        const verdict = await race(
+          harness,
+          registryCall(firstCircuit, 'first'),
+          registryCall(secondCircuit, 'second'),
+        );
+
+        expect(verdict).toStrictEqual({
+          outcome: 'second-rejected',
+          reason: revisionMoved(2n, 3n),
+        });
+        const state = await view();
+        expect(state.Token__auditTrails.size()).toBe(
+          before + (firstCircuit === 'addAuditor' ? 1n : -1n),
+        );
+        expect(state.Token__auditorRevision).toBe(3n);
+      },
+    );
+
+    /** An issuer call other than a handover, built at the current state. */
+    const issuerOperation = async (
+      circuit:
+        | 'allow'
+        | 'disallow'
+        | 'block'
+        | 'unblock'
+        | 'addAuditor'
+        | 'removeAuditor',
+    ): Promise<Call> => {
+      switch (circuit) {
+        case 'allow':
+        case 'disallow':
+          return listCall(circuit);
+        case 'block':
+        case 'unblock':
+          return issuerCall(
+            circuit,
+            preset.nullifierOf(await arm('alice')),
+            ISSUER_SK,
+          );
+        case 'addAuditor':
+          return issuerCall('addAuditor', OTHER_KEY, ISSUER_SK);
+        case 'removeAuditor':
+          return issuerCall('removeAuditor', AUDIT_KEY, ISSUER_SK);
+      }
+    };
+
+    // `seize` is in the matrix above.
+    it.each([
+      'allow',
+      'disallow',
+      'block',
+      'unblock',
+      'addAuditor',
+      'removeAuditor',
+    ] as const)(
+      'should not let an in-flight %s land after a handover',
+      async (circuit) => {
+        const second = await issuerOperation(circuit);
+        const before = {
+          members: [...(await view()).Token__members].length,
+          blocked: (await view()).Token__blocked.size(),
+          auditors: (await view()).Token__auditTrails.size(),
+        };
+
+        const verdict = await race(
+          harness,
+          await callFor('transferOwnership', 0, 'alice', undefined),
+          second,
+        );
+
+        expect(verdict).toStrictEqual({
+          outcome: 'second-rejected',
+          reason: REASON.ownerMoved,
+        });
+        const state = await view();
+        expect(state.Token__owner).toStrictEqual(TARGETS[0]);
+        expect({
+          members: [...state.Token__members].length,
+          blocked: state.Token__blocked.size(),
+          auditors: state.Token__auditTrails.size(),
+        }).toStrictEqual(before);
+      },
+    );
+
+    describe('a call held while the state moves and moves back', () => {
+      it('should not let a held unblock land after a fresh block of its note', async () => {
+        const nullifier = preset.nullifierOf(await arm('alice'));
+        await harness.apply(issuerCall('block', nullifier, ISSUER_SK));
+        const unblock = issuerCall('unblock', nullifier, ISSUER_SK);
+
+        const attempt = await replayHeld(
+          harness,
+          [unblock, unblock],
+          [async () => issuerCall('block', nullifier, ISSUER_SK)],
+        );
+
+        expect(attempt).toStrictEqual({
+          outcome: 'rejected',
+          reason: revisionMoved(1n, 3n),
+        });
+        expect(await isBlocked(nullifier)).toBe(true);
+        expect(await blockRevisionOf(nullifier)).toBe(3n);
+      });
+
+      it('should not let a held block land after a fresh block and unblock of its note', async () => {
+        const nullifier = preset.nullifierOf(await arm('alice'));
+        const fresh = (circuit: 'block' | 'unblock') => async () =>
+          issuerCall(circuit, nullifier, ISSUER_SK);
+
+        const attempt = await replayHeld(
+          harness,
+          [issuerCall('block', nullifier, ISSUER_SK)],
+          [fresh('block'), fresh('unblock')],
+        );
+
+        expect(attempt).toStrictEqual({
+          outcome: 'rejected',
+          reason: REASON.blockRevisionAdded,
+        });
+        expect(await isBlocked(nullifier)).toBe(false);
+        expect(await blockRevisionOf(nullifier)).toBe(2n);
+      });
+
+      it('should not let a held removeAuditor land after a fresh addAuditor of its key and a mint to it', async () => {
+        await harness.apply(issuerCall('addAuditor', OTHER_KEY, ISSUER_SK));
+        const remove = issuerCall('removeAuditor', OTHER_KEY, ISSUER_SK);
+
+        const attempt = await replayHeld(
+          harness,
+          [remove, remove],
+          [
+            async () => issuerCall('addAuditor', OTHER_KEY, ISSUER_SK),
+            async () =>
+              issuerCall(
+                'mint',
+                NOTE_KEYS.alice,
+                ENC_PK,
+                NOTE_VALUE,
+                await allowPathOf(NOTE_KEYS.alice),
+                OTHER_KEY,
+                ISSUER_SK,
+                freshSeed(),
+              ),
+          ],
+        );
+
+        expect(attempt).toStrictEqual({
+          outcome: 'rejected',
+          reason: revisionMoved(2n, 4n),
+        });
+        const trails = (await view()).Token__auditTrails;
+        expect(trails.member(OTHER_KEY)).toBe(true);
+        expect(trails.lookup(OTHER_KEY).length()).toBe(1n);
+      });
+
+      it('should not let a held addAuditor land after a fresh removeAuditor of its key', async () => {
+        const add = issuerCall('addAuditor', OTHER_KEY, ISSUER_SK);
+
+        const attempt = await replayHeld(
+          harness,
+          [add, add],
+          [async () => issuerCall('removeAuditor', OTHER_KEY, ISSUER_SK)],
+        );
+
+        expect(attempt).toStrictEqual({
+          outcome: 'rejected',
+          reason: revisionMoved(1n, 3n),
+        });
+        expect((await view()).Token__auditTrails.member(OTHER_KEY)).toBe(false);
+      });
+
+      it('should not let a held transferOwnership land after a handover away and back', async () => {
+        const attempt = await replayHeld(
+          harness,
+          [issuerCall('transferOwnership', TARGETS[1], ISSUER_SK)],
+          [
+            async () => issuerCall('transferOwnership', TARGETS[0], ISSUER_SK),
+            async () =>
+              issuerCall(
+                'transferOwnership',
+                ISSUER,
+                labelledSecret('first-successor'),
+              ),
+          ],
+        );
+
+        expect(attempt).toStrictEqual({
+          outcome: 'rejected',
+          reason: revisionMoved(0n, 2n),
+        });
+        const state = await view();
+        expect(state.Token__owner).toStrictEqual(ISSUER);
+        expect(state.Token__ownerRevision).toBe(2n);
+      });
     });
   },
 );

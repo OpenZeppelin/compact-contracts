@@ -48,9 +48,6 @@ artifact = "identifier/test/mocks/{name}"
 [contracts."src/identifier/extensions/test/mocks/*"]
 artifact = "identifier/extensions/test/mocks/{name}"
 
-[contracts."src/archive/test/mocks/*"]
-artifact = "archive/test/mocks/{name}"
-
 [contracts."src/crypto/test/mocks/*"]
 artifact = "crypto/test/mocks/{name}"
 

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   createSimulator,
   isLiveBackend,
@@ -74,6 +75,7 @@ const ZERO_32 = utils.zeroUint8Array();
 const ZERO_KEY: ZswapCoinPublicKey = { bytes: ZERO_32 };
 const AMOUNT = 1_000n;
 const PARTIAL = 600n;
+const MAX_U64 = (1n << 64n) - 1n;
 
 const b32 = (label: string): Uint8Array => {
   const bytes = new Uint8Array(32);
@@ -220,6 +222,39 @@ describe('ZOwnableNativeShieldedTokenExample', () => {
           .as(UNAUTHORIZED)
           .circuits.impure.burn(shieldedCoinInfo, AMOUNT, refundTo()),
       ).rejects.toThrow('ZOwnablePK: caller is not the owner');
+    });
+
+    it('passes a 2^64 amount to the coin value check', async () => {
+      const shieldedCoinInfo: ShieldedCoinInfo = {
+        nonce: b32('coin'),
+        color: await ex.circuits.impure.tokenColor(),
+        value: MAX_U64,
+      };
+      await expect(
+        ex
+          .as(OWNER)
+          .circuits.impure.burn(shieldedCoinInfo, MAX_U64 + 1n, refundTo()),
+      ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+    });
+
+    it('pins the compiled burn amount width at Uint<128>', () => {
+      const raw = readFileSync(
+        new URL(
+          '../../../../artifacts/token/examples/ZOwnableNativeShieldedTokenExample/compiler/contract-info.json',
+          import.meta.url,
+        ),
+        'utf8',
+      );
+      // `maxval` exceeds double precision, so quote before parsing.
+      const info = JSON.parse(raw.replace(/("maxval":\s*)(\d+)/g, '$1"$2"'));
+
+      const burn = info.circuits.find(
+        (c: { name: string }) => c.name === 'burn',
+      );
+      const amount = burn.arguments.find(
+        (a: { name: string }) => a.name === 'amount',
+      );
+      expect(BigInt(amount.type.maxval)).toBe((1n << 128n) - 1n);
     });
   });
 

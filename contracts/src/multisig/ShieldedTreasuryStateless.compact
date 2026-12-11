@@ -26,10 +26,11 @@ pragma language_version >= 0.28.0;
  * nullifier is a hash of the coin and this contract's address, and
  * `sendShielded` derives the nonces of the sent coin and of the change from a
  * public hash of the spent coin's nonce. Whoever knows a deposited coin can
- * therefore find the spend that consumes it, recover the amount sent (on a
- * partial spend the change commitment has the value as its only unknown),
- * test candidate recipients against the sent coin's commitment, and repeat
- * from the change coin for every later spend descending from it. `_send`
+ * find the spend that consumes it. A full spend shows the amount. On a
+ * partial spend the amount stays hidden unless that observer can guess it:
+ * each guess is checked against the change commitment. A correct guess opens
+ * the change coin and lets candidate recipients be tested, so later spends
+ * can be followed the same way. `_send`
  * declares the spent coin's disclosure on the consumer's behalf. Consumers
  * that need to make the trade-off themselves
  * should note it is only declared here for convenience — it could be moved to

@@ -324,6 +324,22 @@ export class CustodialConfidentialNoteFungibleTokenSimulator extends CustodialCo
     return this.circuits.impure.transferOwnership(newOwner, secretKey);
   }
 
+  /** The `_blockRevisions` entry of `nullifier`, 0 when absent. */
+  public async blockRevisionOf(nullifier: Uint8Array): Promise<bigint> {
+    const revisions = (await this.getPublicState()).Token__blockRevisions;
+    return revisions.member(nullifier) ? revisions.lookup(nullifier) : 0n;
+  }
+
+  /** The current `_auditorRevision`. */
+  public async auditorRevision(): Promise<bigint> {
+    return (await this.getPublicState()).Token__auditorRevision;
+  }
+
+  /** The current `_ownerRevision`. */
+  public async ownerRevision(): Promise<bigint> {
+    return (await this.getPublicState()).Token__ownerRevision;
+  }
+
   /** The current issuer id. */
   public owner(): Promise<Identifier> {
     return this.circuits.impure.owner();

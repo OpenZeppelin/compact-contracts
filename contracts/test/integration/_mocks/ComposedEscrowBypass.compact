@@ -6,7 +6,7 @@
 
 // Top-level contract composing the production `ConfidentialFungibleToken`
 // module with one extra entry point, `plantEscrow`, which inserts a zero
-// escrow entry (encryptions of zero, identity memo) for any (owner, spender)
+// escrow entry (encryptions of zero, identity memos) for any (owner, spender)
 // pair without going through `approve`. Every exported ledger field is writable by a
 // composing contract, so this is a reachable state. The `escrowBypass` spec
 // drives it to assert that `_spendEscrow` then stops on its own registration
@@ -62,12 +62,16 @@ export circuit plantEscrow(owner: Bytes<32>, spender: Bytes<32>): [] {
   if (!Token__escrow.member(disclose(owner))) {
     Token__escrow.insert(disclose(owner), default<Map<Bytes<32>, Token_EscrowEntry>>);
   }
-  // An encryption of zero on both sides and an identity memo: the same entry
+  // An encryption of zero on both sides and identity memos: the same entry
   // `_refundPriorEscrow` plants as its transient placeholder.
   Token__escrow.lookup(disclose(owner)).insert(disclose(spender), Token_EscrowEntry {
     spenderCt: ElGamal_encryptZero(),
     ownerCt:   ElGamal_encryptZero(),
     ownerMemo: EcdhMask_Ciphertext<1> {
+      ephemeralPk: ecMulGenerator(0 as JubjubScalar),
+      cts: [0]
+    },
+    spenderCapMemo: EcdhMask_Ciphertext<1> {
       ephemeralPk: ecMulGenerator(0 as JubjubScalar),
       cts: [0]
     }

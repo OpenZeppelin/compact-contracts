@@ -138,6 +138,9 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     expect(state.Token__issuedNonces.isEmpty()).toStrictEqual(true);
     expect(state.Token__isInitialized).toStrictEqual(true);
     expect(state.Token__owner).toStrictEqual(ISSUER);
+    expect(state.Token__ownerRevision).toStrictEqual(0n);
+    expect(state.Token__auditorRevision).toStrictEqual(1n);
+    expect(state.Token__blockRevisions.isEmpty()).toStrictEqual(true);
     expect([
       state.Token__name,
       state.Token__symbol,
@@ -203,6 +206,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     await ex.circuits.impure.transferOwnership(SUCCESSOR);
 
     expect(await ex.circuits.impure.owner()).toStrictEqual(SUCCESSOR);
+    expect((await ex.getPublicState()).Token__ownerRevision).toStrictEqual(1n);
     await expectRejection(
       ex.circuits.impure.mint(ALICE, ENC_PK, 100n, alicePath, AUDIT_KEY),
       'Ownable: caller is not the owner',
@@ -235,6 +239,7 @@ describe('CustodialConfidentialNoteFungibleTokenExample', () => {
     expect([...state.Token__blocked]).toStrictEqual([
       { is_left: true, left: nullifier, right: { bytes: new Uint8Array(32) } },
     ]);
+    expect([...state.Token__blockRevisions]).toStrictEqual([[nullifier, 1n]]);
     expect(await ex.circuits.impure.isBlocked(nullifier)).toStrictEqual(true);
   });
 

@@ -54,9 +54,11 @@ const freshSeed = (): Uint8Array => new Uint8Array(randomBytes(32));
 
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 25;
 
-// Generated-input tests deploy on every run, so dry runs get their own
-// timeout. On live the project's timeout applies.
-const GENERATED_INPUT_OPTIONS = isLiveBackend() ? {} : { timeout: 60_000 };
+// Generated-input tests deploy on every run, so each backend gets its own
+// timeout. On live a test is up to two deployments and ten transactions.
+const GENERATED_INPUT_OPTIONS = {
+  timeout: isLiveBackend() ? 900_000 : 60_000,
+};
 
 const ERR = {
   equalSalts: 'CustodialConfidentialNoteFungibleToken: salts must differ',

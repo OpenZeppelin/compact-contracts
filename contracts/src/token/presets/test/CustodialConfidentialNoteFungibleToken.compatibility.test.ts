@@ -210,13 +210,13 @@ const UNIT: CompactTypeInfo = { 'type-name': 'Tuple', types: [] };
 const STRING: CompactTypeInfo = { 'type-name': 'Opaque', tsType: 'string' };
 const UINT_8: CompactTypeInfo = { 'type-name': 'Uint', maxval: 255 };
 // JSON numbers, so `2^n - 1` reads back rounded to `2^n`.
-const UINT_64: CompactTypeInfo = {
-  'type-name': 'Uint',
-  maxval: Number((1n << 64n) - 1n),
-};
 const UINT_128: CompactTypeInfo = {
   'type-name': 'Uint',
   maxval: Number((1n << 128n) - 1n),
+};
+const UINT_64: CompactTypeInfo = {
+  'type-name': 'Uint',
+  maxval: Number((1n << 64n) - 1n),
 };
 const ACCOUNT: CompactTypeInfo = {
   'type-name': 'Struct',
@@ -313,10 +313,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
   /**
    * `index` is the slot a client reads and `exported` whether it can. Asserted
-   * whole, so an added or removed slot fails too. The preset's salts come
-   * first, then the core's seven slots, `Ownable`'s two, `AllowlistPrivate`'s
-   * three, `Blocklist`'s one, the audit module's one and the delivery module's
-   * one. Seventeen slots nest: the first two in group 0, the rest in group 1.
+   * whole, so an added or removed slot fails too.
    */
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(mock)).toStrictEqual([
@@ -333,6 +330,28 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
         exported: true,
         storage: 'Cell',
         type: BYTES_32,
+      },
+      {
+        name: '_blockRevisions',
+        index: [0, 2],
+        exported: true,
+        storage: 'Map',
+        key: BYTES_32,
+        value: UINT_64,
+      },
+      {
+        name: '_auditorRevision',
+        index: [0, 3],
+        exported: true,
+        storage: 'Cell',
+        type: UINT_64,
+      },
+      {
+        name: '_ownerRevision',
+        index: [0, 4],
+        exported: true,
+        storage: 'Cell',
+        type: UINT_64,
       },
       {
         name: '_commitments',
@@ -448,7 +467,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
   // `contract-info.json` carries no `sealed` flag, so the source pins it. A
   // sealed field is writable only during construction.
-  it('should keep both salts sealed', () => {
+  it('should keep both salts sealed and the revisions writable', () => {
     const fields = codeLines(PRESET_SOURCE).filter((line) =>
       /^export (sealed )?ledger /.test(line),
     );
@@ -456,6 +475,9 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
     expect(fields).toStrictEqual([
       'export sealed ledger _issuerSalt: Bytes<32>;',
       'export sealed ledger _noteSalt: Bytes<32>;',
+      'export ledger _blockRevisions: Map<Bytes<32>, Uint<64>>;',
+      'export ledger _auditorRevision: Uint<64>;',
+      'export ledger _ownerRevision: Uint<64>;',
     ]);
   });
 
@@ -720,11 +742,13 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
     const declared: Exhaustive<NameOf<Ledger>> = {
       Token__allowed: true,
+      Token__auditorRevision: true,
       Token__auditTrails: true,
       Token__commitments: true,
       Token__decimals: true,
       Token__deliveries: true,
       Token__blocked: true,
+      Token__blockRevisions: true,
       Token__isInitialized: true,
       Token__issuedNonces: true,
       Token__issuerSalt: true,
@@ -733,6 +757,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       Token__noteSalt: true,
       Token__nullifiers: true,
       Token__owner: true,
+      Token__ownerRevision: true,
       Token__revisions: true,
       Token__symbol: true,
     };
