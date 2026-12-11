@@ -30,6 +30,9 @@ export {
 export {
   Token__issuerSalt,
   Token__noteSalt,
+  Token__blockRevisions,
+  Token__auditorRevision,
+  Token__ownerRevision,
   Token__commitments,
   Token__nullifiers,
   Token__issuedNonces,

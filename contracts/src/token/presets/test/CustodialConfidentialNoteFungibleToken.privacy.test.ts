@@ -89,6 +89,9 @@ const BOB = preset.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
 const CAROL = preset.deriveIdentifier(NOTE_SALT, secretKey('CAROL'));
 const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
 
+/** A nullifier no note in these probes spends. */
+const NULLIFIER = secretKey('NULLIFIER');
+
 /** The key a probe delivers change to; `ENC_PK` takes every other note. */
 const CALLER_ENC_PK = ecMulGenerator(777666555444333n);
 
@@ -279,9 +282,26 @@ class Probe {
     );
   }
 
+  disallow(account: Identifier): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.disallow(
+        ctx,
+        account,
+        this.allowPathOf(account),
+        this.secretKey,
+      ),
+    );
+  }
+
   block(nullifier: Uint8Array): Promise<[[], Trace]> {
     return this.run((ctx) =>
       this.contract.impureCircuits.block(ctx, nullifier, this.secretKey),
+    );
+  }
+
+  unblock(nullifier: Uint8Array): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.unblock(ctx, nullifier, this.secretKey),
     );
   }
 
@@ -454,8 +474,9 @@ const accessesOf = (transcript: Op<AlignedValue>[], cell: string): string[][] =>
   });
 
 /**
- * Indices of the mock's sixteen slots, as published. The ledger nests: group
- * `''` holds `_issuerSalt`, group `01` the other fifteen.
+ * Indices of the mock's nineteen slots, as published. The ledger nests: group
+ * `''` holds the preset's salts and its block and auditor revisions, group
+ * `01` the other fifteen.
  */
 const CELL_INDICES = [
   '',
@@ -500,6 +521,7 @@ const publicBefore = (state: Ledger): string[] => [
   encoded(state.Token__noteSalt),
   state.Token__isInitialized ? '01' : '',
   ...encodingsOfAccount(state.Token__owner),
+  ...encodingsOfAmount(state.Token__ownerRevision),
 ];
 
 /** Published values the allowed set does not account for. */
@@ -523,6 +545,11 @@ const cellsOf = (state: Ledger) => ({
   noteSalt: hex(state.Token__noteSalt),
   initialized: state.Token__isInitialized,
   owner: state.Token__owner,
+  ownerRevision: state.Token__ownerRevision,
+  auditorRevision: state.Token__auditorRevision,
+  blockRevisions: [...state.Token__blockRevisions].map(
+    ([nullifier, revision]) => [hex(nullifier), revision] as const,
+  ),
 });
 
 /**
@@ -607,20 +634,23 @@ describe.skipIf(isLiveBackend())(
       expectSecretAbsent(trace, ISSUER_SK);
     });
 
-    it('should publish only the new owner beyond the prior ledger on handover', async () => {
+    it('should publish only the new owner and owner revision beyond the prior ledger on handover', async () => {
       await fc.assert(
         fc.asyncProperty(anySecret(), anySecret(), async (secret, next) => {
           const probe = await Probe.create(secret, []);
           const before = probe.state;
           const newOwner = preset.deriveIdentifier(ISSUER_SALT, next);
           const [, trace] = await probe.transferOwnership(newOwner);
+          const revision = encodingsOfAmount(before.Token__ownerRevision + 1n);
 
-          expect(storedOf(trace.transcript)).toStrictEqual(
-            encodingsOfAccount(newOwner),
-          );
+          expect(storedOf(trace.transcript)).toStrictEqual([
+            ...revision,
+            ...encodingsOfAccount(newOwner),
+          ]);
           expect(
             unaccounted(trace, [
               ...publicBefore(before),
+              ...revision,
               ...encodingsOfAccount(newOwner),
             ]),
           ).toStrictEqual([]);
@@ -710,29 +740,66 @@ describe.skipIf(isLiveBackend())(
 describe.skipIf(isLiveBackend())(
   'CustodialConfidentialNoteFungibleToken privacy: what a call writes',
   () => {
-    it('should write one cell, the owner, on handover', async () => {
+    it('should write two cells, the owner revision and the owner, on handover', async () => {
       const probe = await Probe.create();
       const before = cellsOf(probe.state);
       const [, trace] = await probe.transferOwnership(SUCCESSOR);
 
-      // The owner sits in the second slot group: one insert into the group,
-      // one of the group into the root.
-      expect(insertsIn(trace.transcript)).toBe(2);
+      // Both sit in the second slot group: each is one insert into the group
+      // and one of the group into the root.
+      expect(insertsIn(trace.transcript)).toBe(4);
       expect(cellsOf(probe.state)).toStrictEqual({
         ...before,
         owner: SUCCESSOR,
+        ownerRevision: 1n,
       });
     });
 
-    it('should leave the salts and the owner untouched on mint, transfer and burn', async () => {
+    it.each([
+      {
+        circuit: 'addAuditor',
+        call: (probe: Probe) => probe.addAuditor(CALLER_ENC_PK),
+        changed: { auditorRevision: 2n },
+      },
+      {
+        circuit: 'removeAuditor',
+        call: (probe: Probe) => probe.removeAuditor(AUDIT_KEY),
+        changed: { auditorRevision: 2n },
+      },
+      {
+        circuit: 'block',
+        call: (probe: Probe) => probe.block(NULLIFIER),
+        changed: { blockRevisions: [[hex(NULLIFIER), 1n] as const] },
+      },
+      {
+        circuit: 'unblock',
+        call: (probe: Probe) => probe.unblock(NULLIFIER),
+        changed: { blockRevisions: [[hex(NULLIFIER), 1n] as const] },
+      },
+    ])(
+      'should write only its own revision among the preset cells on $circuit',
+      async ({ call, changed }) => {
+        const probe = await Probe.create();
+        const before = cellsOf(probe.state);
+
+        await call(probe);
+
+        expect(cellsOf(probe.state)).toStrictEqual({ ...before, ...changed });
+      },
+    );
+
+    it('should leave the salts, the owner and the revisions untouched on mint, transfer, burn, seize, allow and disallow', async () => {
       const [probe, note] = await aliceHolding();
       const before = cellsOf(probe.state);
 
-      const [[out]] = await probe.transfer(BOB, 30n, note);
+      const [[out, change]] = await probe.transfer(BOB, 30n, note);
+      await probe.seize(change, RECOVERY);
       probe.actAs(secretKey('BOB'));
       await probe.burn(10n, out);
       probe.actAs(ISSUER_SK);
       await probe.mint(BOB, 5n);
+      await probe.allow(CAROL);
+      await probe.disallow(CAROL);
 
       expect(cellsOf(probe.state)).toStrictEqual(before);
     });
@@ -1392,7 +1459,7 @@ describe.skipIf(isLiveBackend())(
   () => {
     // Every crossing of the privacy boundary is one `disclose()`. Pinning the
     // exact set means a new one fails a test instead of relying on review.
-    it('should disclose only at the two reviewed sites', () => {
+    it('should disclose only at the reviewed sites', () => {
       const sites = codeLines(PRESET_SOURCE).filter((line) =>
         line.includes('disclose('),
       );
@@ -1400,6 +1467,7 @@ describe.skipIf(isLiveBackend())(
       expect(sites).toStrictEqual([
         '_issuerSalt = disclose(issuerSalt);',
         '_noteSalt = disclose(noteSalt);',
+        'const key = disclose(nullifier);',
       ]);
     });
 
@@ -1481,8 +1549,9 @@ describe.skipIf(isLiveBackend())(
     });
 
     // A conditional write would make the presence of a write a private
-    // predicate's shadow.
-    it('should keep the module free of branches and loops', () => {
+    // predicate's shadow. The one branch reads public state under a disclosed
+    // key and gates no write.
+    it('should branch only on whether a nullifier has a block revision, and never loop', () => {
       const branching = codeLines(PRESET_SOURCE).filter(
         (line) =>
           /\bif\s*\(/.test(line) ||
@@ -1490,7 +1559,9 @@ describe.skipIf(isLiveBackend())(
           /\?[^?]*:/.test(line),
       );
 
-      expect(branching).toStrictEqual([]);
+      expect(branching).toStrictEqual([
+        'const revision = _blockRevisions.member(key) ? _blockRevisions.lookup(key) : 0;',
+      ]);
     });
   },
 );

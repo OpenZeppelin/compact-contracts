@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { race } from '../race.js';
+import { race, replayHeld } from '../race.js';
 import type { Attempt, Call, ConcurrencyHarness, Pending } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -200,6 +200,180 @@ describe('race: phase failures', () => {
 
     await expect(race(rec.harness, alice, bob)).rejects.toThrow(
       'race: attempting the second call failed',
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// replayHeld
+// ---------------------------------------------------------------------------
+
+const carol: Call = { actor: 'carol', circuitId: 'block', args: [] };
+const dave: Call = { actor: 'dave', circuitId: 'unblock', args: [] };
+
+/** A recorder whose `apply` logs the call it is handed. */
+const applyingRecorder = (
+  attempt: Attempt,
+  overrides: Partial<ConcurrencyHarness<Snapshot>> = {},
+): Recorder & { readonly applied: Call[] } => {
+  const applied: Call[] = [];
+  const rec = recorder(attempt, overrides);
+  const harness: ConcurrencyHarness<Snapshot> = {
+    ...rec.harness,
+    apply: async <R>(call: Call): Promise<R> => {
+      rec.steps.push(`apply:${call.actor}.${call.circuitId}`);
+      applied.push(call);
+      return undefined as R;
+    },
+    ...overrides,
+  };
+  return { ...rec, harness, applied };
+};
+
+describe('replayHeld: the scenario', () => {
+  it('should build every held call against one snapshot', async () => {
+    const rec = applyingRecorder({ outcome: 'landed' });
+
+    await replayHeld(rec.harness, [alice, bob], [() => carol]);
+
+    expect(rec.builtOn).toHaveLength(2);
+    expect(rec.builtOn[0]).toBe(rec.builtOn[1]);
+  });
+
+  it('should land the earlier held calls, apply the fresh ones in order, then attempt the last held call', async () => {
+    const rec = applyingRecorder({ outcome: 'landed' });
+
+    await replayHeld(rec.harness, [alice, bob], [() => carol, () => dave]);
+
+    expect(rec.steps).toStrictEqual([
+      'snapshot',
+      'build:alice.transfer',
+      'build:bob.burn',
+      'land',
+      'apply:carol.block',
+      'apply:dave.unblock',
+      'attempt',
+    ]);
+    expect(rec.landed.map((pending) => pending.call)).toStrictEqual([alice]);
+    expect(rec.applied).toStrictEqual([carol, dave]);
+    expect(rec.attempted.map((pending) => pending.call)).toStrictEqual([bob]);
+  });
+
+  it('should land nothing held when only one call is held', async () => {
+    const rec = applyingRecorder({ outcome: 'landed' });
+
+    await replayHeld(rec.harness, [alice], [() => carol]);
+
+    expect(rec.steps).toStrictEqual([
+      'snapshot',
+      'build:alice.transfer',
+      'apply:carol.block',
+      'attempt',
+    ]);
+  });
+
+  it('should create each fresh call only after the previous one was applied', async () => {
+    const rec = applyingRecorder({ outcome: 'landed' });
+
+    await replayHeld(
+      rec.harness,
+      [alice],
+      [
+        () => carol,
+        async () => {
+          rec.steps.push('create:second-fresh');
+          return dave;
+        },
+      ],
+    );
+
+    expect(rec.steps.slice(2, 5)).toStrictEqual([
+      'apply:carol.block',
+      'create:second-fresh',
+      'apply:dave.unblock',
+    ]);
+  });
+});
+
+describe('replayHeld: the verdict', () => {
+  it('should report the held call as landed when it is accepted', async () => {
+    const rec = applyingRecorder({ outcome: 'landed' });
+
+    expect(await replayHeld(rec.harness, [alice], [])).toStrictEqual({
+      outcome: 'landed',
+    });
+  });
+
+  it('should pass the rejection reason through', async () => {
+    const rec = applyingRecorder({
+      outcome: 'rejected',
+      reason: 'popeq mismatch',
+    });
+
+    expect(await replayHeld(rec.harness, [alice], [])).toStrictEqual({
+      outcome: 'rejected',
+      reason: 'popeq mismatch',
+    });
+  });
+});
+
+describe('replayHeld: phase failures', () => {
+  it('should name the fresh call and keep the cause when applying it throws', async () => {
+    const boom = new Error('not the owner');
+    const rec = applyingRecorder(
+      { outcome: 'landed' },
+      {
+        apply: async () => {
+          throw boom;
+        },
+      },
+    );
+
+    try {
+      await replayHeld(rec.harness, [alice], [() => carol]);
+      expect.unreachable('expected a throw');
+    } catch (error) {
+      expect((error as Error).message).toBe(
+        'replayHeld: applying fresh call 0 failed',
+      );
+      expect((error as Error).cause).toBe(boom);
+    }
+  });
+
+  it('should name the held call when landing it throws', async () => {
+    const boom = new Error('replay refused');
+    const rec = applyingRecorder(
+      { outcome: 'landed' },
+      {
+        land: async () => {
+          throw boom;
+        },
+      },
+    );
+
+    try {
+      await replayHeld(rec.harness, [alice, bob], []);
+      expect.unreachable('expected a throw');
+    } catch (error) {
+      expect((error as Error).message).toBe(
+        'replayHeld: landing held call 0 failed',
+      );
+      expect((error as Error).cause).toBe(boom);
+    }
+  });
+
+  it('should not score a throw from attempt as a rejection', async () => {
+    const rec = applyingRecorder(
+      { outcome: 'landed' },
+      {
+        attempt: async () => {
+          throw new Error('harness broke');
+        },
+      },
+    );
+
+    await expect(replayHeld(rec.harness, [alice], [])).rejects.toThrow(
+      'replayHeld: attempting the last held call failed',
     );
   });
 });
