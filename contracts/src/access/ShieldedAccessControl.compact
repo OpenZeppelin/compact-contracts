@@ -116,8 +116,10 @@ pragma language_version >= 0.28.0;
  *   depends on the number of plausible `(role, accountCommitment)` pairings. Since role identifiers
  *   are public, the anonymity set is effectively the number of plausible account commitments per role.
  * - Outside observers will know when roles are granted and revoked.
- * - Outside observers can infer the total number of distinct `(role, accountCommitment)` pairings granted
- *   across all roles, not per-role counts.
+ * - `_grantedRoleNullifiers` stores each granted nullifier's role, so outside observers know how many
+ *   distinct `(role, accountCommitment)` pairings each role has been granted, and which role every
+ *   disclosed nullifier belongs to. A role proof discloses its nullifier, so the role a call proves is
+ *   public even when the circuit takes it as a private input.
  * - Outside observers can link calls made by the same role instance across time.
  * - Users can be retroactively deanonymized if their blinding is exposed.
  * - Outside observers will NOT be able to identify the holder of any role
@@ -155,8 +157,15 @@ pragma language_version >= 0.28.0;
  * - A leaked blinding links all roles held under that `accountCommitment` within the contract
  *   instance. Users requiring compartmentalization between roles should use a separate blinding
  *   per role and accept the additional management overhead.
- *   In the event of a compromise, the user should coordinate with admins to revoke all roles
- *   under the compromised `accountCommitment` and re-grant under a new one.
+ *   In the event of a compromise, the user should have admins revoke every grant the compromised
+ *   credentials hold or made, and re-grant under a new `accountCommitment`.
+ * - An admin of a role can revoke any grant of that role by its nullifier with {revokeRoleByNullifier},
+ *   without the `accountCommitment`. Granted nullifiers and their roles are public ledger state, so
+ *   grants made by a compromised admin can be found and revoked.
+ * - The same power lets a compromised admin of a role revoke every other holder of it, default admins
+ *   included. For a self-administered role such as `DEFAULT_ADMIN_ROLE`, the revocation that lands
+ *   first decides. A deployment should put the recovery of a self-administered role under a separate
+ *   authority that wraps {_revokeRoleByNullifier}.
  * - A `(role, accountCommitment)` pairing can only be revoked after it was granted, so the nullifier
  *   set holds at most one entry per granted pairing.
  * - The Merkle tree capacity of 2^20 leaf slots is a permanent, irrecoverable resource.
@@ -227,12 +236,15 @@ module ShieldedAccessControl {
   export ledger _roleCommitmentNullifiers: Set<RoleNullifier>;
 
   /**
-   * @description Nullifiers of every pairing ever granted. Makes a repeated grant a no-op so
-   * one pairing can never consume more than one `_operatorRoles` slot, and gates revocation
-   * so a nullifier can only exist for a granted pairing.
-   * @type {Set<RoleNullifier>} _grantedRoleNullifiers
+   * @description Maps the nullifier of every pairing ever granted to its role. Makes a repeated
+   * grant a no-op so one pairing can never consume more than one `_operatorRoles` slot, gates
+   * revocation so a nullifier can only exist for a granted pairing, and names the role whose
+   * admin may revoke by nullifier.
+   * @type {RoleNullifier} roleNullifier - The nullifier of a granted pairing.
+   * @type {RoleIdentifier} role - The role of that pairing.
+   * @type {Map<RoleNullifier, RoleIdentifier>} _grantedRoleNullifiers
    */
-  export ledger _grantedRoleNullifiers: Set<RoleNullifier>;
+  export ledger _grantedRoleNullifiers: Map<RoleNullifier, RoleIdentifier>;
 
   /**
    * @sealed @ledger _instanceSalt
@@ -432,7 +444,7 @@ module ShieldedAccessControl {
    * pairing is a no-op. Once revoked, a role cannot be re-granted to the same `accountCommitment`. A new
    * `accountCommitment` must be generated to be re-authorized for a revoked `role`.
    *
-   * @constraints k=15, rows=27563
+   * @constraints k=15, rows=27567
    *
    * Requirements:
    *
@@ -483,7 +495,7 @@ module ShieldedAccessControl {
    * @warning The `_operatorRoles` Merkle tree has a fixed capacity of 2^20 leaf slots, one per
    * distinct pairing. Deployers should monitor slot consumption off-chain.
    *
-   * @constraints k=14, rows=11573
+   * @constraints k=14, rows=11577
    *
    * Requirements:
    *
@@ -494,6 +506,7 @@ module ShieldedAccessControl {
    *
    * - A role commitment corresponding to a `(role, accountCommitment)` pairing.
    * - A nullifier for the respective role commitment.
+   * - A role identifier, stored beside the nullifier on a first grant.
    *
    * @param {RoleIdentifier} role - The role identifier.
    * @param {IdentifierCommitment} accountCommitment - The account commitment.
@@ -632,16 +645,112 @@ module ShieldedAccessControl {
   }
 
   /**
+   * @description Permanently revokes the granted pairing behind `roleNullifier` by inserting it into the
+   * `_roleCommitmentNullifiers` set. The role comes from `_grantedRoleNullifiers`, so an admin of that role
+   * revokes the grant without knowing its `accountCommitment`.
+   *
+   * @constraints k=14, rows=16192
+   *
+   * Requirements:
+   *
+   * - `roleNullifier` must have been granted.
+   * - caller must prove they're an admin for the role of `roleNullifier` under `secretBlinding`.
+   * - caller must not provide valid Merkle tree path for a different `(role, accountCommitment)` pairing.
+   * - `roleNullifier` must not be already revoked.
+   * - `caller` is not the zero account.
+   * - `secretBlinding` is not zero.
+   * - Contract is initialized.
+   *
+   * Disclosures:
+   *
+   * - A Merkle tree path to a role commitment.
+   * - A role commitment corresponding to a `(role, accountCommitment)` pairing.
+   * - A nullifier for the respective role commitment.
+   * - A role identifier.
+   *
+   * Concurrency. The call is rejected when one of these lands first:
+   *
+   * - A new grant of any role, which changes the `_operatorRoles` root the caller's proof is built on.
+   *   Re-granting an active pairing inserts nothing and rejects nothing. A compromised admin can
+   *   stall a role-gated recovery by granting, at one grant per stalled call.
+   * - A revocation or renouncement of the caller's grant of the admin role.
+   * - A `_setRoleAdmin` that changes the admin of the nullifier's role.
+   * - A revocation of the same nullifier.
+   *
+   * Revocations of different nullifiers share no pinned read, but a call is held to the gas it declared
+   * for the state it was built on. The first revocation a deployment records can make other in-flight
+   * calls that read `_roleCommitmentNullifiers` run out of gas. Let it land before submitting the rest
+   * of a recovery.
+   *
+   * @param {Caller} caller - The authenticated caller.
+   * @param {RoleNullifier} roleNullifier - The nullifier of the grant to revoke, as stored in `_grantedRoleNullifiers`.
+   * @param {Bytes<32>} secretBlinding - The caller's blinding factor.
+   *
+   * @return {[]} - Empty tuple.
+   */
+  export circuit revokeRoleByNullifier(
+                   caller: Caller,
+                   roleNullifier: RoleNullifier,
+                   secretBlinding: Bytes<32>
+                   ): [] {
+    assertInitialized();
+    assert(_grantedRoleNullifiers.member(disclose(roleNullifier)), "ShieldedAccessControl: role was never granted");
+    const role = _grantedRoleNullifiers.lookup(disclose(roleNullifier));
+    assertOnlyRole(caller, getRoleAdmin(role), secretBlinding);
+
+    assert(!_roleCommitmentNullifiers.member(disclose(roleNullifier)), "ShieldedAccessControl: role is already revoked");
+    _roleCommitmentNullifiers.insert(disclose(roleNullifier));
+  }
+
+  /**
+   * @description Permanently revokes the granted pairing behind `roleNullifier` by inserting it into the
+   * `_roleCommitmentNullifiers` set.
+   *
+   * Internal circuit without access restriction.
+   *
+   * @warning Exposing this circuit directly in an implementing contract would allow anyone to revoke
+   * roles without authorization. It must be wrapped with appropriate access control.
+   *
+   * @constraints k=8, rows=174
+   *
+   * Requirements:
+   *
+   * - `roleNullifier` must have been granted.
+   * - `roleNullifier` must not be already revoked.
+   * - Contract is initialized.
+   *
+   * Disclosures:
+   *
+   * - A nullifier for the respective role commitment.
+   *
+   * Concurrency. Among its pinned reads, only a revocation of the same nullifier that lands first
+   * rejects the call. It pins no `_operatorRoles` root, so a grant changes none of them, unless the
+   * wrapping authority proves a role from this module. The gas note on {revokeRoleByNullifier} applies.
+   *
+   * @param {RoleNullifier} roleNullifier - The nullifier of the grant to revoke, as stored in `_grantedRoleNullifiers`.
+   *
+   * @return {[]} - Empty tuple.
+   */
+  export circuit _revokeRoleByNullifier(roleNullifier: RoleNullifier): [] {
+    assertInitialized();
+    assert(_grantedRoleNullifiers.member(disclose(roleNullifier)), "ShieldedAccessControl: role was never granted");
+    assert(!_roleCommitmentNullifiers.member(disclose(roleNullifier)), "ShieldedAccessControl: role is already revoked");
+    _roleCommitmentNullifiers.insert(disclose(roleNullifier));
+  }
+
+  /**
    * @description Core business logic for the grant/revoke role circuits. Asserts that the
    * `(role, accountCommitment)` pairing has not already been revoked. On success, dispatches on
-   * `updateType`: a `Grant` inserts the role commitment into `_operatorRoles` unless the
-   * nullifier is already in `_grantedRoleNullifiers`, and a `Revoke` asserts the nullifier
-   * is in `_grantedRoleNullifiers` before inserting it into `_roleCommitmentNullifiers`.
+   * `updateType`: a `Grant` inserts the role commitment into `_operatorRoles` and maps the
+   * nullifier to `role` in `_grantedRoleNullifiers` unless the nullifier is already there, and
+   * a `Revoke` asserts the nullifier is in `_grantedRoleNullifiers` before inserting it into
+   * `_roleCommitmentNullifiers`.
    *
    * Disclosures:
    *
    * - A nullifier for the respective role commitment.
    * - A role commitment (on first Grant only).
+   * - A role identifier, stored beside the nullifier (on first Grant only).
    *
    * @notice The nullifier is disclosed via `_roleCommitmentNullifiers.member` on every call,
    * regardless of the update type. Since `Set.member` publicly reveals its argument, the
@@ -667,7 +776,7 @@ module ShieldedAccessControl {
     const isGranted = _grantedRoleNullifiers.member(disclose(roleNullifier));
     if (updateType == UpdateType.Grant) {
       if (!isGranted) {
-        _grantedRoleNullifiers.insert(disclose(roleNullifier));
+        _grantedRoleNullifiers.insert(disclose(roleNullifier), disclose(role));
         _operatorRoles.insert(disclose(roleCommitment));
       }
     } else {

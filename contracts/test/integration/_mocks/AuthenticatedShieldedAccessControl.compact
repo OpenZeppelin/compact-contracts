@@ -20,7 +20,11 @@ import { IdentifierCommitment } from "../../../src/identifier/extensions/Identif
 import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
 import "../../../src/access/ShieldedAccessControl" prefix ShieldedAccessControl_;
 
-export { MerkleTreePath, ShieldedAccessControl__operatorRoles };
+export {
+  MerkleTreePath,
+  ShieldedAccessControl__operatorRoles,
+  ShieldedAccessControl__grantedRoleNullifiers
+};
 
 export sealed ledger _callerSalt: Bytes<32>;
 
@@ -58,6 +62,11 @@ export circuit revokeRole(
                  ): [] {
   const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
   ShieldedAccessControl_revokeRole(caller, role, accountCommitment, wit_Blinding());
+}
+
+export circuit revokeRoleByNullifier(roleNullifier: ShieldedAccessControl_RoleNullifier): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  ShieldedAccessControl_revokeRoleByNullifier(caller, roleNullifier, wit_Blinding());
 }
 
 export circuit renounceRole(

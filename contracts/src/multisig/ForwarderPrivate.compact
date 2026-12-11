@@ -15,14 +15,35 @@ pragma language_version >= 0.28.0;
  * publishes that contract's address in cleartext, which would defeat the
  * guarantee.
  *
+ * @warning One coin pool per address. `_drain` spends any shielded coin this
+ * contract owns, whichever circuit received it. A module that holds shielded
+ * coins (a treasury, for example) must not share an address with this one:
+ * the operator could drain its coins with the preimage alone.
+ *
  * @notice The commitment hides the parent from the public, not from a
  * depositor. A contract-owned coin's nullifier is a hash of the coin and the
  * contract address, and `sendShielded` derives the nonces of the sent coin
  * and of the change from a public hash of the spent coin's nonce. Whoever
- * knows a deposited coin can therefore find the drain that spends it, recover
- * the drained amount (on a partial drain the change commitment has the value
- * as its only unknown), and test candidate parent keys against the sent
- * coin's commitment. A depositor who can guess the parent can confirm it.
+ * knows a deposited coin can therefore find the drain that spends it. A full
+ * drain shows the amount. On a partial drain the amount stays hidden unless
+ * that observer can guess it: each guess is checked against the change
+ * commitment. With the amount known, candidate parent keys can be tested
+ * against the sent coin's commitment. A depositor who can guess the parent
+ * can confirm it.
+ *
+ * @notice A depositor can block a drain. The sent and change commitments of a
+ * drain follow from the coin, the `value` and the recipient, so whoever knows
+ * the coin can create one of them first, and the ledger rejects the drain as
+ * a duplicate. The change one takes a deposit into this contract. The sent
+ * one takes the parent key. Each planted commitment blocks one `value` and
+ * costs the planter a real coin of the matching amount. A drain of another
+ * `value` has different commitments.
+ *
+ * @notice The drain transaction must encrypt the sent coin to the parent's
+ * encryption public key, obtained off-chain. The ledger cannot check that key
+ * against the parent, so a wrong key leaves the coin spendable by the parent
+ * but invisible to its wallet. If the key cannot be confirmed, hand
+ * `result.sent` to the parent.
  *
  * Knowledge of the preimage is the sole authorization gate — there is
  * no signer set and no nullifier scheme. The operational secret is
@@ -110,11 +131,12 @@ module ForwarderPrivate {
   // ─── Drain ──────────────────────────────────────────────────────
 
   /**
-   * @description Spends a previously-deposited shielded coin to the parent,
-   * a coin public key. The caller proves knowledge of `(parent, opSecret)`
+   * @description Spends a shielded coin this contract owns to the parent, a
+   * coin public key. Nothing ties the coin to `_deposit` (see the module
+   * warning). The caller proves knowledge of `(parent, opSecret)`
    * matching the stored commitment; the coin is sent as a plain shielded note,
    * so the parent stays hidden from anyone who holds no deposited coin (see the
-   * module notice). If `coin.value` exceeds `value`,
+   * module notices). If `coin.value` exceeds `value`,
    * `sendShielded` routes the change back to this contract as a self-owned
    * output; `_drain` returns it untouched via `result.change`. The
    * implementing contract chooses what to do with it: leave it dwelling at
