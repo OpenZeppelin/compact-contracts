@@ -1340,6 +1340,26 @@ describe('ShieldedAccessControl', () => {
           ).toBe(hex(ROLE_OP1));
         });
       });
+
+      // The dry concurrency harness replays pinned reads only. The ledger also
+      // holds a call to the gas it declared, so only a node shows that two
+      // revocations in flight together both land.
+      it.runIf(isLiveBackend())(
+        'should land two revocations of different nullifiers submitted together once one has landed',
+        async () => {
+          await contract._revokeRoleByNullifier(OP2_ROLE_NULLIFIER);
+
+          await Promise.all([
+            contract.revokeRoleByNullifier(ADMIN, OP1_ROLE_NULLIFIER, BLINDING),
+            contract.revokeRoleByNullifier(ADMIN, OP3_ROLE_NULLIFIER, BLINDING),
+          ]);
+
+          const revoked = (await contract.getPublicState())
+            .ShieldedAccessControl__roleCommitmentNullifiers;
+          expect(revoked.member(OP1_ROLE_NULLIFIER)).toBe(true);
+          expect(revoked.member(OP3_ROLE_NULLIFIER)).toBe(true);
+        },
+      );
     });
 
     describe('_revokeRoleByNullifier', () => {
