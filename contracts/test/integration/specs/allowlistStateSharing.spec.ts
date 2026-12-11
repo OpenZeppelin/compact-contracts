@@ -9,6 +9,10 @@
  * import and the other-directory import each hold their own three slots. The
  * module's Composition notice states both.
  *
+ * `DirectAllowlistImport` sits in PolicyA's directory, imports
+ * `AllowlistPrivate<32>` itself and composes PolicyA. The contract file's
+ * import holds its own slots too.
+ *
  * Dry-only: this is a compiler-semantics test.
  */
 
@@ -73,6 +77,21 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate state sharing', () => {
       ['_allowed', 32],
       ['_members', undefined],
       ['_revisions', undefined],
+    ]);
+  });
+
+  it('should hold separate list slots for an import by the contract file', () => {
+    const slots = ledgerSlots(
+      readContractInfo('integration/sharedAllowlist/DirectAllowlistImport'),
+    );
+
+    expect(slots.map((slot) => [slot.name, slot.index])).toStrictEqual([
+      ['_allowed', 0],
+      ['_members', 1],
+      ['_revisions', 2],
+      ['_allowed', 3],
+      ['_members', 4],
+      ['_revisions', 5],
     ]);
   });
 
