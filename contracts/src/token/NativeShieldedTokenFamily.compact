@@ -59,7 +59,11 @@ pragma language_version >= 0.28.0;
  * @notice Supply accounting is opt-in: this module tracks NO supply totals.
  * Compose the optional `NativeShieldedTokenFamilyPublicSupply` extension only if you
  * need an on-chain `totalSupply(domain)`; see it for the privacy trade-off it
- * introduces (it makes contract-mediated burn amounts public).
+ * introduces (it makes contract-mediated burn amounts public). Each counted
+ * burn also publishes its `domain`, so which token type was burned. A bare
+ * family burn publishes neither, but it does show whether it left change: a
+ * full burn has no change output, so it reveals its amount whenever the coin's
+ * value is known, for example the only contract-held coin of a public mint.
  *
  * @notice Out of scope (phase two, pending this library's contract-to-contract migration):
  * `balanceOf`, `allowance`, transfer mediation, batch operations, and operator
@@ -234,7 +238,8 @@ module NativeShieldedTokenFamily {
    * `ShieldedTreasury._deposit` claims on the way in and is not that path;
    * a record-only circuit is tracked in compact-contracts#1112. Until a
    * custody module is composed, the only spend of a contract-held coin is
-   * `_burnFromSelf`.
+   * `_burnFromSelf`. A coin info held in public ledger state shows its value
+   * (see `_burnFromSelf`).
    *
    * @constraints k=14, rows=9826
    *
@@ -278,6 +283,12 @@ module NativeShieldedTokenFamily {
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-sent coins by scanning the chain.
    *
+   * @notice The refund coin of a partial burn follows from `coin`, `amount` and
+   * `refundTo`. Whoever knows all three can send `refundTo` a coin with the
+   * same commitment first, and the ledger rejects the burn as a duplicate. That
+   * costs them a real coin of the refund value, which `refundTo` can spend. A
+   * burn of another amount has a different commitment.
+   *
    * @constraints k=16, rows=38821
    *
    * Requirements:
@@ -320,6 +331,11 @@ module NativeShieldedTokenFamily {
    * its info is not otherwise recoverable. Like a `_mintToSelf` coin, the
    * change is already claimed as a receive, so a custody module must record
    * it without a second `receiveShielded`.
+   *
+   * @notice A coin info kept in public ledger state shows the coin's value, and
+   * replacing it with the change of a partial `_burnFromSelf` shows the burned
+   * amount. To keep that private, hold the coin info off-chain and pass it in
+   * when spending.
    *
    * @constraints k=15, rows=21595
    *

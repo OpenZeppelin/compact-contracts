@@ -1,7 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as customSpend } from '../../../artifacts/integration/ConfidentialNoteFungibleTokenCustomSpend/contract/index.js';
-import { ConfidentialNoteFungibleTokenUtilsSimulator } from '../../../src/token/utils/test/simulators/ConfidentialNoteFungibleTokenUtilsSimulator.js';
 import { ConfidentialNoteFungibleTokenConstructorMintSimulator } from '../fixtures/confidentialNoteFungibleTokenConstructorMint.js';
 import { ConfidentialNoteFungibleTokenCustomSpendSimulator } from '../fixtures/confidentialNoteFungibleTokenCustomSpend.js';
 
@@ -45,7 +44,6 @@ const UINT128_MAX = (1n << 128n) - 1n;
 describe('ConfidentialNoteFungibleToken: constructor mint', () => {
   const GENESIS: Note = { value: 100n, nonce: 987654321n };
   let genesis: ConfidentialNoteFungibleTokenConstructorMintSimulator;
-  let utils: ConfidentialNoteFungibleTokenUtilsSimulator;
 
   const genesisState = () => genesis.getPublicState();
 
@@ -53,10 +51,6 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
     genesis.wallet.secretKey = sk;
     genesis.wallet.inputNote = note;
   };
-
-  beforeAll(async () => {
-    utils = await ConfidentialNoteFungibleTokenUtilsSimulator.create();
-  });
 
   beforeEach(async () => {
     genesis =
@@ -71,12 +65,12 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
 
     expect(
       ledger.Core__commitments.findPathForLeaf(
-        await utils.commitOfField(GENESIS, ALICE),
+        customSpend.commitOf(GENESIS, ALICE),
       ) !== undefined,
     ).toBe(true);
     expect(ledger.Core__commitments.firstFree()).toBe(1n);
     expect(
-      ledger.Core__issuedNonces.member(await utils.issuedTagOf(GENESIS)),
+      ledger.Core__issuedNonces.member(customSpend.issuedTagOf(GENESIS)),
     ).toBe(true);
     expect(ledger.Core__nullifiers.isEmpty()).toBe(true);
   });
@@ -88,11 +82,11 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
     const ledger = await genesisState();
     expect(change.value).toBe(70n);
     expect(
-      ledger.Core__nullifiers.member(await utils.nullifierOf(GENESIS)),
+      ledger.Core__nullifiers.member(customSpend.nullifierOf(GENESIS)),
     ).toBe(true);
     expect(
       ledger.Core__commitments.findPathForLeaf(
-        await utils.commitOfField(change, ALICE),
+        customSpend.commitOf(change, ALICE),
       ) !== undefined,
     ).toBe(true);
   });
@@ -106,7 +100,7 @@ describe('ConfidentialNoteFungibleToken: constructor mint', () => {
 
     const ledger = await genesisState();
     expect(change.value).toBe(0n);
-    expect(ledger.Core__nullifiers.member(await utils.nullifierOf(out))).toBe(
+    expect(ledger.Core__nullifiers.member(customSpend.nullifierOf(out))).toBe(
       true,
     );
     expect(ledger.Core__nullifiers.size()).toBe(2n);

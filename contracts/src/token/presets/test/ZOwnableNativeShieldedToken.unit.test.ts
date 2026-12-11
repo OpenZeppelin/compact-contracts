@@ -49,6 +49,8 @@ const AMOUNT = 1_000n;
 const PARTIAL = 600n;
 const MAX_U64 = (1n << 64n) - 1n;
 const U64_BOUND = 1n << 64n;
+const MAX_U128 = (1n << 128n) - 1n;
+const U128_BOUND = 1n << 128n;
 
 // Burned coins come from the owner's wallet, so on live they are minted to it.
 const RECIPIENT = utils.encodeToPK('RECIPIENT');
@@ -482,11 +484,19 @@ describe('ZOwnableNativeShieldedToken', () => {
       expect(result.is_some).toStrictEqual(false);
     });
 
-    it('rejects a burn amount above Uint<64>', async () => {
+    // TODO: burn a coin worth 2^64 once the runtime coin commitment takes a 16-byte value.
+    it('passes a 2^64 amount to the coin value check', async () => {
       const coin = literalCoin(await token.tokenColor(), MAX_U64);
       await expect(
         token.as(OWNER).burn(coin, U64_BOUND, refundTo()),
-      ).rejects.toThrow('Uint<0..18446744073709551616>');
+      ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+    });
+
+    it('rejects a burn amount above Uint<128>', async () => {
+      const coin = literalCoin(await token.tokenColor(), MAX_U128);
+      await expect(
+        token.as(OWNER).burn(coin, U128_BOUND, refundTo()),
+      ).rejects.toThrow('Uint<0..340282366920938463463374607431768211456>');
     });
   });
 

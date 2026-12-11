@@ -320,6 +320,34 @@ describe('NativeShieldedTokenCore (bare base)', () => {
       expect(res.value.value).toBe(AMOUNT - PARTIAL);
       expect(res.value.color).toStrictEqual(colorA);
     });
+
+    it.skipIf(isLiveBackend())(
+      'returns the same refund coin for the same coin, amount and refundTo',
+      async () => {
+        const coin = coinOf(AMOUNT);
+        const first = await token._burn(DOMAIN_A, coin, PARTIAL, REFUND_TO);
+        token = await deploy(INIT);
+        const second = await token._burn(DOMAIN_A, coin, PARTIAL, REFUND_TO);
+
+        expect(first.is_some).toBe(true);
+        expect(second).toStrictEqual(first);
+      },
+    );
+
+    it.skipIf(isLiveBackend())(
+      'returns a refund coin that differs only in value for another amount',
+      async () => {
+        const coin = coinOf(AMOUNT);
+        const first = await token._burn(DOMAIN_A, coin, PARTIAL, REFUND_TO);
+        token = await deploy(INIT);
+        const second = await token._burn(DOMAIN_A, coin, 100n, REFUND_TO);
+
+        expect(first.value.value).toBe(AMOUNT - PARTIAL);
+        expect(second.value.value).toBe(AMOUNT - 100n);
+        expect(second.value.color).toStrictEqual(first.value.color);
+        expect(second.value.nonce).toStrictEqual(first.value.nonce);
+      },
+    );
   });
 
   describe('contract-addressed recipients', () => {
@@ -496,5 +524,21 @@ describe('NativeShieldedTokenCore (bare base)', () => {
       );
       expect(second.is_some).toBe(false);
     });
+
+    it.skipIf(isLiveBackend())(
+      'derives the change nonce from the coin alone',
+      async () => {
+        const firstCoin = await heldCoin(AMOUNT, 'self-nonce');
+        const first = await token._burnFromSelf(DOMAIN_A, firstCoin, PARTIAL);
+        token = await deploy(INIT);
+        const secondCoin = await heldCoin(AMOUNT, 'self-nonce');
+        const second = await token._burnFromSelf(DOMAIN_A, secondCoin, 100n);
+
+        expect(secondCoin).toStrictEqual(firstCoin);
+        expect(first.value.value).toBe(AMOUNT - PARTIAL);
+        expect(second.value.value).toBe(AMOUNT - 100n);
+        expect(second.value.nonce).toStrictEqual(first.value.nonce);
+      },
+    );
   });
 });
