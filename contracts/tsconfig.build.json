@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["src/archive/", "src/**/*.test.ts"],
+  "exclude": ["src/**/*.test.ts"],
   "compilerOptions": {}
 }

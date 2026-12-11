@@ -52,7 +52,7 @@ describe.skipIf(isLiveBackend())(
       expect(balance).toStrictEqual(CIPHERTEXT);
       expect(pending).toStrictEqual(CIPHERTEXT);
 
-      // Two ciphertext copies plus the owner memo, and nothing else: the
+      // Two ciphertext copies plus the two memos, and nothing else: the
       // approved cap never appears in clear. The copies encrypt the same amount
       // under different keys, so they differ.
       const entry = ledger.Token__escrow.lookup(ALICE.accountId).lookup(
@@ -62,6 +62,7 @@ describe.skipIf(isLiveBackend())(
         spenderCt: CIPHERTEXT,
         ownerCt: CIPHERTEXT,
         ownerMemo: MEMO,
+        spenderCapMemo: MEMO,
       });
       expect(entry.spenderCt).not.toEqual(entry.ownerCt);
     });

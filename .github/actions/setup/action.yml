@@ -118,6 +118,6 @@ runs:
 
     - name: Setup Compact Compiler
       if: ${{ inputs.skip-compact != 'true' }}
-      uses: midnightntwrk/setup-compact-action@836895c8fffbbea6bd986af2b17e8941ff29d1f8 # v1
+      uses: midnightntwrk/setup-compact-action@0607cf2cdf94c6f6ab71fdd3cb075e8365016c26 # main, unreleased
       with:
         compact-version: "0.36.0"
