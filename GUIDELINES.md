@@ -54,6 +54,11 @@ For users, features must be abundantly documented. Documentation should include 
 
 Method documentation must list all requirements necessary for the method to execute without error.
 
+Comments do not restate a count or a position that the code beside them states:
+how many ledger slots a module adds, a slot's index, how fields nest.
+The declaration or the assertion carries the number, and the comment goes stale on the next added field.
+Measured values such as `@constraints` rows are not covered: no code states them.
+
 ## Peer review
 
 All changes must be submitted through pull requests and go through peer code review.
