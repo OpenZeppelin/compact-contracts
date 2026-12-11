@@ -126,6 +126,85 @@ describe('Ecdsa', () => {
     });
   });
 
+  describe('assertSecp256k1EcdsaLowS', () => {
+    it('accepts a valid low-s signature', async () => {
+      expect(
+        await contract.assertSecp256k1EcdsaLowS(
+          DIGEST,
+          LOW_S_SIG,
+          SIGNER.publicKey,
+        ),
+      ).toStrictEqual([]);
+    });
+
+    it('rejects the high-s twin of a valid signature', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(DIGEST, HIGH_S_SIG, SIGNER.publicKey),
+      ).rejects.toThrow('Ecdsa: high-s signature');
+    });
+
+    it('rejects a signature over a different digest', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(
+          OTHER_DIGEST,
+          LOW_S_SIG,
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('Ecdsa: invalid signature');
+    });
+
+    it('rejects a valid signature checked against another key', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(
+          DIGEST,
+          LOW_S_SIG,
+          OTHER_SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('Ecdsa: invalid signature');
+    });
+
+    it('rejects r = 0', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(
+          DIGEST,
+          { r: 0n, s: LOW_S_SIG.s },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('Ecdsa: invalid signature');
+    });
+
+    it('fails in the standard library on s = 0', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(
+          DIGEST,
+          { r: 1n, s: 0n },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('secp256k1 scalar field has no inverse for 0');
+    });
+
+    // u1*G + u2*pk = (n - 1)G + G.
+    it('fails in the standard library on a verification point at the identity', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(
+          bigIntToBytesBE(SECP256K1_N - 1n),
+          { r: 1n, s: 1n },
+          GENERATOR,
+        ),
+      ).rejects.toThrow(
+        'cannot extract the x-coordinate of the secp256k1 identity point',
+      );
+    });
+
+    it('fails in the standard library on the identity point as the public key', async () => {
+      await expect(
+        contract.assertSecp256k1EcdsaLowS(DIGEST, LOW_S_SIG, IDENTITY),
+      ).rejects.toThrow(
+        'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
+    });
+  });
+
   // -------------------------------------------------------------------------
   // secp256k1EcdsaVerifyLowS
   //

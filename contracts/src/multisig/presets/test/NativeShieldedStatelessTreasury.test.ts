@@ -310,7 +310,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           expect(await multisig.getNonce()).toEqual(1n);
           await expect(
             multisig.execute(to, 100n, coin, pubkeys, sigs),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
       });
 
@@ -357,7 +357,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S3, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a signature over a different digest', async () => {
@@ -373,7 +373,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, wrongDigest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       describe('parameter binding', () => {
@@ -390,7 +390,7 @@ describe('NativeShieldedStatelessTreasury', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a signature bound to a different recipient address', async () => {
@@ -407,7 +407,7 @@ describe('NativeShieldedStatelessTreasury', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a signature bound to a different coin color', async () => {
@@ -430,7 +430,7 @@ describe('NativeShieldedStatelessTreasury', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
       });
 
@@ -490,7 +490,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           );
 
           await expect(executeWith(structHash)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -506,7 +506,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           );
 
           await expect(executeWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -520,7 +520,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           );
 
           await expect(executeWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -542,7 +542,7 @@ describe('NativeShieldedStatelessTreasury', () => {
           );
 
           await expect(executeWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -561,7 +561,7 @@ describe('NativeShieldedStatelessTreasury', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('rejects a contract recipient', async () => {
@@ -621,7 +621,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), highSTwin(sign(S2, digest))],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: high-s signature');
       });
     });
 
@@ -680,7 +680,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
 
@@ -709,7 +709,7 @@ describe('NativeShieldedStatelessTreasury', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
   });

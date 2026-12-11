@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add `Ecdsa.assertSecp256k1EcdsaLowS(msgHash, sig, pk)`, which asserts a valid low-s signature at 50,838 rows (k=16) by leaving out the malformed-input guard of `secp256k1EcdsaVerifyLowS`. A zero `s`, a verification point at the identity and an identity key fail inside the standard library (#1374)
+
+### Changed
+
+- `Secp256k1EcdsaMultisig.assertApprovals` verifies through `Ecdsa.assertSecp256k1EcdsaLowS`, which keeps the guard's rows out of it and changes its failure texts: `Ecdsa: invalid signature` for a signature that does not verify and `Ecdsa: high-s signature` for a high-s one, both formerly `Secp256k1EcdsaMultisig: invalid signature`. `NativeShieldedTokenIssuer` and `NativeShieldedStatelessTreasury` fail with the same texts (#1374)
+
 ### Fixed
 
 - `ElGamal.rerandomize` rejects a result whose `c1` is the identity point with `ElGamal: identity c1`, so fresh randomness cannot cancel the input's mask (#1374)
-- `Ecdsa.secp256k1EcdsaVerifyLowS` returns `false` for a zero `r` or `s` and for inputs whose verification point is the identity, instead of failing the circuit. It grows from 50,859 rows (k=16) to 86,534 (k=17), and a circuit that verifies signatures pays the difference once per signature (#1374)
+- `Ecdsa.secp256k1EcdsaVerifyLowS` returns `false` for a zero `r` or `s` and for inputs whose verification point is the identity, instead of failing the circuit. It grows from 50,859 rows (k=16) to 86,534 (k=17), which a caller pays once per signature it verifies through this circuit (#1374)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

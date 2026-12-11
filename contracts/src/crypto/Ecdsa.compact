@@ -86,6 +86,37 @@ module Ecdsa {
   }
 
   /**
+   * @description Asserts `sig` is a valid low-s signature over `msgHash` under
+   * `pk`: the low-s check plus the unguarded standard-library verify. A caller
+   * that needs a Boolean uses `secp256k1EcdsaVerifyLowS`.
+   *
+   * @notice A zero `sig.s`, a verification point at the identity
+   * (`z*G + r*pk = O`, with `z` the digest as a scalar) and an identity `pk`
+   * fail the circuit inside the standard library's `secp256k1EcdsaVerify`,
+   * under its own message.
+   *
+   * @constraints k=16, rows=50838
+   *
+   * Requirements:
+   *
+   * - `sig.s` must satisfy `s <= n / 2`.
+   * - `sig` must verify over `msgHash` under `pk`.
+   *
+   * @param {Bytes<32>} msgHash - The digest that was signed.
+   * @param {Secp256k1EcdsaSignature} sig - The signature over `msgHash`.
+   * @param {Secp256k1Point} pk - The signer's public key.
+   * @returns {[]} Empty tuple.
+   */
+  export pure circuit assertSecp256k1EcdsaLowS(
+    msgHash: Bytes<32>,
+    sig: Secp256k1EcdsaSignature,
+    pk: Secp256k1Point
+  ): [] {
+    assertLowS(sig);
+    assert(secp256k1EcdsaVerify(msgHash, sig, pk), "Ecdsa: invalid signature");
+  }
+
+  /**
    * @description Verifies `sig` over `msgHash` under `pk`, accepting only the
    * low-s encoding. Reports the result instead of asserting, so a caller can
    * fold it into a count or a threshold. Returns false, without failing the

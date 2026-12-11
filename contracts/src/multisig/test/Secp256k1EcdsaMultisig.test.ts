@@ -196,7 +196,7 @@ describe('Secp256k1EcdsaMultisig', () => {
           [S1.publicKey, S2.publicKey, S3.publicKey],
           [sign(S1, DIGEST), sign(S2, DIGEST), sign(S3, OTHER_DIGEST)],
         ),
-      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+      ).rejects.toThrow('Ecdsa: invalid signature');
     });
   });
 
@@ -340,7 +340,7 @@ describe('Secp256k1EcdsaMultisig', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, DIGEST), sign(S3, DIGEST)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a signature over a different digest', async () => {
@@ -350,7 +350,7 @@ describe('Secp256k1EcdsaMultisig', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, DIGEST), sign(S2, OTHER_DIGEST)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a high-s signature', async () => {
@@ -362,7 +362,7 @@ describe('Secp256k1EcdsaMultisig', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, DIGEST), highSTwin(sign(S2, DIGEST))],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: high-s signature');
       });
     });
 

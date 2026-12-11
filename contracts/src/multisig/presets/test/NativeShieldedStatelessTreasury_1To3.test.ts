@@ -150,7 +150,7 @@ describe('NativeShieldedStatelessTreasury 1-of-3', () => {
           [S1.publicKey],
           [sign(S1, wrongDigest)],
         ),
-      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+      ).rejects.toThrow('Ecdsa: invalid signature');
     });
   });
 });

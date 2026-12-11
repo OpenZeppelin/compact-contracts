@@ -64,6 +64,18 @@ export class EcdsaSimulator extends EcdsaSimulatorBase {
   }
 
   /**
+   * @description Asserts `sig` is a valid low-s signature over `msgHash`
+   * under `pk`. Throws otherwise.
+   */
+  public assertSecp256k1EcdsaLowS(
+    msgHash: Uint8Array,
+    sig: EcdsaSignature,
+    pk: Secp256k1Point,
+  ): Promise<[]> {
+    return this.circuits.impure.assertSecp256k1EcdsaLowS(msgHash, sig, pk);
+  }
+
+  /**
    * @description Verifies `sig` over `msgHash` under `pk` and rejects the
    * high-s encoding. Returns false rather than throwing.
    */

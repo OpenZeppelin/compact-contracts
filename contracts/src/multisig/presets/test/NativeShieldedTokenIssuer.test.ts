@@ -228,8 +228,8 @@ describe('NativeShieldedTokenIssuer', () => {
   describe('constructor', () => {
     // The constructor derives the domain separator from hand-counted string
     // literals (`pad(25, "…")`). A miscount there fails every signature with
-    // "invalid signature", which points at the signature rather than at the
-    // length. Asserting the deployed separator against ethers localises it.
+    // `Ecdsa: invalid signature`, which points at the signature rather than at
+    // the length. Asserting the deployed separator against ethers localises it.
     it('should derive a domain separator matching ethers', async () => {
       multisig = await freshMultisig();
 
@@ -467,7 +467,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S3, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a signature over a different digest', async () => {
@@ -480,7 +480,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, wrongDigest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       describe('parameter binding', () => {
@@ -494,7 +494,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a signature bound to a different recipient', async () => {
@@ -510,7 +510,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a mint signature replayed as a mint-to-self', async () => {
@@ -522,7 +522,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a mint-to-self signature replayed as a mint', async () => {
@@ -535,7 +535,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a burn signature replayed as a mint', async () => {
@@ -548,7 +548,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a mint signature replayed as a burn', async () => {
@@ -563,7 +563,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a mint signature replayed as a burn-from-self', async () => {
@@ -577,7 +577,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a burn signature replayed as a burn-from-self', async () => {
@@ -591,7 +591,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
 
         it('should reject a burn-from-self signature replayed as a burn', async () => {
@@ -609,7 +609,7 @@ describe('NativeShieldedTokenIssuer', () => {
               [S1.publicKey, S2.publicKey],
               [sign(S1, digest), sign(S2, digest)],
             ),
-          ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+          ).rejects.toThrow('Ecdsa: invalid signature');
         });
       });
 
@@ -721,7 +721,7 @@ describe('NativeShieldedTokenIssuer', () => {
           );
 
           await expect(mintWith(structHash)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -737,7 +737,7 @@ describe('NativeShieldedTokenIssuer', () => {
           );
 
           await expect(mintWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -753,7 +753,7 @@ describe('NativeShieldedTokenIssuer', () => {
           );
 
           await expect(mintWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -775,7 +775,7 @@ describe('NativeShieldedTokenIssuer', () => {
           );
 
           await expect(mintWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
 
@@ -809,7 +809,7 @@ describe('NativeShieldedTokenIssuer', () => {
           );
 
           await expect(mintWith(digest)).rejects.toThrow(
-            'Secp256k1EcdsaMultisig: invalid signature',
+            'Ecdsa: invalid signature',
           );
         });
       });
@@ -825,7 +825,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), highSTwin(sign(S2, digest))],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: high-s signature');
       });
 
       it('should increment nonce after mint', async () => {
@@ -855,7 +855,7 @@ describe('NativeShieldedTokenIssuer', () => {
         expect(await multisig.getNonce()).toEqual(1n);
         await expect(
           multisig.mint(100n, USER_RECIPIENT, pubkeys, sigs),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
 
@@ -927,7 +927,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
 
@@ -1057,7 +1057,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('rejects a signature bound to a different amount', async () => {
@@ -1071,7 +1071,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('rejects an amount matching the approved one only in its low 64 bits', async () => {
@@ -1085,7 +1085,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('rejects a duplicate signer', async () => {
@@ -1291,7 +1291,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a same-value coin with a different nonce', async () => {
@@ -1312,7 +1312,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a coin whose value differs from the approved one', async () => {
@@ -1328,7 +1328,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('rejects an amount matching the approved one only in its low 64 bits', async () => {
@@ -1342,7 +1342,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject duplicate signer', async () => {
@@ -1381,7 +1381,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S3, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a signature bound to a different amount', async () => {
@@ -1394,7 +1394,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject wrong token color', async () => {
@@ -1557,7 +1557,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
 
@@ -1588,7 +1588,7 @@ describe('NativeShieldedTokenIssuer', () => {
 
         await expect(
           instance2.mint(100n, USER_RECIPIENT, pubkeys, sigs),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a mint-to-self signature bound to another instance', async () => {
@@ -1612,7 +1612,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a burn signature bound to another instance', async () => {
@@ -1641,7 +1641,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
 
       it('should reject a burn-from-self signature bound to another instance', async () => {
@@ -1669,7 +1669,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+        ).rejects.toThrow('Ecdsa: invalid signature');
       });
     });
   });
