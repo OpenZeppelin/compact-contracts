@@ -1,19 +1,26 @@
-import type { Secp256k1Point } from '@midnight-ntwrk/compact-runtime';
+import type {
+  JubjubPoint,
+  Secp256k1Point,
+} from '@midnight-ntwrk/compact-runtime';
 import {
   createSimulator,
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import type { EcdsaSignature } from '#test-utils/fixtures/ecdsa.js';
 import {
+  type NativeShieldedStatelessTreasury_EncryptedDeposit as EncryptedDeposit,
   type Ledger,
   ledger,
   Contract as MockNativeShieldedStatelessTreasury_2To3,
   pureCircuits,
+  type NativeShieldedStatelessTreasury_RecoveredDeposit as RecoveredDeposit,
 } from '../../../../../artifacts/multisig/presets/test/mocks/MockNativeShieldedStatelessTreasury_2To3/contract/index.js';
 import {
   EmptyPrivateState,
   emptyWitnesses,
 } from '../../../test/EmptyWitnesses.js';
+
+export type { EncryptedDeposit, RecoveredDeposit };
 
 type Recipient = { kind: number; address: Uint8Array };
 type ShieldedCoinInfo = { nonce: Uint8Array; color: Uint8Array; value: bigint };
@@ -31,6 +38,7 @@ type ShieldedSendResult = {
 type NativeShieldedStatelessTreasuryArgs = readonly [
   instanceSalt: Uint8Array,
   signerCommitments: Uint8Array[],
+  depositKey: JubjubPoint,
   isInit: boolean,
 ];
 
@@ -44,9 +52,10 @@ const NativeShieldedStatelessTreasury_2To3SimulatorBase = createSimulator<
   contractFactory: (witnesses) =>
     new MockNativeShieldedStatelessTreasury_2To3<EmptyPrivateState>(witnesses),
   defaultPrivateState: () => EmptyPrivateState,
-  contractArgs: (instanceSalt, signerCommitments, isInit) => [
+  contractArgs: (instanceSalt, signerCommitments, depositKey, isInit) => [
     instanceSalt,
     signerCommitments,
+    depositKey,
     isInit,
   ],
   ledgerExtractor: (state) => ledger(state),
@@ -58,6 +67,7 @@ export class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShielde
   static async create(
     instanceSalt: Uint8Array,
     signerCommitments: Uint8Array[],
+    depositKey: JubjubPoint,
     isInit: boolean,
     options: SimulatorOptions<
       EmptyPrivateState,
@@ -66,7 +76,7 @@ export class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShielde
   ): Promise<NativeShieldedStatelessTreasury_2To3Simulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
     return super.create(
-      [instanceSalt, signerCommitments, isInit],
+      [instanceSalt, signerCommitments, depositKey, isInit],
       options,
     ) as Promise<NativeShieldedStatelessTreasury_2To3Simulator>;
   }
@@ -78,18 +88,41 @@ export class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShielde
     return pureCircuits._calculateSignerId(pk, salt);
   }
 
-  public deposit(coin: ShieldedCoinInfo): Promise<[]> {
-    return this.circuits.impure.deposit(coin);
+  public static readDeposit(
+    entry: EncryptedDeposit,
+    depositScalar: bigint,
+  ): RecoveredDeposit {
+    return pureCircuits.readDeposit(entry, depositScalar);
+  }
+
+  public deposit(coin: ShieldedCoinInfo, secretSeed: Uint8Array): Promise<[]> {
+    return this.circuits.impure.deposit(coin, secretSeed);
   }
 
   public execute(
     to: Recipient,
     amount: bigint,
+    deadline: bigint,
     coin: QualifiedShieldedCoinInfo,
     pubkeys: Secp256k1Point[],
     signatures: EcdsaSignature[],
   ): Promise<ShieldedSendResult> {
-    return this.circuits.impure.execute(to, amount, coin, pubkeys, signatures);
+    return this.circuits.impure.execute(
+      to,
+      amount,
+      deadline,
+      coin,
+      pubkeys,
+      signatures,
+    );
+  }
+
+  public rotateEpoch(
+    newEpoch: Uint8Array,
+    pubkeys: Secp256k1Point[],
+    signatures: EcdsaSignature[],
+  ): Promise<[]> {
+    return this.circuits.impure.rotateEpoch(newEpoch, pubkeys, signatures);
   }
 
   public getNonce(): Promise<bigint> {
@@ -110,5 +143,10 @@ export class NativeShieldedStatelessTreasury_2To3Simulator extends NativeShielde
 
   public getLedger(): Promise<Ledger> {
     return this.getPublicState();
+  }
+
+  /** `_deposits`, newest first. */
+  public async getDeposits(): Promise<EncryptedDeposit[]> {
+    return [...(await this.getPublicState())._deposits];
   }
 }

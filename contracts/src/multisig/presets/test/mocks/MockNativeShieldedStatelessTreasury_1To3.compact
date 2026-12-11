@@ -13,12 +13,20 @@ import "../../NativeShieldedStatelessTreasury"<1> prefix NativeShieldedStateless
 
 export { ZswapCoinPublicKey, ContractAddress, Either, Maybe };
 export { ShieldedCoinInfo, QualifiedShieldedCoinInfo, ShieldedSendResult };
+export { NativeShieldedStatelessTreasury_EncryptedDeposit, NativeShieldedStatelessTreasury_RecoveredDeposit };
+
+import { _nonce, _epoch, _rotations, _deposits } from "../../NativeShieldedStatelessTreasury"<1>;
+export { _nonce, _epoch, _rotations, _deposits };
 
 /**
  * @description Three signers at threshold 1, `execute` at width 1.
  */
-constructor(instanceSalt: Bytes<32>, signerCommitments: Vector<3, Bytes<32>>) {
-  NativeShieldedStatelessTreasury_initialize<3>(instanceSalt, signerCommitments);
+constructor(
+  instanceSalt: Bytes<32>,
+  signerCommitments: Vector<3, Bytes<32>>,
+  depositKey: JubjubPoint
+) {
+  NativeShieldedStatelessTreasury_initialize<3>(instanceSalt, signerCommitments, depositKey);
 }
 
 export pure circuit _calculateSignerId(
@@ -28,18 +36,34 @@ export pure circuit _calculateSignerId(
   return NativeShieldedStatelessTreasury__calculateSignerId(pk, salt);
 }
 
-export circuit deposit(coin: ShieldedCoinInfo): [] {
-  return NativeShieldedStatelessTreasury_deposit(coin);
+export circuit deposit(coin: ShieldedCoinInfo, secretSeed: Bytes<32>): [] {
+  return NativeShieldedStatelessTreasury_deposit(coin, secretSeed);
+}
+
+export pure circuit readDeposit(
+  entry: NativeShieldedStatelessTreasury_EncryptedDeposit,
+  depositScalar: JubjubScalar
+): NativeShieldedStatelessTreasury_RecoveredDeposit {
+  return NativeShieldedStatelessTreasury_readDeposit(entry, depositScalar);
 }
 
 export circuit execute(
   to: NativeShieldedStatelessTreasury_Recipient,
   amount: Uint<128>,
+  deadline: Uint<64>,
   coin: QualifiedShieldedCoinInfo,
   pubkeys: Vector<1, Secp256k1Point>,
   signatures: Vector<1, Secp256k1EcdsaSignature>
 ): ShieldedSendResult {
-  return NativeShieldedStatelessTreasury_execute(to, amount, coin, pubkeys, signatures);
+  return NativeShieldedStatelessTreasury_execute(to, amount, deadline, coin, pubkeys, signatures);
+}
+
+export circuit rotateEpoch(
+  newEpoch: Bytes<32>,
+  pubkeys: Vector<1, Secp256k1Point>,
+  signatures: Vector<1, Secp256k1EcdsaSignature>
+): [] {
+  return NativeShieldedStatelessTreasury_rotateEpoch(newEpoch, pubkeys, signatures);
 }
 
 export circuit getNonce(): Uint<64> {
@@ -52,4 +76,8 @@ export circuit getSignerCount(): Uint<8> {
 
 export circuit getThreshold(): Uint<8> {
   return NativeShieldedStatelessTreasury_getThreshold();
+}
+
+export circuit isSigner(commitment: Bytes<32>): Boolean {
+  return NativeShieldedStatelessTreasury_isSigner(commitment);
 }

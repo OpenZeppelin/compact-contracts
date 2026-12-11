@@ -4,7 +4,6 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as composed } from '../../../../artifacts/integration/ConfidentialNoteFungibleTokenAllowlisted/contract/index.js';
-import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';
 import { NOTE_SALT } from '../../../../src/token/presets/test/witnesses/CustodialConfidentialNoteFungibleTokenWitnesses.js';
 import {
   ConfidentialNoteFungibleTokenAllowlistedSimulator,
@@ -69,7 +68,11 @@ const ZERO_PATH: MerkleTreePathEntry[] = Array.from({ length: 32 }, () => ({
 describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenAllowlisted: leafOf',
   () => {
-    it('should agree between the standalone and the composed mock', () => {
+    it('should agree between the standalone and the composed mock', async () => {
+      // Live builds only the integration slice, which has no standalone mock.
+      const { pureCircuits: allowlist } = await import(
+        '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js'
+      );
       for (const account of [keyAccount('A'), contractAccount('A')]) {
         expect(composed.leafOf(account)).toStrictEqual(
           allowlist.leafOf(account),

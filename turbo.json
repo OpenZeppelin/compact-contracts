@@ -64,13 +64,6 @@
       "outputLogs": "new-only",
       "outputs": ["artifacts/access/**"]
     },
-    "compile:archive": {
-      "dependsOn": ["^build", "compile:utils"],
-      "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": ["src/archive/**/*.compact", "src/utils/**/*.compact"],
-      "outputLogs": "new-only",
-      "outputs": ["artifacts/archive/**"]
-    },
     "compile:multisig": {
       "dependsOn": ["^build", "compile:utils", "compile:crypto"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
@@ -111,11 +104,7 @@
     "compile:integration": {
       "dependsOn": ["^build"],
       "env": ["COMPACT_HOME", "SKIP_ZK"],
-      "inputs": [
-        "test/integration/**/*.compact",
-        "src/**/*.compact",
-        "!src/archive/**"
-      ],
+      "inputs": ["test/integration/**/*.compact", "src/**/*.compact"],
       "outputLogs": "new-only",
       "outputs": ["artifacts/integration/**"]
     },
