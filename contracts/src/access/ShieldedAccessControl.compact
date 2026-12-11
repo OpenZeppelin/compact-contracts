@@ -163,8 +163,9 @@ pragma language_version >= 0.28.0;
  *   without the `accountCommitment`. Granted nullifiers and their roles are public ledger state, so
  *   grants made by a compromised admin can be found and revoked.
  * - The same power lets a compromised admin of a role revoke every other holder of it, default admins
- *   included. A contract whose recovery must survive that wraps {_revokeRoleByNullifier} under a
- *   separate authority.
+ *   included. For a self-administered role such as `DEFAULT_ADMIN_ROLE`, the revocation that lands
+ *   first decides. A deployment should put the recovery of a self-administered role under a separate
+ *   authority that wraps {_revokeRoleByNullifier}.
  * - A `(role, accountCommitment)` pairing can only be revoked after it was granted, so the nullifier
  *   set holds at most one entry per granted pairing.
  * - The Merkle tree capacity of 2^20 leaf slots is a permanent, irrecoverable resource.
