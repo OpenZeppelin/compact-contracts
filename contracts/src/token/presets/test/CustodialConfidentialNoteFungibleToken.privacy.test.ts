@@ -473,7 +473,7 @@ const accessesOf = (transcript: Op<AlignedValue>[], cell: string): string[][] =>
     ];
   });
 
-/** Indices of the mock's slots, as published. The ledger nests in two groups. */
+/** Indices of the mock's slots, as published. */
 const CELL_INDICES = [
   '',
   '01',

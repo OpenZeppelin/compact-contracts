@@ -102,8 +102,9 @@ const REVISIONS_SLOT = {
 };
 
 /**
- * The composition appends two slots after the core's seven. A client reads
- * the list by those indices, so the core's layout is re-pinned here in full.
+ * The composition appends the allowlist's slots after the core's. A client
+ * reads the list by those indices, so the core's layout is re-pinned here in
+ * full.
  */
 describe.skipIf(isLiveBackend())(
   'ConfidentialNoteFungibleTokenAllowlisted compatibility: composed surface',
