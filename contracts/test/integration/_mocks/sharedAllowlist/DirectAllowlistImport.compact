@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. Every list edit is ungated. DO NOT deploy
+// or use this contract in any production application.
+
+// Imports `AllowlistPrivate<32>` itself and composes PolicyA, which imports it
+// at the same depth from this directory. The `allowlistStateSharing` spec pins
+// that the contract file's import holds its own list.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+import "../../../../src/security/AllowlistPrivate"<32> prefix Direct_;
+import "./PolicyA" prefix A_;
+
+export { ContractAddress, Either };
+
+export circuit allowDirect(account: Either<Bytes<32>, ContractAddress>): [] {
+  Direct__allow(account);
+}
+
+export circuit allowA(account: Either<Bytes<32>, ContractAddress>): [] {
+  A_allowA(account);
+}

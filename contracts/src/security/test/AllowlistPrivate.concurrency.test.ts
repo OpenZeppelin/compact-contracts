@@ -8,14 +8,16 @@
  * What each operation pins:
  *
  *   `assertAllowed`   "its root is in `_allowed`'s history"
- *   `_allow`          "the leaf is not in `_members`"
- *   `_disallow`       "its root is in `_allowed`'s history", then resets the
- *                     history to the current root
+ *   `_allow`          "the leaf is not in `_members`", then the leaf's
+ *                     revision
+ *   `_disallow`       "its root is in `_allowed`'s history", then the leaf's
+ *                     revision, and resets the history to the current root
  *
  * Inserts pin nothing, and a removal leaves no earlier root in history. So a
  * removal fails every in-flight `assertAllowed` and `_disallow`, two `_allow`
- * of one account conflict, and nothing else does. Every verdict is asserted
- * against {@link predict}, the model above; a disagreement is a finding.
+ * of one account conflict, and nothing else in the matrix does. Every verdict
+ * is asserted against {@link predict}, the model above; a disagreement is a
+ * finding. The cases after the matrix move one account's revision.
  */
 
 import type {
@@ -135,6 +137,22 @@ const MATRIX: readonly MatrixCase[] = OPERATIONS.flatMap((first) =>
     }),
   ),
 );
+
+/**
+ * The replay's rejection text for each conflict. It carries the expected and
+ * actual value of the pinned read and names no cell or key.
+ */
+const REASON = {
+  /** A `_members` or `_revisions` membership read: false at build, true at replay. */
+  becameMember:
+    'mismatch between expected (<[-]: b1>) and actual (<[01]: b1>) read',
+  /** The `_revisions` lookup: 2 at build, 4 at replay. */
+  revisionMoved:
+    'mismatch between expected (<[02]: b8>) and actual (<[04]: b8>) read',
+  /** The root-history read: true at build, false at replay. */
+  rootReset:
+    'mismatch between expected (<[01]: b1>) and actual (<[-]: b1>) read',
+} as const;
 
 describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
   let harness: ConcurrencyHarness;
@@ -256,11 +274,8 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
     }
   });
 
-  // The duplicate pins only "the leaf is not in `_members`", which the
-  // removal makes true again.
-  it('should let an _allow rejected while the account is listed land after its _disallow', async () => {
-    const account = CANDIDATES[0];
-    const leaf = allowlist.leafOf(account);
+  /** Lands one `_allow` of `account` and holds a duplicate built beside it. */
+  const holdDuplicateAllow = async (account: Identifier) => {
     const snapshot = await harness.snapshot();
     const first = await harness.build(
       await callFor('_allow', account),
@@ -271,16 +286,95 @@ describe.skipIf(isLiveBackend())('AllowlistPrivate: concurrency', () => {
       snapshot,
     );
     await harness.land(first);
+    return duplicate;
+  };
 
-    expect((await harness.attempt(duplicate)).outcome).toBe('rejected');
+  const revisionOf = async (account: Identifier): Promise<bigint> => {
+    const revisions = (await view()).AllowlistPrivate__revisions;
+    const leaf = allowlist.leafOf(account);
+    return revisions.member(leaf) ? revisions.lookup(leaf) : 0n;
+  };
+
+  it('should keep a duplicate _allow rejected after its account is removed', async () => {
+    const account = CANDIDATES[0];
+    const leaf = allowlist.leafOf(account);
+    const duplicate = await holdDuplicateAllow(account);
+
+    const listed = await harness.attempt(duplicate);
+    await harness.apply(await callFor('_disallow', account));
+    const removed = await harness.attempt(duplicate);
+
+    // Listed: the `_members` read. Removed: that read matches again, and the
+    // `_revisions.member` read fails.
+    expect(listed).toStrictEqual({
+      outcome: 'rejected',
+      reason: REASON.becameMember,
+    });
+    expect(removed).toStrictEqual({
+      outcome: 'rejected',
+      reason: REASON.becameMember,
+    });
+    const state = await view();
+    expect(state.AllowlistPrivate__members.member(leaf)).toBe(false);
+    expect(await pathOf(account)).toBeUndefined();
+    expect(await revisionOf(account)).toBe(2n);
+  });
+
+  it('should keep a duplicate _allow rejected after a removal of an account allowed before', async () => {
+    const account = CANDIDATES[0];
+    await harness.apply(await callFor('_allow', account));
+    await harness.apply(await callFor('_disallow', account));
+    const duplicate = await holdDuplicateAllow(account);
 
     await harness.apply(await callFor('_disallow', account));
-    expect((await view()).AllowlistPrivate__members.member(leaf)).toBe(false);
+    const outcome = await harness.attempt(duplicate);
 
-    expect(await harness.attempt(duplicate)).toStrictEqual({
-      outcome: 'landed',
+    expect(outcome).toStrictEqual({
+      outcome: 'rejected',
+      reason: REASON.revisionMoved,
     });
-    expect((await view()).AllowlistPrivate__members.member(leaf)).toBe(true);
+    expect(await pathOf(account)).toBeUndefined();
+    expect(await revisionOf(account)).toBe(4n);
+  });
+
+  it('should let an _allow built after the removal list the account again', async () => {
+    const account = CANDIDATES[0];
+    const duplicate = await holdDuplicateAllow(account);
+    await harness.apply(await callFor('_disallow', account));
+
+    expect((await harness.attempt(duplicate)).outcome).toBe('rejected');
+    await harness.apply(await callFor('_allow', account));
+
+    expect(
+      (await view()).AllowlistPrivate__members.member(
+        allowlist.leafOf(account),
+      ),
+    ).toBe(true);
     expect(slotOf((await pathOf(account)) ?? [])).toBe(5n);
+    expect(await revisionOf(account)).toBe(3n);
+  });
+
+  // The root read fails first: the removal reset the history.
+  it('should not let a _disallow built before a removal and re-addition of its account land', async () => {
+    const account = MEMBERS[2];
+    const held = await harness.build(
+      await callFor('_disallow', account),
+      await harness.snapshot(),
+    );
+    await harness.apply(await callFor('_disallow', account));
+    await harness.apply(await callFor('_allow', account));
+
+    const outcome = await harness.attempt(held);
+
+    expect(outcome).toStrictEqual({
+      outcome: 'rejected',
+      reason: REASON.rootReset,
+    });
+    expect(
+      (await view()).AllowlistPrivate__members.member(
+        allowlist.leafOf(account),
+      ),
+    ).toBe(true);
+    expect(await revisionOf(account)).toBe(3n);
   });
 });

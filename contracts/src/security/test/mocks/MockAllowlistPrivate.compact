@@ -9,7 +9,11 @@ import "../../AllowlistPrivate"<32> prefix AllowlistPrivate_;
 
 export { ContractAddress, Either };
 
-export { AllowlistPrivate__allowed, AllowlistPrivate__members };
+export {
+  AllowlistPrivate__allowed,
+  AllowlistPrivate__members,
+  AllowlistPrivate__revisions,
+};
 
 export circuit assertAllowed(
   account: Either<Bytes<32>, ContractAddress>,
