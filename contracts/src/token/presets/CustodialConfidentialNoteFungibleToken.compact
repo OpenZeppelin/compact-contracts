@@ -75,9 +75,9 @@ pragma language_version >= 0.28.0;
  * @notice Privacy:
  * - Public, as state: both salts, the owner id, the token metadata, the core's
  *   commitment tree, nullifier set and issued-nonce set, the allowlist tree,
- *   the live-leaf set, the blocked set, the auditor keys with the records
- *   written to each, the delivery feed, and the three revisions
- *   `_blockRevisions`, `_auditorRevision` and `_ownerRevision`.
+ *   the live-leaf set, the allowlist leaf revisions, the blocked set, the
+ *   auditor keys with the records written to each, the delivery feed, and the
+ *   revisions `_blockRevisions`, `_auditorRevision` and `_ownerRevision`.
  * - Public, per tx: the entry point. The core adds one nullifier per note
  *   spent, one tag and one leaf per note created, and the root a spend proves
  *   against.
@@ -85,8 +85,10 @@ pragma language_version >= 0.28.0;
  *   and `seize`, two per `transfer`. An entry carries no owner, key, value or
  *   nonce in the clear.
  * - Each allowlist check publishes one root: one per `mint`, `burn` and
- *   `seize`, two per `transfer`. `transfer` and `burn` read the blocked set
- *   under the nullifier the spend publishes anyway.
+ *   `seize`, two per `transfer`. A root shows the list as it was when the path
+ *   was built, so a check against an old or small list narrows who acted.
+ *   `transfer` and `burn` read the blocked set under the nullifier the spend
+ *   publishes anyway.
  * - `allow` publishes the account's leaf. Leaves are unsalted, so whoever
  *   holds a candidate account can test whether it is listed.
  * - `block` publishes the nullifier, so a later spend attempt of that note
@@ -164,7 +166,9 @@ pragma language_version >= 0.28.0;
  *   SAME note conflict.
  * - One `disallow` resets the allowlist root history, so it aborts every
  *   in-flight `mint`, `transfer`, `burn` and `seize`, whichever account it
- *   removes. `allow` aborts none.
+ *   removes. `allow` aborts none of them.
+ * - `allow` and `disallow` read and advance the account's allowlist revision,
+ *   so a held `allow` never lands after a later `disallow` of that account.
  * - `removeAuditor` aborts every in-flight `mint`, `transfer`, `burn` and
  *   `seize` that passes the removed key, unless `addAuditor` registers it
  *   again before the call lands: its record then joins the new, empty list.
@@ -223,7 +227,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   import { Note, _commitments, _nullifiers, _issuedNonces, _name, _symbol, _decimals }
     from "../ConfidentialNoteFungibleToken"<depth, Either<Bytes<32>, ContractAddress>>;
   import { _owner, _isInitialized } from "../../access/Ownable";
-  import { _allowed, _members } from "../../security/AllowlistPrivate"<depth>;
+  import { _allowed, _members, _revisions } from "../../security/AllowlistPrivate"<depth>;
   import { _blocked } from "../../security/Blocklist";
   import { AuditRecord, RecoveredRecord, _auditTrails }
     from "../extensions/ConfidentialNoteFungibleTokenAudit";
@@ -237,7 +241,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
   // `Ownable`'s here.
   export { Note, _commitments, _nullifiers, _issuedNonces, _name, _symbol, _decimals };
   export { _owner, _isInitialized };
-  export { _allowed, _members, _blocked };
+  export { _allowed, _members, _revisions, _blocked };
   export { AuditRecord, RecoveredRecord, _auditTrails };
   export { Delivery, RecoveredNote, _deliveries };
 
@@ -586,7 +590,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Adds `account` to the allowlist, so it can receive, transfer
    * and burn notes.
    *
-   * @constraints k=14, rows=9907
+   * @constraints k=14, rows=9984
    *
    * Requirements:
    *
@@ -609,7 +613,7 @@ module CustodialConfidentialNoteFungibleToken<#depth> {
    * @description Removes `account` from the allowlist. Its notes stay in the
    * tree, and only `seize` moves them until `allow` lists it again.
    *
-   * @constraints k=14, rows=13399
+   * @constraints k=14, rows=13476
    *
    * Requirements:
    *

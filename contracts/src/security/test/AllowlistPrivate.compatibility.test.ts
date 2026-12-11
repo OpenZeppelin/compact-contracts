@@ -160,6 +160,13 @@ const SET_SLOT = {
   type: { 'type-name': 'Bytes', length: 32 },
 };
 
+// JSON numbers, so `2^64 - 1` reads back rounded to `2^64`.
+const REVISIONS_SLOT = {
+  storage: 'Map',
+  key: { 'type-name': 'Bytes', length: 32 },
+  value: { 'type-name': 'Uint', maxval: Number((1n << 64n) - 1n) },
+};
+
 describe('AllowlistPrivate compatibility: published surface', () => {
   const contractInfo = () =>
     readContractInfo('security/test/mocks/MockAllowlistPrivate');
@@ -168,6 +175,7 @@ describe('AllowlistPrivate compatibility: published surface', () => {
     expect(ledgerSlots(contractInfo())).toStrictEqual([
       { name: '_allowed', index: 0, exported: true, ...TREE_SLOT },
       { name: '_members', index: 1, exported: true, ...SET_SLOT },
+      { name: '_revisions', index: 2, exported: true, ...REVISIONS_SLOT },
     ]);
   });
 
@@ -211,6 +219,7 @@ describe('AllowlistPrivate compatibility: published surface', () => {
     const declared: Exhaustive<NameOf<Ledger>> = {
       AllowlistPrivate__allowed: true,
       AllowlistPrivate__members: true,
+      AllowlistPrivate__revisions: true,
     };
 
     expect(exported.sort()).toStrictEqual(Object.keys(declared).sort());

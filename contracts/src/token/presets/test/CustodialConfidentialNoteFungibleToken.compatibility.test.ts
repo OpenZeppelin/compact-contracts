@@ -313,11 +313,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
 
   /**
    * `index` is the slot a client reads and `exported` whether it can. Asserted
-   * whole, so an added or removed slot fails too. The preset's salts and
-   * revisions come first, then the core's seven slots, `Ownable`'s two,
-   * `AllowlistPrivate`'s two, `Blocklist`'s one, the audit module's one and the
-   * delivery module's one. Nineteen slots nest: the first four in group 0, the
-   * rest in group 1.
+   * whole, so an added or removed slot fails too.
    */
   it('should keep the pinned ledger layout', () => {
     expect(ledgerSlots(mock)).toStrictEqual([
@@ -352,14 +348,14 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_ownerRevision',
-        index: [1, 0],
+        index: [0, 4],
         exported: true,
         storage: 'Cell',
         type: UINT_64,
       },
       {
         name: '_commitments',
-        index: [1, 1],
+        index: [1, 0],
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -367,63 +363,63 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_nullifiers',
-        index: [1, 2],
+        index: [1, 1],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_issuedNonces',
-        index: [1, 3],
+        index: [1, 2],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
       },
       {
         name: '_isInitialized',
-        index: [1, 4],
+        index: [1, 3],
         exported: false,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_name',
-        index: [1, 5],
+        index: [1, 4],
         exported: true,
         storage: 'Cell',
         type: STRING,
       },
       {
         name: '_symbol',
-        index: [1, 6],
+        index: [1, 5],
         exported: true,
         storage: 'Cell',
         type: STRING,
       },
       {
         name: '_decimals',
-        index: [1, 7],
+        index: [1, 6],
         exported: true,
         storage: 'Cell',
         type: UINT_8,
       },
       {
         name: '_isInitialized',
-        index: [1, 8],
+        index: [1, 7],
         exported: true,
         storage: 'Cell',
         type: BOOLEAN,
       },
       {
         name: '_owner',
-        index: [1, 9],
+        index: [1, 8],
         exported: true,
         storage: 'Cell',
         type: ACCOUNT,
       },
       {
         name: '_allowed',
-        index: [1, 10],
+        index: [1, 9],
         exported: true,
         storage: 'HistoricMerkleTree',
         depth: 32,
@@ -431,10 +427,18 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       },
       {
         name: '_members',
-        index: [1, 11],
+        index: [1, 10],
         exported: true,
         storage: 'Set',
         type: BYTES_32,
+      },
+      {
+        name: '_revisions',
+        index: [1, 11],
+        exported: true,
+        storage: 'Map',
+        key: BYTES_32,
+        value: UINT_64,
       },
       {
         name: '_blocked',
@@ -754,6 +758,7 @@ describe('CustodialConfidentialNoteFungibleToken compatibility: published surfac
       Token__nullifiers: true,
       Token__owner: true,
       Token__ownerRevision: true,
+      Token__revisions: true,
       Token__symbol: true,
     };
 

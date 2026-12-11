@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
 - `NativeShieldedTokenIssuer`: `mint` and `mintToSelf` take the coin nonce from `Prf.evaluate` over the submitted signatures instead of `NativeShieldedTokenDerivedNonce`, so a minted coin cannot be rebuilt from public state. Keep the signatures: the pure `_calculateCoinNonce(signatures)` recomputes the nonce. `_derivedNonceCounter` is removed, so the ledger layout changes. Circuit signatures and EIP-712 types are unchanged. At `t = 2`, `mint` grows from k=17 to k=18 (129,404 rows) and `mintToSelf` stays at k=17 (128,655 rows). (#1352)
-- `CustodialConfidentialNoteFungibleToken`: adds the exported fields `_blockRevisions` (per nullifier), `_auditorRevision` and `_ownerRevision`, which `block` and `unblock`, `addAuditor` and `removeAuditor`, and `transferOwnership` each advance by one. The layout changes: `_noteSalt` moves from `[1, 0]` to `[0, 1]`, `_blockRevisions` and `_auditorRevision` take `[0, 2]` and `[0, 3]`, and `_ownerRevision` takes `[1, 0]`. Every other slot keeps its index. Fresh deploys only. (#1338)
+- `CustodialConfidentialNoteFungibleToken`: adds the exported fields `_blockRevisions` (per nullifier), `_auditorRevision` and `_ownerRevision`, which `block` and `unblock`, `addAuditor` and `removeAuditor`, and `transferOwnership` each advance by one. The layout changes: `_noteSalt` moves from `[1, 0]` to `[0, 1]`, and `_blockRevisions`, `_auditorRevision` and `_ownerRevision` take `[0, 2]`, `[0, 3]` and `[0, 4]`. Fresh deploys only. (#1338)
 - `ShieldedAccessControl._grantedRoleNullifiers` is a `Map<RoleNullifier, RoleIdentifier>` holding each granted pairing's role, so the ledger layout changes and `_grantRole` publishes the role beside the nullifier (#1373)
+- `AllowlistPrivate` adds the exported field `_revisions` (per leaf), which `_allow` and `_disallow` read and advance. `CustodialConfidentialNoteFungibleToken` exports it at `[1, 11]`, and `_commitments` through `_members` each move down one index. Fresh deploys only. (#1372)
 
 ### Changed
 
@@ -52,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `UnshieldedTreasury._deposit`: the concurrency warning covers pending deposits of the same color as well as pending sends. (#1352)
 - `CustodialConfidentialNoteFungibleToken`: a proved `block`, `unblock`, `addAuditor`, `removeAuditor` or `transferOwnership` that is held back is rejected once a call on the same revision lands: a `block` or `unblock` of the same note, any `addAuditor` or `removeAuditor`, or any `transferOwnership`. It used to land whenever the values it read matched again, for example after a fresh `block` and `unblock` of the same note, or a handover away and back to the same issuer. (#1338)
 - `FungibleToken._update` writes nothing when `value` is zero, so a zero-value `transfer`, `transferFrom`, `_mint` or `_burn` no longer inserts empty balance entries that invalidate pending transfers (#1373)
+- `AllowlistPrivate`: a proved `_allow` held back while the account is removed no longer lands and relists it (#1372)
+- `AllowlistPrivate`: the notices say an older root narrows the anonymity set and how to retire it, and that modules in one directory importing the list at one depth share it (#1372)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

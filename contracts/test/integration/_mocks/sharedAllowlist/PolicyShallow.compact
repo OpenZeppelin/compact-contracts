@@ -1,0 +1,15 @@
+// TEST-ONLY. A policy module over `AllowlistPrivate<16>`, ungated. Composed
+// beside PolicyA and PolicyB to show that another depth gets its own list.
+pragma language_version >= 0.28.0;
+
+module PolicyShallow {
+  import CompactStandardLibrary;
+  import "../../../../src/security/AllowlistPrivate"<16> prefix AllowlistPrivate_;
+  import { _members } from "../../../../src/security/AllowlistPrivate"<16>;
+
+  export { _members };
+
+  export circuit allowShallow(account: Either<Bytes<32>, ContractAddress>): [] {
+    AllowlistPrivate__allow(account);
+  }
+}

@@ -473,11 +473,7 @@ const accessesOf = (transcript: Op<AlignedValue>[], cell: string): string[][] =>
     ];
   });
 
-/**
- * Indices of the mock's nineteen slots, as published. The ledger nests: group
- * `''` holds the preset's salts and its block and auditor revisions, group
- * `01` the other fifteen.
- */
+/** Indices of the mock's slots, as published. */
 const CELL_INDICES = [
   '',
   '01',
