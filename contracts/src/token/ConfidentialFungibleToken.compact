@@ -254,11 +254,17 @@ pragma language_version >= 0.28.0;
  * ciphertext and credit epoch. So a credit to an account conflicts with
  * another credit to it and with its `sweep`: of two built against the same
  * state, the one that lands second is rejected and must be rebuilt. A credit
- * that lands first also rejects the account's in-flight `clearMemos`. A spend
- * conflicts with neither, since no credit writes `_balances`. The conflict can
- * be produced deliberately: any registered account can credit any other, at
- * value 0 if it holds nothing, for the price of fees. A deployment that relies
- * on an account staying payable should weigh this as an availability property.
+ * that lands first also rejects the account's in-flight `clearMemos`. The
+ * conflict can be produced deliberately: any registered account can credit any
+ * other, at value 0 if it holds nothing, for the price of fees. A deployment
+ * that relies on an account staying payable should weigh this as an
+ * availability property.
+ *
+ * An incoming credit does not conflict with a debit from the recipient
+ * (`transfer`, `_move`, `_burn`, `approve`), since no credit writes
+ * `_balances`. The account's own `sweep` does write `_balances`, so it
+ * conflicts with the account's in-flight debits, in either order. A transfer
+ * also credits its destination, so it conflicts with other credits there.
  *
  * A call can also be rejected with no read in common. Its declared gas is
  * measured against the state it was built on, and a call that lands first can
@@ -1152,8 +1158,10 @@ module ConfidentialFungibleToken {
    * pending amounts from its memos.
    *
    * @notice A credit to the caller that lands first rejects an in-flight
-   * `sweep`, which must be rebuilt against the new pending ciphertext (see
-   * "Concurrency" in the module header).
+   * `sweep`, which must be rebuilt against the new pending ciphertext. A
+   * `sweep` and a debit from the caller also reject each other, since both
+   * read and write the caller's `_balances` (see "Concurrency" in the module
+   * header).
    *
    * Requirements:
    *
