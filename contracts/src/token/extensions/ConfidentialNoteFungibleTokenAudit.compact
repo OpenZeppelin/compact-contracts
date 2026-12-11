@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/extensions/ConfidentialNoteFungibleTokenAudit.compact)
+// OpenZeppelin Compact Contracts v0.5.0-rc.1 (token/extensions/ConfidentialNoteFungibleTokenAudit.compact)
 
 pragma language_version >= 0.28.0;
 

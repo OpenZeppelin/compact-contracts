@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Bytes32.compact)
+// OpenZeppelin Compact Contracts v0.5.0-rc.1 (math/Bytes32.compact)
 
 pragma language_version >= 0.28.0;
 

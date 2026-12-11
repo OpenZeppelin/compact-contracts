@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/examples/NativeShieldedTokenIssuerExample.compact)
+// OpenZeppelin Compact Contracts v0.5.0-rc.1 (multisig/examples/NativeShieldedTokenIssuerExample.compact)
 
 pragma language_version >= 0.28.0;
 

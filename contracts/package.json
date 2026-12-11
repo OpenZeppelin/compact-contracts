@@ -1,6 +1,6 @@
 {
   "name": "@openzeppelin/compact-contracts",
-  "version": "0.5.0-alpha.3",
+  "version": "0.5.0-rc.1",
   "description": "OpenZeppelin Compact contract library",
   "keywords": [
     "openzeppelin",
