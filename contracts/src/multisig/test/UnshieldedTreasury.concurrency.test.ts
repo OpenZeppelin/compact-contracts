@@ -101,6 +101,16 @@ describe.skipIf(isLiveBackend())('UnshieldedTreasury: concurrency', () => {
       expect(await balance(harness, COLOR)).toBe(AMOUNT + 1n);
     });
 
+    it('is rejected by a _send of its color', async () => {
+      const verdict = await race(harness, send(COLOR, SEND), send(COLOR, SEND));
+
+      expect(verdict.outcome).toBe('second-rejected');
+      if (verdict.outcome === 'second-rejected') {
+        expect(verdict.reason).toMatch(PINNED_READ_DIVERGED);
+      }
+      expect(await balance(harness, COLOR)).toBe(AMOUNT - SEND);
+    });
+
     it('survives a zero-value deposit of its color', async () => {
       const verdict = await race(
         harness,
