@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (breaking)
 
-- `ConfidentialFungibleToken`: `EscrowEntry` gains `spenderMemo`, the remaining allowance encrypted to the spender, set by `approve` and refreshed on every spend. The stored layout changes, so fresh deploys only. `transferFrom` and `_burnFrom` grow by about 15k rows each (`transferFrom` 61114 -> 76041, k=16 -> k=17; `_burnFrom` 36716 -> 51672) (#1377)
+- `ConfidentialFungibleToken`: `EscrowEntry` gains `spenderCapMemo`, the approved cap encrypted to the spender by `approve`. The stored layout changes, so fresh deploys only (#1377)
 - `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)

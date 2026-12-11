@@ -109,10 +109,10 @@ pragma language_version >= 0.28.0;
  * most paths a wallet's seed hygiene guards its own amounts, so the incentive
  * and the exposure sit with the same party. The escrow spend path is the
  * exception: `_spendEscrow` expands every random value it uses from the
- * SPENDER's seed, but all four protect the OWNER. Two re-encrypt their escrow
- * and two mask their remaining allowance, one to each party. A spender reusing
- * a seed leaks a counterparty's balance, not their own, and the owner cannot
- * prevent it by rotating their own seed as the leaking call is not theirs.
+ * SPENDER's seed, but all three protect the OWNER. Two re-encrypt their escrow
+ * and the third masks their remaining allowance. A spender reusing a seed leaks
+ * a counterparty's balance, not their own, and the owner cannot prevent it by
+ * rotating their own seed as the leaking call is not theirs.
  *
  * The accidental case is removed by binding both counterparties into the
  * derivation alongside the epoch, which counts per (owner, spender) and so
@@ -195,9 +195,11 @@ pragma language_version >= 0.28.0;
  *      memo a partial spend would strand the escrow, since the owner cannot
  *      know the remainder folded back into their balance.
  *
- *  (3) An approved spender learns the remaining allowance from the escrow
- *      entry's `spenderMemo`, which `approve` sets to the cap and every
- *      spend refreshes.
+ *  (3) An approved spender learns the cap from the escrow entry's
+ *      `spenderCapMemo`, which `approve` encrypts to it. A spend is the
+ *      spender's own debit and refreshes nothing for it: the entry keeps
+ *      the memo of the approved cap, and the remaining allowance lives in
+ *      the spender's wallet cache.
  *
  * @dev Hash function discipline. Every hash is built on `persistentHash` (no
  * direct use of `transientHash`). The account id (`caller.identifier.left`,
@@ -376,10 +378,12 @@ module ConfidentialFungibleToken {
     // spend (= remaining). Owner-scoped: an auditor/viewing-key layer adds its own
     // reader copy in layer state rather than extending this struct.
     ownerMemo: EcdhMask_Ciphertext<1>;
-    // Spender-readable copy of the CURRENT remaining allowance, an ECDH memo like
-    // `ownerMemo` under its own domain tag. Refreshed on `approve` (= cap) and
-    // on every spend (= remaining).
-    spenderMemo: EcdhMask_Ciphertext<1>;
+    // Spender-readable copy of the cap as approved, an ECDH memo like
+    // `ownerMemo` under its own domain tag. Written by `approve` and carried
+    // unchanged through every spend, so it is the cap and NOT the remaining:
+    // the spender authors each spend and tracks the remainder in its wallet
+    // cache, as a holder does for its balance after a debit.
+    spenderCapMemo: EcdhMask_Ciphertext<1>;
   }
 
   // Hash preimage for the per-spend randomness `_spendEscrow` derives. The epoch
@@ -679,7 +683,7 @@ module ConfidentialFungibleToken {
    * cap is encrypted, not public.
    *
    * @notice The placeholder's `spenderCt` and `ownerCt` are genuine encryptions
-   * of 0. Its `ownerMemo` and `spenderMemo` are not: each is a sentinel for
+   * of 0. Its `ownerMemo` and `spenderCapMemo` are not: each is a sentinel for
    * an absent allowance, recognised by `ephemeralPk == identity`, which
    * `EcdhMask_encrypt` never produces and `EcdhMask_decrypt` rejects. A wallet
    * must test for the sentinel rather than decrypt and narrow it.
@@ -714,7 +718,7 @@ module ConfidentialFungibleToken {
           ephemeralPk: id,
           cts: [0]
         },
-        spenderMemo: EcdhMask_Ciphertext<1> {
+        spenderCapMemo: EcdhMask_Ciphertext<1> {
           ephemeralPk: id,
           cts: [0]
         }
@@ -1192,8 +1196,8 @@ module ConfidentialFungibleToken {
    * re-approve or revoke after a partial spend; without it a partial spend would
    * strand the escrow. See the `EscrowEntry` field doc.
    *
-   * @dev Also stores a spender-readable `spenderMemo` carrying `value`,
-   * refreshed to the remaining on every spend.
+   * @dev Also stores a spender-readable `spenderCapMemo` carrying `value`, so
+   * the spender learns the cap from the entry.
    *
    * Requirements:
    *
@@ -1246,7 +1250,7 @@ module ConfidentialFungibleToken {
     // ciphertexts' seed-freshness dependency (a reused seed reuses this pad, just
     // as it reuses rSpender/rOwner); the wallet MUST supply a fresh seed.
     const eOwnerMemo = ElGamal_expandRandomness(seed, pad(32, "approve_owner_memo"));
-    // Ephemeral for the spender-readable memo. Its own tag keeps it apart
+    // Ephemeral for the spender-readable cap memo. Its own tag keeps it apart
     // from `rSpender`, the other scalar used under `spenderPk`. The owner is
     // bound in because the pad is under the SPENDER's key: without it, two
     // owners sharing a seed would mask their caps to one spender with one pad.
@@ -1263,8 +1267,8 @@ module ConfidentialFungibleToken {
     // Right after approve, the remaining allowance is the full cap (`value`).
     const ownerMemo = EcdhMask_encrypt(ownerPk, value, eOwnerMemo,
                                        pad(32, "OZ_CFT_escrow_owner_v1"));
-    const spenderMemo = EcdhMask_encrypt(spenderPk, value, eSpenderMemo,
-                                         pad(32, "OZ_CFT_escrow_spender_v1"));
+    const spenderCapMemo = EcdhMask_encrypt(spenderPk, value, eSpenderMemo,
+                                            pad(32, "OZ_CFT_escrow_spender_v1"));
 
     _escrow.lookup(disclose(ownerId)).insert(
       disclose(spender),
@@ -1272,7 +1276,7 @@ module ConfidentialFungibleToken {
         spenderCt: spenderCt,
         ownerCt: ownerCtForRefund,
         ownerMemo: ownerMemo,
-        spenderMemo: spenderMemo
+        spenderCapMemo: spenderCapMemo
       })
     );
     return disclose(ownerId);
@@ -1283,7 +1287,7 @@ module ConfidentialFungibleToken {
    * caller via `approve`) and credits it to `to`, reducing both escrow copies by
    * `value`. The amount is hidden.
    *
-   * @constraints k=17, rows=76041
+   * @constraints k=16, rows=61114
    *
    * @notice Returns the caller's (spender's) `accountId` for caller-side gating.
    *
@@ -1451,12 +1455,12 @@ module ConfidentialFungibleToken {
    * approve-time invariant that both copies encrypt the same amount, so the
    * owner's copy needs no separate bound check.
    *
-   * @dev Refreshes the escrow entry's `ownerMemo` and `spenderMemo` with the
-   * new remaining (`escrowPlaintext - value`, computed in-circuit from the
-   * verified spender plaintext, so the spender cannot forge it). The owner memo
-   * is the owner's only channel for learning how much a partial spend left them;
-   * without it the owner could not prove the post-refund balance on a later
-   * re-approve/revoke. See the `EscrowEntry` field doc.
+   * @dev Refreshes the escrow entry's `ownerMemo` with the new remaining
+   * (`escrowPlaintext - value`, computed in-circuit from the verified spender
+   * plaintext, so the spender cannot forge it). This is the owner's only channel
+   * for learning how much a partial spend left them; without it the owner could
+   * not prove the post-refund balance on a later re-approve/revoke. See the
+   * `EscrowEntry` field doc. `spenderCapMemo` is carried through unchanged.
    *
    * Requirements:
    *
@@ -1503,7 +1507,7 @@ module ConfidentialFungibleToken {
 
     const seed = wit_RandomnessSeed();
 
-    // The seed is the SPENDER's, but all four values protect the OWNER. The
+    // The seed is the SPENDER's, but all three values protect the OWNER. The
     // epoch below plus both counterparties in the preimage are what keep them
     // distinct when a seed is reused. See the module header's @notice.
     if (!_escrowSpendEpochs.member(disclose(fromAddress))) {
@@ -1519,21 +1523,18 @@ module ConfidentialFungibleToken {
     const rSpender   = _expandSpendRandomness(seed, pad(32, "spend_escrow_spender"), fromAddress, spenderId, spendEpoch);
     const rOwner     = _expandSpendRandomness(seed, pad(32, "spend_escrow_owner"),   fromAddress, spenderId, spendEpoch);
     const eOwnerMemo = _expandSpendRandomness(seed, pad(32, "spend_owner_memo"),     fromAddress, spenderId, spendEpoch);
-    const eSpenderMemo = _expandSpendRandomness(seed, pad(32, "spend_spender_memo"), fromAddress, spenderId, spendEpoch);
 
     const ownerPk = _encryptionKeys.lookup(disclose(fromAddress));
     const newSpenderCt = ElGamal_subEncrypted(entry.spenderCt, spenderPk, value, rSpender);
     const newOwnerCt   = ElGamal_subEncrypted(entry.ownerCt,   ownerPk,   value, rOwner);
 
-    // Notify both parties of the new remaining allowance so a partial spend never
+    // Notify the owner of the new remaining allowance so a partial spend never
     // blinds them (`escrowPlaintext >= value` is asserted above, so no underflow).
-    // Refreshes the memos set at approve; the owner's is what lets the owner
+    // Refreshes the owner-scoped memo set at approve; this is what lets the owner
     // prove the post-refund balance on a later re-approve/revoke.
     const remaining = (escrowPlaintext - value) as Uint<128>;
     const ownerMemo = EcdhMask_encrypt(ownerPk, remaining, eOwnerMemo,
                                        pad(32, "OZ_CFT_escrow_owner_v1"));
-    const spenderMemo = EcdhMask_encrypt(spenderPk, remaining, eSpenderMemo,
-                                         pad(32, "OZ_CFT_escrow_spender_v1"));
 
     _escrow.lookup(disclose(fromAddress)).insert(
       disclose(spenderId),
@@ -1541,7 +1542,7 @@ module ConfidentialFungibleToken {
         spenderCt: newSpenderCt,
         ownerCt: newOwnerCt,
         ownerMemo: ownerMemo,
-        spenderMemo: spenderMemo
+        spenderCapMemo: entry.spenderCapMemo
       })
     );
     return disclose(spenderId);
@@ -1553,7 +1554,7 @@ module ConfidentialFungibleToken {
    * recipient credit. The building block for a composing contract's
    * `burnFrom`; it performs no supply accounting (see `_burn`).
    *
-   * @constraints k=16, rows=51672
+   * @constraints k=16, rows=36716
    *
    * Requirements:
    *
@@ -1628,7 +1629,7 @@ module ConfidentialFungibleToken {
             ephemeralPk: ecMulGenerator(0 as JubjubScalar),
             cts: [0]
           },
-          spenderMemo: EcdhMask_Ciphertext<1> {
+          spenderCapMemo: EcdhMask_Ciphertext<1> {
             ephemeralPk: ecMulGenerator(0 as JubjubScalar),
             cts: [0]
           }

@@ -71,7 +71,7 @@ export circuit plantEscrow(owner: Bytes<32>, spender: Bytes<32>): [] {
       ephemeralPk: ecMulGenerator(0 as JubjubScalar),
       cts: [0]
     },
-    spenderMemo: EcdhMask_Ciphertext<1> {
+    spenderCapMemo: EcdhMask_Ciphertext<1> {
       ephemeralPk: ecMulGenerator(0 as JubjubScalar),
       cts: [0]
     }
