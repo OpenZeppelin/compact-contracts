@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@openzeppelin/compact-cli` `^0.2.0` → `^0.3.0`
   - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.5.3`
 - The local stack runs proof server `9.0.1`, node `2.1.101` and indexer `4.4.101`. (#1378)
+- `ZOwnableNativeShieldedToken.burn` takes `amount` as `Uint<128>`, the width of a coin value and of `_burn` (#1358)
 
 ### Removed
 
@@ -37,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
+- The `_burn` notes in the native shielded token modules say a partial burn's refund commitment is predictable and can be created first (#1358)
+- The `_mintToSelf` / `_burnFromSelf` notes say a coin record in public ledger state shows self-burn amounts (#1358)
+- `NativeShieldedTokenFamilyPublicSupply`: the privacy notice says a counted burn shows its domain as well as its amount (#1358)
+- The supply extensions and `NativeShieldedTokenDerivedNonce` no longer call a bare burn amount-private without condition, and the derived-nonce griefing notice covers ordinary transfers (#1358)
+- The `NativeShieldedTokenFamily` and supply extension notices say a full burn has no change output, so it shows its amount when the coin's value is known (#1358)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
