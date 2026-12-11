@@ -961,12 +961,13 @@ describe.skipIf(isLiveBackend())(
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
 
-    it('keeps the spenderCapMemo across a spend and replaces it on re-approve', async () => {
+    it('keeps the spenderCapMemo across a transfer and a burn and replaces it on re-approve', async () => {
       await approveBob(100n, 40n);
       const bobEk = await elgamal.secretToScalar(BOB.encryptionKey);
 
-      // The memo records the approved cap, not the remaining 15.
-      const { before, after } = await spendEscrow(25n, 40n);
+      // The memo records the approved cap, not the remaining 10.
+      const { before } = await spendEscrow(25n, 40n, 'transferFrom');
+      const { after } = await spendEscrow(5n, 15n, 'burnFrom');
       expect(after.spenderCapMemo).toStrictEqual(before.spenderCapMemo);
       expect(
         await ecdhMask.decrypt(
@@ -981,7 +982,7 @@ describe.skipIf(isLiveBackend())(
         await cft.balanceOf(ALICE.accountId),
         after.ownerCt,
       );
-      await cft.privateState.cachePlaintext(refunded, 60n + 15n);
+      await cft.privateState.cachePlaintext(refunded, 60n + 10n);
       await cft.approve(ALICE.caller, BOB.accountId, 20n);
 
       const reapproved = await cft.allowance(ALICE.accountId, BOB.accountId);
