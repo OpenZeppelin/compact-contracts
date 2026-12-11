@@ -8,6 +8,10 @@
  * A revocation pins "the nullifier is not in `_roleCommitmentNullifiers`", so
  * two revocations of one nullifier conflict. A role-gated revocation also pins
  * the `_operatorRoles` root, the caller's own nullifier and the role's admin.
+ *
+ * A `both-landed` verdict here means no pinned read diverges. The node also
+ * holds a call to the gas it declared, which only the live case in
+ * `ShieldedAccessControl.test.ts` checks.
  */
 
 import type { ChargedState } from '@midnight-ntwrk/compact-runtime';
@@ -181,7 +185,7 @@ describe.skipIf(isLiveBackend())('ShieldedAccessControl: concurrency', () => {
     expect(await isRevoked(holderNullifier)).toBe(false);
   });
 
-  it('should let a revocation by nullifier land after a re-grant of an active pairing', async () => {
+  it('should diverge no read of a revocation by nullifier after a re-grant of an active pairing', async () => {
     const verdict = await race(
       harness,
       grant(DEFAULT_ADMIN_ROLE, ALICE_COMMITMENT),
@@ -248,7 +252,7 @@ describe.skipIf(isLiveBackend())('ShieldedAccessControl: concurrency', () => {
     ['one admin', 'alice', ALICE],
     ['two admins', 'bob', BOB],
   ])(
-    'should let %s revoke different nullifiers built on one snapshot',
+    'should diverge no read between revocations of different nullifiers by %s',
     async (_who, actor, caller) => {
       const otherHolderNullifier = await grantNew(
         ROLE,
@@ -274,7 +278,7 @@ describe.skipIf(isLiveBackend())('ShieldedAccessControl: concurrency', () => {
       args: [roleNullifier],
     });
 
-    it('should land after a new grant of any role', async () => {
+    it('should diverge no read after a new grant of any role', async () => {
       const verdict = await race(
         harness,
         grant(OTHER_ROLE, NEWCOMER_COMMITMENT),
