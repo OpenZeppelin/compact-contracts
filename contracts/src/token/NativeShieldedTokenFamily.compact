@@ -61,7 +61,9 @@ pragma language_version >= 0.28.0;
  * need an on-chain `totalSupply(domain)`; see it for the privacy trade-off it
  * introduces (it makes contract-mediated burn amounts public). Each counted
  * burn also publishes its `domain`, so which token type was burned. A bare
- * family burn publishes neither.
+ * family burn publishes neither, but it does show whether it left change: a
+ * full burn has no change output, so it reveals its amount whenever the coin's
+ * value is known, for example the only contract-held coin of a public mint.
  *
  * @notice Out of scope (phase two, pending this library's contract-to-contract migration):
  * `balanceOf`, `allowance`, transfer mediation, batch operations, and operator

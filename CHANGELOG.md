@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `_mintToSelf` / `_burnFromSelf` notes say a coin record in public ledger state shows self-burn amounts (#1358)
 - `NativeShieldedTokenFamilyPublicSupply`: the privacy notice says a counted burn shows its domain as well as its amount (#1358)
 - The supply extensions and `NativeShieldedTokenDerivedNonce` no longer call a bare burn amount-private without condition, and the derived-nonce griefing notice covers ordinary transfers (#1358)
+- The `NativeShieldedTokenFamily` and supply extension notices say a full burn has no change output, so it shows its amount when the coin's value is known (#1358)
 
 
 ## 0.5.0-alpha.3 (2026-12-07)

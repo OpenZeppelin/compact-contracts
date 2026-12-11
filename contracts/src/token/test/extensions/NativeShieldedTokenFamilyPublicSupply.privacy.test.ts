@@ -30,11 +30,14 @@ type PrivateState = Record<string, never>;
 type Trace = {
   transcript: Op<AlignedValue>[];
   input: AlignedValue;
+  /** The coin outputs the call adds to the transaction. */
+  outputs: number;
 };
 
 type CircuitCall = (context: never) => Promise<{
   result: unknown;
   context: {
+    callContext: { currentZswapLocalState: { outputs: unknown[] } };
     callProofDataTrace: {
       publicTranscript: Op<AlignedValue>[];
       input: AlignedValue;
@@ -107,7 +110,11 @@ class Probe<C extends { impureCircuits: Record<string, unknown> }> {
     }
     return [
       result as T,
-      { transcript: proofData.publicTranscript, input: proofData.input },
+      {
+        transcript: proofData.publicTranscript,
+        input: proofData.input,
+        outputs: context.callContext.currentZswapLocalState.outputs.length,
+      },
     ];
   }
 }
@@ -209,6 +216,61 @@ describe.skipIf(isLiveBackend())(
         }
         // The domain is a circuit input, so an empty scan cannot pass.
         expect(contains(bytesIn(trace.input), hex(DOMAIN))).toBe(true);
+      },
+    );
+  },
+);
+
+describe.skipIf(isLiveBackend())(
+  'NativeShieldedTokenFamily privacy: full and partial burns',
+  () => {
+    const coin = (color: Uint8Array): QualifiedShieldedCoinInfo => ({
+      nonce: COIN_NONCE,
+      color,
+      value: VALUE,
+      mt_index: 0n,
+    });
+
+    const burns: [
+      name: string,
+      outputs: { full: number; partial: number },
+      burn: (
+        probe: Probe<MockFamily<PrivateState>>,
+        color: Uint8Array,
+        amount: bigint,
+      ) => Promise<[unknown, Trace]>,
+    ][] = [
+      [
+        '_burn',
+        // A partial burn adds the change and the refund sent from it.
+        { full: 2, partial: 4 },
+        (probe, color, amount) => {
+          const { mt_index: _, ...shielded } = coin(color);
+          return probe.call('_burn', DOMAIN, shielded, amount, REFUND_TO);
+        },
+      ],
+      [
+        '_burnFromSelf',
+        { full: 1, partial: 2 },
+        (probe, color, amount) =>
+          probe.call('_burnFromSelf', DOMAIN, coin(color), amount),
+      ],
+    ];
+
+    it.each(burns)(
+      'a full %s has fewer outputs than a partial one',
+      async (_name, outputs, burn) => {
+        const outputsOf = async (amount: bigint): Promise<number> => {
+          const probe = await familyProbe();
+          const [color] = await probe.call<Uint8Array>('tokenColor', DOMAIN);
+          const [, trace] = await burn(probe, color, amount);
+          return trace.outputs;
+        };
+
+        expect({
+          full: await outputsOf(VALUE),
+          partial: await outputsOf(PARTIAL),
+        }).toStrictEqual(outputs);
       },
     );
   },

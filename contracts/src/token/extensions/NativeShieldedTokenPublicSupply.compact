@@ -50,7 +50,9 @@ pragma language_version >= 0.28.0;
  * compiler permission markers). The amount stays private only while the
  * observer does not know the coin. A contract-held coin minted with a public
  * nonce (`_deriveNonce()`) can be followed to its change commitment, and the
- * burned amount found by trying values. The `_addBurned` write here is what
+ * burned amount found by trying values. A full burn has no change output, so
+ * it reveals its amount whenever the coin's value is known, for example the
+ * only contract-held coin of a public mint. The `_addBurned` write here is what
  * puts the burned amount into the public transcript. Compose this only when
  * on-chain auditability is worth more than burn-amount privacy.
  *
