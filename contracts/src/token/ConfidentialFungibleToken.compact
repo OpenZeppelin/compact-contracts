@@ -35,7 +35,8 @@ pragma language_version >= 0.28.0;
  * permitted above is safe against key recovery, not against this link. A
  * wallet that wants unlinkable accounts uses a distinct EK per deployment,
  * for example derived from a master secret and the contract address, or from
- * the deployment salt when registering before the address exists.
+ * a master secret and the deployment salt when registering before the address
+ * exists. The EK input must always include a high-entropy wallet secret.
  *
  * @notice Supply. The mint/burn building blocks (`_mint`/`_burn`/`_burnFrom`)
  * live here; total-supply tracking is an optional add-on
