@@ -348,6 +348,7 @@ module ConfidentialNoteFungibleToken<#depth, T> {
    * Requirements:
    *
    * - The seed is not zero.
+   * - The derived nonce has not been issued before.
    *
    * @param {T} recipientPk - The owner key receiving the note.
    * @param {Uint<128>} value - The amount to create.
