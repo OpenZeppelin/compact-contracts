@@ -60,6 +60,18 @@ describe('AuthenticatedShieldedAccessControl', () => {
       await actAs(roles, OPERATOR);
       expect(await roles.canProveRole(OPERATOR_ROLE)).toBe(false);
     });
+
+    it('should revoke the role by the nullifier its grant stored', async () => {
+      const [[roleNullifier]] = [
+        ...(await roles.getPublicState())
+          .ShieldedAccessControl__grantedRoleNullifiers,
+      ].filter(([, role]) => Buffer.from(role).equals(OPERATOR_ROLE));
+
+      await roles.revokeRoleByNullifier(roleNullifier);
+
+      await actAs(roles, OPERATOR);
+      expect(await roles.canProveRole(OPERATOR_ROLE)).toBe(false);
+    });
   });
 
   describe('when the caller holds the key and blinding of a granted commitment', () => {

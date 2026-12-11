@@ -144,6 +144,22 @@ export class ShieldedAccessControlSimulator extends ShieldedAccessControlSimulat
     return this.circuits.impure._revokeRole(role, accountId);
   }
 
+  public revokeRoleByNullifier(
+    caller: Caller,
+    roleNullifier: Uint8Array,
+    secretBlinding: Uint8Array,
+  ): Promise<[]> {
+    return this.circuits.impure.revokeRoleByNullifier(
+      caller,
+      roleNullifier,
+      secretBlinding,
+    );
+  }
+
+  public _revokeRoleByNullifier(roleNullifier: Uint8Array): Promise<[]> {
+    return this.circuits.impure._revokeRoleByNullifier(roleNullifier);
+  }
+
   public getRoleAdmin(role: Uint8Array): Promise<Uint8Array> {
     return this.circuits.impure.getRoleAdmin(role);
   }

@@ -156,6 +156,32 @@ describe('FungibleToken', () => {
         ),
       ).rejects.toThrow('FungibleToken: contract not initialized');
     });
+
+    const zeroValueCircuitsToFail: FailingCircuits[] = [
+      ['transfer', [OWNER.caller, RECIPIENT.either, 0n]],
+      ['_unsafeTransfer', [OWNER.caller, RECIPIENT.either, 0n]],
+      ['transferFrom', [SPENDER.caller, OWNER.either, RECIPIENT.either, 0n]],
+      [
+        '_unsafeTransferFrom',
+        [SPENDER.caller, OWNER.either, RECIPIENT.either, 0n],
+      ],
+      ['_transfer', [OWNER.either, RECIPIENT.either, 0n]],
+      ['_unsafeUncheckedTransfer', [OWNER.either, RECIPIENT.either, 0n]],
+      ['_mint', [OWNER.either, 0n]],
+      ['_unsafeMint', [OWNER.either, 0n]],
+      ['_burn', [OWNER.either, 0n]],
+    ];
+
+    it.each(zeroValueCircuitsToFail)(
+      '%s of 0 should fail',
+      async (circuitName, args) => {
+        await expect(
+          (token[circuitName] as (...args: unknown[]) => Promise<unknown>)(
+            ...args,
+          ),
+        ).rejects.toThrow('FungibleToken: contract not initialized');
+      },
+    );
   });
 
   describe('when initialized correctly', () => {
@@ -1228,6 +1254,212 @@ describe('FungibleToken', () => {
       });
     });
 
+    describe('zero-value calls', () => {
+      type Account = Either<Uint8Array, ContractAddress>;
+
+      const FRESH_SENDER = makeUser('FRESH_SENDER');
+      const FRESH_RECIPIENT = makeUser('FRESH_RECIPIENT');
+      const FRESH_CONTRACT = eitherContract('FRESH_CONTRACT');
+
+      const hasEntry = async (account: Account): Promise<boolean> =>
+        (await token.getPublicState()).FungibleToken__balances.member(account);
+
+      beforeEach(async () => {
+        await token._mint(OWNER.either, AMOUNT);
+      });
+
+      afterEach(async () => {
+        expect(await token.totalSupply()).toEqual(AMOUNT);
+        expect(await token.balanceOf(OWNER.either)).toEqual(AMOUNT);
+      });
+
+      type ZeroValueCall = [
+        circuitName: string,
+        run: () => Promise<unknown>,
+        accounts: Account[],
+      ];
+      const zeroValueCalls: ZeroValueCall[] = [
+        [
+          'transfer',
+          () => token.transfer(FRESH_SENDER.caller, FRESH_RECIPIENT.either, 0n),
+          [FRESH_SENDER.either, FRESH_RECIPIENT.either],
+        ],
+        [
+          '_unsafeTransfer',
+          () => token._unsafeTransfer(FRESH_SENDER.caller, FRESH_CONTRACT, 0n),
+          [FRESH_SENDER.either, FRESH_CONTRACT],
+        ],
+        [
+          'transferFrom',
+          () =>
+            token.transferFrom(
+              SPENDER.caller,
+              FRESH_SENDER.either,
+              FRESH_RECIPIENT.either,
+              0n,
+            ),
+          [FRESH_SENDER.either, FRESH_RECIPIENT.either],
+        ],
+        [
+          '_unsafeTransferFrom',
+          () =>
+            token._unsafeTransferFrom(
+              SPENDER.caller,
+              FRESH_SENDER.either,
+              FRESH_CONTRACT,
+              0n,
+            ),
+          [FRESH_SENDER.either, FRESH_CONTRACT],
+        ],
+        [
+          '_transfer',
+          () =>
+            token._transfer(FRESH_SENDER.either, FRESH_RECIPIENT.either, 0n),
+          [FRESH_SENDER.either, FRESH_RECIPIENT.either],
+        ],
+        [
+          '_unsafeUncheckedTransfer',
+          () =>
+            token._unsafeUncheckedTransfer(
+              FRESH_SENDER.either,
+              FRESH_CONTRACT,
+              0n,
+            ),
+          [FRESH_SENDER.either, FRESH_CONTRACT],
+        ],
+        [
+          '_mint',
+          () => token._mint(FRESH_RECIPIENT.either, 0n),
+          [FRESH_RECIPIENT.either],
+        ],
+        [
+          '_unsafeMint',
+          () => token._unsafeMint(FRESH_CONTRACT, 0n),
+          [FRESH_CONTRACT],
+        ],
+        [
+          '_burn',
+          () => token._burn(FRESH_SENDER.either, 0n),
+          [FRESH_SENDER.either],
+        ],
+      ];
+
+      it.each(zeroValueCalls)(
+        'should not create balance entries on %s of 0',
+        async (_, run, accounts) => {
+          await run();
+          for (const account of accounts) {
+            expect(await hasEntry(account)).toBe(false);
+          }
+        },
+      );
+
+      type FailingZeroValueCall = [
+        description: string,
+        run: () => Promise<unknown>,
+        error: string,
+      ];
+      const failingZeroValueCalls: FailingZeroValueCall[] = [
+        [
+          'transfer to zero',
+          () => token.transfer(OWNER.caller, ZERO_ACCOUNT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          'transfer to a contract',
+          () => token.transfer(OWNER.caller, RECIPIENT_CONTRACT, 0n),
+          'FungibleToken: unsafe transfer',
+        ],
+        [
+          '_unsafeTransfer to zero (contract)',
+          () => token._unsafeTransfer(OWNER.caller, ZERO_CONTRACT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          'transferFrom to zero',
+          () =>
+            token.transferFrom(SPENDER.caller, OWNER.either, ZERO_ACCOUNT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          'transferFrom to a contract',
+          () =>
+            token.transferFrom(
+              SPENDER.caller,
+              OWNER.either,
+              RECIPIENT_CONTRACT,
+              0n,
+            ),
+          'FungibleToken: unsafe transfer',
+        ],
+        [
+          'transferFrom from zero',
+          () =>
+            token.transferFrom(
+              SPENDER.caller,
+              ZERO_ACCOUNT,
+              RECIPIENT.either,
+              0n,
+            ),
+          'FungibleToken: invalid sender',
+        ],
+        [
+          '_unsafeTransferFrom to zero (contract)',
+          () =>
+            token._unsafeTransferFrom(
+              SPENDER.caller,
+              OWNER.either,
+              ZERO_CONTRACT,
+              0n,
+            ),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          '_transfer to a contract',
+          () => token._transfer(OWNER.either, RECIPIENT_CONTRACT, 0n),
+          'FungibleToken: unsafe transfer',
+        ],
+        [
+          '_unsafeUncheckedTransfer from zero',
+          () =>
+            token._unsafeUncheckedTransfer(ZERO_ACCOUNT, RECIPIENT.either, 0n),
+          'FungibleToken: invalid sender',
+        ],
+        [
+          '_unsafeUncheckedTransfer to zero',
+          () => token._unsafeUncheckedTransfer(OWNER.either, ZERO_ACCOUNT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          '_mint to zero',
+          () => token._mint(ZERO_ACCOUNT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          '_mint to a contract',
+          () => token._mint(OWNER_CONTRACT, 0n),
+          'FungibleToken: unsafe transfer',
+        ],
+        [
+          '_unsafeMint to zero (contract)',
+          () => token._unsafeMint(ZERO_CONTRACT, 0n),
+          'FungibleToken: invalid receiver',
+        ],
+        [
+          '_burn from zero',
+          () => token._burn(ZERO_ACCOUNT, 0n),
+          'FungibleToken: invalid sender',
+        ],
+      ];
+
+      it.each(failingZeroValueCalls)(
+        'should fail %s with a value of 0',
+        async (_, run, error) => {
+          await expect(run()).rejects.toThrow(error);
+        },
+      );
+    });
+
     describe('Multiple Operations', () => {
       it('should handle mint → transfer → burn sequence', async () => {
         await token._mint(OWNER.either, AMOUNT);
@@ -1246,7 +1478,7 @@ describe('FungibleToken', () => {
   });
 
   describe('simulator wiring', () => {
-    it('should expose an empty public ledger via getPublicState', async () => {
+    it('should expose only an empty balances map via getPublicState', async () => {
       const sim = await FungibleTokenSimulator.create(
         NAME,
         SYMBOL,
@@ -1254,7 +1486,9 @@ describe('FungibleToken', () => {
         INIT,
       );
 
-      expect(await sim.getPublicState()).toStrictEqual({});
+      const state = await sim.getPublicState();
+      expect(Object.keys(state)).toStrictEqual(['FungibleToken__balances']);
+      expect(state.FungibleToken__balances.isEmpty()).toBe(true);
     });
   });
 

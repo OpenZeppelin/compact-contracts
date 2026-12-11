@@ -90,6 +90,10 @@ export class AuthenticatedShieldedAccessControlSimulator extends Base {
     return this.circuits.impure.revokeRole(role, accountCommitment);
   }
 
+  public revokeRoleByNullifier(roleNullifier: Uint8Array): Promise<[]> {
+    return this.circuits.impure.revokeRoleByNullifier(roleNullifier);
+  }
+
   public renounceRole(
     role: Uint8Array,
     accountCommitmentConfirmation: Uint8Array,
