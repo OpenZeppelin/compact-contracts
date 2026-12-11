@@ -250,9 +250,26 @@ pragma language_version >= 0.28.0;
  *
  * @warning Known limitations.
  *
- * Concurrency. Two transfers to the same recipient in the same block
- * conflict. Documented limitation; acceptable for the v1 target use case
- * (tokenized deposits).
+ * Concurrency. A credit reads and rewrites the recipient's `_pending`
+ * ciphertext and credit epoch. So a credit to an account conflicts with
+ * another credit to it and with its `sweep`: of two built against the same
+ * state, the one that lands second is rejected and must be rebuilt. A credit
+ * that lands first also rejects the account's in-flight `clearMemos`. The
+ * conflict can be produced deliberately: any registered account can credit any
+ * other, at value 0 if it holds nothing, for the price of fees. A deployment
+ * that relies on an account staying payable should weigh this as an
+ * availability property.
+ *
+ * An incoming credit does not conflict with a debit from the recipient
+ * (`transfer`, `_move`, `_burn`, `approve`), since no credit writes
+ * `_balances`. The account's own `sweep` does write `_balances`, so it
+ * conflicts with the account's in-flight debits, in either order. A transfer
+ * also credits its destination, so it conflicts with other credits there.
+ *
+ * A call can also be rejected with no read in common. Its declared gas is
+ * measured against the state it was built on, and a call that lands first can
+ * change what its replay writes or frees. Between unrelated accounts this is
+ * occasional, and a rebuilt call lands.
  *
  * An escrow spend (`transferFrom`, `_burnFrom`) reads and rewrites the
  * `(owner, spender)` escrow entry, and `approve` reads it to refund. So a
@@ -317,9 +334,13 @@ pragma language_version >= 0.28.0;
  * can spam value-1 credits to grow a victim's memo list without bound; the
  * victim pays the storage, the wallet scan cost, and the clear gas. Clearing is
  * itself hazardous for memos not yet folded into a durable cache (see the
- * `clearMemos` warning). Rejecting value == 0 does not help (dust at value == 1
- * defeats it). A real fix is architectural (event-based delivery, a memo cap, or
- * a bond) and is deferred.
+ * `clearMemos` warning). Each credit also rejects in-flight credits to the
+ * victim and the victim's own in-flight `sweep` and `clearMemos` (see
+ * "Concurrency"), so an attacker who lands a credit ahead of every retry keeps
+ * genuine payments from landing and the victim's pending value out of spendable
+ * for as long as they keep it up. Rejecting value == 0 does not help (dust at
+ * value == 1 defeats it). A real fix is architectural (event-based delivery, a
+ * memo cap, or a bond) and is deferred.
  *
  * EOA-only. Contract-to-contract (c2c) is out of scope. Accounts here are
  * externally-owned: identity is a key-controlled account, the `left` of
@@ -1145,6 +1166,12 @@ module ConfidentialFungibleToken {
    * @notice Purely homomorphic: adds the two ciphertexts (same key) and resets
    * pending to Enc(0). No plaintext is needed; the wallet already learned the
    * pending amounts from its memos.
+   *
+   * @notice A credit to the caller that lands first rejects an in-flight
+   * `sweep`, which must be rebuilt against the new pending ciphertext. A
+   * `sweep` and a debit from the caller also reject each other, since both
+   * read and write the caller's `_balances` (see "Concurrency" in the module
+   * header).
    *
    * Requirements:
    *

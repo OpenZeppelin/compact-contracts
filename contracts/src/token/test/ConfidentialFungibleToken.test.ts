@@ -1680,6 +1680,99 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
+    describe('in-flight calls', () => {
+      const READ_MISMATCH = /mismatch between expected .* and actual .* read/;
+
+      /** Alice holds 500 spendable and 100 pending; Bob holds nothing. */
+      const fundAlice = async () => {
+        await registerBoth();
+        await actAs(ALICE);
+        await cft._mint(ALICE.accountId, 500n);
+        await cft.sweep(ALICE.caller);
+        await cft.privateState.cachePlaintext(
+          await cft.balanceOf(ALICE.accountId),
+          500n,
+        );
+        await cft._mint(ALICE.accountId, 100n);
+      };
+
+      const creditAliceWithNothing = async () => {
+        await actAs(BOB);
+        await cft.privateState.cachePlaintext(
+          await cft.balanceOf(BOB.accountId),
+          0n,
+        );
+        await cft.transfer(BOB.caller, ALICE.accountId, 0n);
+        await actAs(ALICE);
+      };
+
+      it('replays a captured sweep against unchanged state', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        expect(() => cft.replayTranscript(sweep)).not.toThrow();
+      });
+
+      it('rejects a sweep built before a zero-value credit from an empty account', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        await creditAliceWithNothing();
+
+        expect(() => cft.replayTranscript(sweep)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a credit built before the recipient sweeps', async () => {
+        await fundAlice();
+        const credit = await cft.captureTranscript(
+          '_mint',
+          ALICE.accountId,
+          10n,
+        );
+
+        await cft.sweep(ALICE.caller);
+
+        expect(() => cft.replayTranscript(credit)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a transfer built before the sender sweeps', async () => {
+        await fundAlice();
+        const transfer = await cft.captureTranscript(
+          'transfer',
+          ALICE.caller,
+          BOB.accountId,
+          50n,
+        );
+
+        await cft.sweep(ALICE.caller);
+
+        expect(() => cft.replayTranscript(transfer)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a sweep built before the caller transfers', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        await cft.transfer(ALICE.caller, BOB.accountId, 50n);
+
+        expect(() => cft.replayTranscript(sweep)).toThrow(READ_MISMATCH);
+      });
+
+      it('replays a transfer built before a credit to the sender', async () => {
+        await fundAlice();
+        const transfer = await cft.captureTranscript(
+          'transfer',
+          ALICE.caller,
+          BOB.accountId,
+          50n,
+        );
+
+        await creditAliceWithNothing();
+
+        expect(() => cft.replayTranscript(transfer)).not.toThrow();
+      });
+    });
+
     it('_move conserves: debits caller, credits recipient pending, net zero', async () => {
       const id = identityPoint();
       await registerBoth();
