@@ -144,12 +144,13 @@ pragma language_version >= 0.28.0;
  *   `unblock`, `addAuditor`, `removeAuditor` and `transferOwnership`) and the
  *   `owner` view pin the owner id they read. `transferOwnership` also writes
  *   it.
- * - A handover to another id rejects all of those built before it. This is
- *   intended: the caller re-proves. An in-flight `block` or `seize` is lost
- *   with them, so the new issuer submits it again if the note still needs
- *   it.
- * - A handover to the current id rejects only an in-flight
- *   `transferOwnership`, through `_ownerRevision`.
+ * - A handover to another id rejects all of those built before it, while
+ *   that id owns the token. This is intended: the caller re-proves. An
+ *   in-flight `block` or `seize` is lost with them, so the new issuer submits
+ *   it again if the note still needs it.
+ * - A handover to the current id, or away and back to it, rejects only an
+ *   in-flight `transferOwnership`, through `_ownerRevision`. Every other
+ *   call built for that id lands as before.
  * - Mints commute with each other and with spends.
  * - Two `block` or `unblock` calls on one note conflict, and the first to
  *   land wins. Calls on different notes commute.
