@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 - Add `ShieldedAccessControl.revokeRoleByNullifier(caller, roleNullifier, secretBlinding)`: an admin of the nullifier's role revokes a grant without its `accountCommitment`. `_revokeRoleByNullifier(roleNullifier)` is the unauthenticated form. An admin of a role can revoke every holder of it (#1373)
+- Add `Ecdsa.assertSecp256k1EcdsaLowS(msgHash, sig, pk)`, which asserts a valid low-s signature at 50,838 rows (k=16) by leaving out the malformed-input guard of `secp256k1EcdsaVerifyLowS`. A zero `s`, a verification point at the identity and an identity key fail inside the standard library (#1374)
 
 ### Changed (breaking)
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.5.3`
 - The local stack runs proof server `9.0.1`, node `2.1.101` and indexer `4.4.101`. (#1378)
 - `ZOwnableNativeShieldedToken.burn` takes `amount` as `Uint<128>`, the width of a coin value and of `_burn` (#1358)
+- `Secp256k1EcdsaMultisig.assertApprovals` verifies through `Ecdsa.assertSecp256k1EcdsaLowS`, which keeps the guard's rows out of it and changes its failure texts: `Ecdsa: invalid signature` for a signature that does not verify and `Ecdsa: high-s signature` for a high-s one, both formerly `Secp256k1EcdsaMultisig: invalid signature`. `NativeShieldedTokenIssuer` and `NativeShieldedStatelessTreasury` fail with the same texts (#1374)
 
 ### Removed
 
@@ -55,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FungibleToken._update` writes nothing when `value` is zero, so a zero-value `transfer`, `transferFrom`, `_mint` or `_burn` no longer inserts empty balance entries that invalidate pending transfers (#1373)
 - `AllowlistPrivate`: a proved `_allow` held back while the account is removed no longer lands and relists it (#1372)
 - `AllowlistPrivate`: the notices say an older root narrows the anonymity set and how to retire it, and that modules in one directory importing the list at one depth share it (#1372)
+- `ElGamal.rerandomize` rejects a result whose `c1` is the identity point with `ElGamal: identity c1`, so fresh randomness cannot cancel the input's mask (#1374)
+- `Ecdsa.secp256k1EcdsaVerifyLowS` returns `false` for a zero `r` or `s` and for inputs whose verification point is the identity, instead of failing the circuit. It grows from 50,859 rows (k=16) to 68,728 (k=17), which a caller pays once per signature it verifies through this circuit (#1374)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

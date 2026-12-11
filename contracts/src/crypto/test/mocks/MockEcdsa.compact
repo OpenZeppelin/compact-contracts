@@ -26,6 +26,15 @@ export circuit assertLowS(sig: Secp256k1EcdsaSignature): [] {
   Ecdsa_assertLowS(sig);
 }
 
+export circuit assertSecp256k1EcdsaLowS(
+  msgHash: Bytes<32>,
+  sig: Secp256k1EcdsaSignature,
+  pk: Secp256k1Point
+): [] {
+  _invocations.increment(1);
+  Ecdsa_assertSecp256k1EcdsaLowS(msgHash, sig, pk);
+}
+
 export circuit secp256k1EcdsaVerifyLowS(
   msgHash: Bytes<32>,
   sig: Secp256k1EcdsaSignature,

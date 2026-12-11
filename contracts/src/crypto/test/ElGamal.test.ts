@@ -360,6 +360,18 @@ describe('ElGamal', () => {
       await contract.assertDecryptsTo(added, pkA, EK_A, 40n);
     });
 
+    it('does not check the result c1 for the identity', async () => {
+      // c1 = 8G - 15G = -7G, so r = 7 brings it back to the identity.
+      const ct = await contract.sub(
+        await contract.encrypt(pkA, 37n, 8n),
+        await contract.encrypt(pkA, 0n, 15n),
+      );
+      expect(await contract.addEncrypted(ct, pkA, 0n, 7n)).toStrictEqual({
+        c1: ecMulGenerator(0n),
+        c2: ecMulGenerator(37n),
+      });
+    });
+
     it('rejects a wrong claimed sum', async () => {
       const ct = await contract.addEncrypted(
         await contract.encrypt(pkA, 40n, R1),
@@ -614,6 +626,17 @@ describe('ElGamal', () => {
       await expect(
         contract.assertDecryptsTo(bad, pkB, EK_B, 40n),
       ).rejects.toThrow('ElGamal: plaintext mismatch');
+    });
+
+    it('rejects randomness that cancels the input mask', async () => {
+      // c1 = 8G - 15G = -7G, so r = 7 brings it back to the identity.
+      const ct = await contract.sub(
+        await contract.encrypt(pkA, 37n, 8n),
+        await contract.encrypt(pkA, 0n, 15n),
+      );
+      await expect(contract.rerandomize(ct, pkA, 7n)).rejects.toThrow(
+        'ElGamal: identity c1',
+      );
     });
   });
 

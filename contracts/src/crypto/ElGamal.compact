@@ -101,7 +101,8 @@ pragma language_version >= 0.28.0;
  * values fault `ecMul`), and MUST be fresh and secret. Reusing an `r` under the
  * same `pk` leaks the difference of the two plaintexts (`c1` collides, so
  * `c2 - c2' = m - m'`). Prefer `expandRandomness` with a distinct tag per
- * encryption.
+ * encryption. Randomness that cancels across a homomorphic combination yields
+ * `(O, m)`: only `rerandomize` rejects it (see `add`).
  *
  * @dev Deterministic zero. `encryptZero` returns the fixed pair `(O, O)`, not a
  * hiding encryption, so a stored slot still holding it is publicly recognizable
@@ -328,6 +329,10 @@ module ElGamal {
    * of the result is the sum of the inputs' randomness, so the result is a
    * valid fresh ciphertext under that key.
    *
+   * @notice When the inputs' randomness cancels, the result's `c1` is the
+   * identity and `c2` is the plaintext point. The circuit does not check it, so
+   * a caller that publishes the result must rule it out.
+   *
    * @param a - The first ciphertext.
    * @param b - The second ciphertext (same recipient key as `a`).
    * @return A ciphertext of `a + b`.
@@ -343,6 +348,8 @@ module ElGamal {
    * @notice Same-key requirement as `add`. The caller MUST ensure the
    * underlying plaintext subtraction does not underflow; this circuit cannot
    * check it (see `subEncrypted`).
+   *
+   * @notice The result's `c1` is not checked for the identity (see `add`).
    *
    * @param a - The minuend ciphertext.
    * @param b - The subtrahend ciphertext (same recipient key as `a`).
@@ -385,6 +392,9 @@ module ElGamal {
    * @notice `pk` MUST be the key `old` was encrypted under; the circuit cannot
    * check it (see the key-association note in the module header).
    *
+   * @notice The result's `c1` is not checked for the identity (see `add`). For
+   * a zero `value`, `rerandomize` is the checked form.
+   *
    * Requirements:
    *
    * - `pk` is not the identity point.
@@ -410,6 +420,8 @@ module ElGamal {
    * not underflow; this circuit cannot check it. Callers verify sufficiency by
    * reading the plaintext via their own witness and asserting it with
    * `assertDecryptsTo` before calling.
+   *
+   * @notice The result's `c1` is not checked for the identity (see `add`).
    *
    * Requirements:
    *
@@ -442,6 +454,7 @@ module ElGamal {
    *
    * - `pk` is not the identity point.
    * - `r` is non-zero.
+   * - The result's `c1` is not the identity point.
    *
    * @param ct - The ciphertext to rerandomize.
    * @param pk - The recipient public key `ct` is encrypted under.
@@ -449,7 +462,11 @@ module ElGamal {
    * @return A fresh ciphertext of the same plaintext.
    */
   export pure circuit rerandomize(ct: Ciphertext, pk: JubjubPoint, r: JubjubScalar): Ciphertext {
-    return add(ct, encrypt(pk, 0, r));
+    const fresh = add(ct, encrypt(pk, 0, r));
+    // An identity `c1` means `r` cancelled the input's mask.
+    assert(fresh.c1 != ecMulGenerator(0 as JubjubScalar),
+           "ElGamal: identity c1");
+    return fresh;
   }
 
   // ---------------------------------------------------------------------------

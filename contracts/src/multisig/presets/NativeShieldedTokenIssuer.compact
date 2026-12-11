@@ -152,8 +152,8 @@ pragma language_version >= 0.28.0;
  *   coin is paid into the tx by whoever submits it so replaying a
  *   signature against a different coin destroys the submitter's own funds and
  *   still refunds the bound `refundTo`.
- * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
- *   high-s encoding is an invalid signature.
+ * - Low-s: verification goes through `Ecdsa_assertSecp256k1EcdsaLowS`, so a
+ *   high-s encoding fails with `Ecdsa: high-s signature`.
  * - Distinct signers: every gated circuit verifies `t` distinct registered
  *   signers, so no set of fewer than `t` keys creates or destroys tokens.
  * - Immutable signer set: no signer reconfiguration circuit is exported, so
@@ -453,7 +453,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned coin info is the only copy available to the
    * recipient; deliver it out of band.
    *
-   * @constraints k=18, rows=129404
+   * @constraints k=18, rows=129402
    *
    * Requirements:
    *
@@ -501,7 +501,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice Persist the returned coin info for `burnFromSelf`. It is not on
    * chain; `_calculateCoinNonce` over the signatures rebuilds its nonce.
    *
-   * @constraints k=17, rows=128655
+   * @constraints k=17, rows=128653
    *
    * Requirements:
    *
@@ -545,7 +545,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned refund coin info is the only copy available to
    * `refundTo`; deliver it out of band.
    *
-   * @constraints k=18, rows=152672
+   * @constraints k=18, rows=152670
    *
    * Requirements:
    *
@@ -602,7 +602,7 @@ module NativeShieldedTokenIssuer<#t> {
    * The digest binds `coin.nonce` and `coin.value`, so approvals authorize one
    * specific holding rather than an amount.
    *
-   * @constraints k=18, rows=141953
+   * @constraints k=18, rows=141951
    *
    * Requirements:
    *

@@ -160,8 +160,8 @@ pragma language_version >= 0.28.0;
  *   different random value on each. From then on an approval of either kind
  *   is valid on one branch only. Until then a rotation approval replays on
  *   the other branch, so the signers submit their rotations themselves.
- * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
- *   high-s encoding is an invalid signature.
+ * - Low-s: verification goes through `Ecdsa_assertSecp256k1EcdsaLowS`, so a
+ *   high-s encoding fails with `Ecdsa: high-s signature`.
  * - Distinct signers: `assertApprovals` takes exactly `t` keys and rejects a
  *   repeated commitment, so no set of fewer than `t` registered signers
  *   moves value. `initialize` rejects `n < t`.
@@ -609,7 +609,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * @notice `to` must be a `ShieldedUser`. A contract-addressed coin would be
    * unclaimable, making the transaction malformed.
    *
-   * @constraints k=18, rows=146786
+   * @constraints k=18, rows=146784
    *
    * Requirements:
    *
@@ -683,7 +683,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * authorized by threshold signatures. Every `Execute` approval signed
    * before it lands is void.
    *
-   * @constraints k=17, rows=111040
+   * @constraints k=17, rows=111038
    *
    * Requirements:
    *

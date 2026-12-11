@@ -230,7 +230,7 @@ describe('NativeShieldedStatelessTreasury 1-of-3', () => {
           [S1.publicKey],
           [sign(S1, wrongDigest)],
         ),
-      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+      ).rejects.toThrow('Ecdsa: invalid signature');
     });
 
     it('rejects the zero recipient', async () => {
@@ -257,7 +257,7 @@ describe('NativeShieldedStatelessTreasury 1-of-3', () => {
 
       await expect(
         multisig.execute(TO, 100n, DEADLINE, COIN, [S1.publicKey], [held]),
-      ).rejects.toThrow('Secp256k1EcdsaMultisig: invalid signature');
+      ).rejects.toThrow('Ecdsa: invalid signature');
     });
   });
 

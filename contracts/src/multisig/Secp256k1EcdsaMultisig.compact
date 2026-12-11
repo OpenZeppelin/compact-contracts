@@ -52,8 +52,8 @@ pragma language_version >= 0.28.0;
  *   uninitialized registry fails before any signature work. Then pairwise
  *   distinct commitments, then per entry a registered commitment and a valid
  *   signature.
- * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
- *   high-s encoding is an invalid signature.
+ * - Low-s: verification goes through `Ecdsa_assertSecp256k1EcdsaLowS`, so a
+ *   high-s encoding fails with `Ecdsa: high-s signature`.
  * - Distinct signers: all `t(t-1)/2` pairs are compared, so no key counts
  *   twice.
  * - Bounds: `Signer` rejects `t > n` at `initialize`.
@@ -87,8 +87,8 @@ pragma language_version >= 0.28.0;
  * @dev Performance:
  * - Cost is per entry: one ECDSA verify and one `H` for each of the `t`
  *   approvals, plus `t(t-1)/2` `Bytes<32>` compares.
- * - `assertApprovals`: `t = 1` is k=16, rows=57341; `t = 2` is
- *   k=17, rows=92974; `t = 3` is k=18, rows=131913.
+ * - `assertApprovals`: `t = 1` is k=16, rows=57340; `t = 2` is
+ *   k=17, rows=92972; `t = 3` is k=18, rows=131910.
  *
  * @dev Composition:
  * - Import this module at exactly one width per contract. Two widths
@@ -197,10 +197,7 @@ module Secp256k1EcdsaMultisig<#t> {
 
     for (const i of 0..t) {
       Signer_assertSigner(commitments[i]);
-      assert(
-        Ecdsa_secp256k1EcdsaVerifyLowS(msgHash, signatures[i], pubkeys[i]),
-        "Secp256k1EcdsaMultisig: invalid signature"
-      );
+      Ecdsa_assertSecp256k1EcdsaLowS(msgHash, signatures[i], pubkeys[i]);
     }
   }
 
