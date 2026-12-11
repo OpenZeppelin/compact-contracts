@@ -21,7 +21,10 @@ import {
   type ContractAddress,
   type Either,
 } from './simulators/ConfidentialFungibleTokenSimulator.js';
-import { ConfidentialFungibleTokenPrivateState } from './witnesses/ConfidentialFungibleTokenWitnesses.js';
+import {
+  ConfidentialFungibleTokenPrivateState,
+  DEFAULT_RANDOMNESS_SEED,
+} from './witnesses/ConfidentialFungibleTokenWitnesses.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -515,6 +518,9 @@ describe.skipIf(isLiveBackend())(
       );
     });
 
+    const OWNER_MEMO_DOMAIN = padTag('OZ_CFT_escrow_owner_v1');
+    const SPENDER_CAP_MEMO_DOMAIN = padTag('OZ_CFT_escrow_spender_v1');
+
     const registerAll = async () => {
       for (const u of [ALICE, BOB, CHARLIE]) {
         await actAs(u);
@@ -880,8 +886,6 @@ describe.skipIf(isLiveBackend())(
     });
 
     it('lets the owner re-approve after a PARTIAL spend by decrypting the ownerMemo', async () => {
-      const OWNER_MEMO_DOMAIN = padTag('OZ_CFT_escrow_owner_v1');
-
       await approveBob(100n, 40n); // Alice: spendable 100 -> 60; escrow(Alice,Bob) = 40.
 
       // Bob partially spends 25 to Charlie (remaining allowance -> 15)
@@ -924,6 +928,126 @@ describe.skipIf(isLiveBackend())(
         55n,
       );
       await cft._burn(ALICE.caller, 55n);
+    });
+
+    it('lets the spender learn the cap from the spenderCapMemo and spend it', async () => {
+      // Far past any discrete-log search over the escrow ciphertext.
+      const cap = 2n ** 100n + 7n;
+      await approveBob(cap, cap);
+
+      // Bob is told nothing: the entry and his EK give him the cap.
+      await actAs(BOB);
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const learned = await ecdhMask.decrypt(
+        escrow.spenderCapMemo,
+        await elgamal.secretToScalar(BOB.encryptionKey),
+        SPENDER_CAP_MEMO_DOMAIN,
+      );
+      expect(learned).toBe(cap);
+
+      await cft.privateState.cachePlaintext(escrow.spenderCt, learned);
+      await cft.transferFrom(
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        learned,
+      );
+
+      // The whole cap moved: nothing is left to spend.
+      const drained = await cft.allowance(ALICE.accountId, BOB.accountId);
+      await cft.privateState.cachePlaintext(drained.spenderCt, 0n);
+      await expect(
+        cft._burnFrom(BOB.caller, ALICE.accountId, 1n),
+      ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
+    });
+
+    it('keeps the spenderCapMemo across a transfer and a burn and replaces it on re-approve', async () => {
+      await approveBob(100n, 40n);
+      const bobEk = await elgamal.secretToScalar(BOB.encryptionKey);
+
+      // The memo records the approved cap, not the remaining 10.
+      const { before } = await spendEscrow(25n, 40n, 'transferFrom');
+      const { after } = await spendEscrow(5n, 15n, 'burnFrom');
+      expect(after.spenderCapMemo).toStrictEqual(before.spenderCapMemo);
+      expect(
+        await ecdhMask.decrypt(
+          after.spenderCapMemo,
+          bobEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).toBe(40n);
+
+      await actAs(ALICE);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        after.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, 60n + 10n);
+      await cft.approve(ALICE.caller, BOB.accountId, 20n);
+
+      const reapproved = await cft.allowance(ALICE.accountId, BOB.accountId);
+      expect(
+        await ecdhMask.decrypt(
+          reapproved.spenderCapMemo,
+          bobEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).toBe(20n);
+    });
+
+    it('keys the spenderCapMemo to the spender, its tag and its own randomness', async () => {
+      await approveBob(100n, 40n);
+      const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const aliceEk = await elgamal.secretToScalar(ALICE.encryptionKey);
+      const bobEk = await elgamal.secretToScalar(BOB.encryptionKey);
+
+      expect(
+        await ecdhMask.decrypt(
+          entry.spenderCapMemo,
+          aliceEk,
+          SPENDER_CAP_MEMO_DOMAIN,
+        ),
+      ).not.toBe(40n);
+      expect(
+        await ecdhMask.decrypt(entry.spenderCapMemo, bobEk, OWNER_MEMO_DOMAIN),
+      ).not.toBe(40n);
+
+      // Equal points would mean the memo and the escrow ciphertext share one
+      // scalar under the spender's key, which lets an observer test guesses of
+      // the cap.
+      expect(entry.spenderCapMemo.ephemeralPk).not.toEqual(entry.spenderCt.c1);
+    });
+
+    it('derives the spenderCapMemo ephemeral from the seed and the owner', async () => {
+      await approveBob(100n, 40n);
+      await fundAndApprove(CHARLIE, 100n, 70n);
+      const fromAlice = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const fromCharlie = await cft.allowance(CHARLIE.accountId, BOB.accountId);
+
+      const ephemeralFor = (owner: TestUser) =>
+        ecMulGenerator(
+          degradeToTransient(
+            persistentHash(new CompactTypeVector(3, new CompactTypeBytes(32)), [
+              padTag('approve_spender_memo'),
+              DEFAULT_RANDOMNESS_SEED,
+              owner.accountId,
+            ]),
+          ),
+        );
+      expect(fromAlice.spenderCapMemo.ephemeralPk).toEqual(ephemeralFor(ALICE));
+      expect(fromCharlie.spenderCapMemo.ephemeralPk).toEqual(
+        ephemeralFor(CHARLIE),
+      );
+
+      // Both memos are under Bob's key and both owners use one seed. A shared
+      // ephemeral would share the pad, and the ciphertexts would then differ
+      // by exactly the difference of the caps.
+      expect(fromCharlie.spenderCapMemo.ephemeralPk).not.toEqual(
+        fromAlice.spenderCapMemo.ephemeralPk,
+      );
+      expect(
+        fromCharlie.spenderCapMemo.cts[0] - fromAlice.spenderCapMemo.cts[0],
+      ).not.toBe(30n);
     });
 
     it('re-randomizes every escrow value across spends under one spender seed', async () => {
@@ -1142,11 +1266,99 @@ describe.skipIf(isLiveBackend())(
       ).rejects.toThrow('ConfidentialFungibleToken: insufficient allowance');
     });
 
-    it('approve(spender, 0) stores a real memo, not the sentinel', async () => {
+    it('approve(spender, 0) stores real memos, not the sentinel', async () => {
       await approveBob(100n, 0n);
 
       const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
       expect(entry.ownerMemo.ephemeralPk).not.toEqual(identityPoint());
+      expect(entry.spenderCapMemo.ephemeralPk).not.toEqual(identityPoint());
+    });
+
+    // `approve` reads the escrow entry to refund it and every spend rewrites
+    // that entry, so the two contest it. Neither side fails an assert: the call
+    // that lands second is rejected when the node replays it.
+    const READ_MISMATCH = /mismatch between expected .* and actual .* read/;
+
+    // Loads Alice with the plaintext her next `approve` of Bob has to prove. The
+    // refund is homomorphic, so that is her spendable plus the escrowed amount.
+    const cacheRefundedBalance = async (total: bigint) => {
+      await actAs(ALICE);
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        escrow.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, total);
+    };
+
+    const buildRevoke = async (total: bigint) => {
+      await cacheRefundedBalance(total);
+      return cft.captureTranscript('approve', ALICE.caller, BOB.accountId, 0n);
+    };
+
+    it('replays a captured revoke against unchanged state', async () => {
+      await approveBob(100n, 40n);
+      const revoke = await buildRevoke(100n);
+
+      expect(() => cft.replayTranscript(revoke)).not.toThrow();
+    });
+
+    // Value 1 is here because it behaves as value 0 does: the entry is
+    // rewritten whatever the amount
+    it.each([
+      ['a zero-value spend', 0n],
+      ['a spend of 1', 1n],
+    ])(
+      'rejects a revoke built before %s when the node replays it',
+      async (_, value) => {
+        await approveBob(100n, 40n);
+        const revoke = await buildRevoke(100n);
+
+        const { before, after } = await spendEscrow(value, 40n);
+        expect(after).not.toStrictEqual(before);
+
+        expect(() => cft.replayTranscript(revoke)).toThrow(READ_MISMATCH);
+      },
+    );
+
+    it('lands a rebuilt revoke after a zero-value spend and refunds in full', async () => {
+      await approveBob(100n, 40n);
+      await spendEscrow(0n, 40n);
+
+      await cacheRefundedBalance(100n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
+
+      // Alice holds all 100 again: the zero-value spend took nothing.
+      await cft.privateState.cachePlaintext(
+        await cft.balanceOf(ALICE.accountId),
+        100n,
+      );
+      await expect(cft._burn(ALICE.caller, 101n)).rejects.toThrow(
+        'ConfidentialFungibleToken: insufficient balance',
+      );
+      await cft._burn(ALICE.caller, 100n);
+    });
+
+    it('rejects a spend built before a revoke when the node replays it', async () => {
+      await approveBob(100n, 40n);
+
+      await actAs(BOB);
+      await cft.privateState.cachePlaintext(
+        (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
+        40n,
+      );
+      const spend = await cft.captureTranscript(
+        'transferFrom',
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        40n,
+      );
+
+      await cacheRefundedBalance(100n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
+
+      expect(() => cft.replayTranscript(spend)).toThrow(READ_MISMATCH);
     });
   },
 );
@@ -1187,8 +1399,8 @@ describe.skipIf(isLiveBackend())(
 
     it('returns the absent-allowance placeholder when no escrow exists', async () => {
       // Pin the exact shape, not just that two missing pairs agree: every
-      // point is the identity. The amounts are Enc(0); `ownerMemo` is a
-      // sentinel, not an encrypted zero, and wallets branch on this shape.
+      // point is the identity. The amounts are Enc(0); the two memos are
+      // sentinels, not encrypted zeros, and wallets branch on this shape.
       const id = identityPoint();
       for (const [owner, spender] of [
         [ALICE.accountId, BOB.accountId],
@@ -1201,16 +1413,29 @@ describe.skipIf(isLiveBackend())(
         expect(entry.ownerCt.c2).toEqual(id);
         expect(entry.ownerMemo.ephemeralPk).toEqual(id);
         expect(entry.ownerMemo.cts).toStrictEqual([0n]);
+        expect(entry.spenderCapMemo.ephemeralPk).toEqual(id);
+        expect(entry.spenderCapMemo.cts).toStrictEqual([0n]);
       }
 
-      // The sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.
-      const { ownerMemo } = await cft.allowance(ALICE.accountId, BOB.accountId);
+      // A sentinel memo is not decryptable: `EcdhMask_decrypt` rejects it.
+      const { ownerMemo, spenderCapMemo } = await cft.allowance(
+        ALICE.accountId,
+        BOB.accountId,
+      );
       const ownerScalar = await elgamal.secretToScalar(ALICE.encryptionKey);
       await expect(
         ecdhMask.decrypt(
           ownerMemo,
           ownerScalar,
           padTag('OZ_CFT_escrow_owner_v1'),
+        ),
+      ).rejects.toThrow('identity ephemeral');
+      const spenderScalar = await elgamal.secretToScalar(BOB.encryptionKey);
+      await expect(
+        ecdhMask.decrypt(
+          spenderCapMemo,
+          spenderScalar,
+          padTag('OZ_CFT_escrow_spender_v1'),
         ),
       ).rejects.toThrow('identity ephemeral');
     });
@@ -1591,6 +1816,99 @@ describe.skipIf(isLiveBackend())(
       expect((await cft.pendingOf(ALICE.accountId)).c1).not.toEqual(
         identityPoint(),
       );
+    });
+
+    describe('in-flight calls', () => {
+      const READ_MISMATCH = /mismatch between expected .* and actual .* read/;
+
+      /** Alice holds 500 spendable and 100 pending; Bob holds nothing. */
+      const fundAlice = async () => {
+        await registerBoth();
+        await actAs(ALICE);
+        await cft._mint(ALICE.accountId, 500n);
+        await cft.sweep(ALICE.caller);
+        await cft.privateState.cachePlaintext(
+          await cft.balanceOf(ALICE.accountId),
+          500n,
+        );
+        await cft._mint(ALICE.accountId, 100n);
+      };
+
+      const creditAliceWithNothing = async () => {
+        await actAs(BOB);
+        await cft.privateState.cachePlaintext(
+          await cft.balanceOf(BOB.accountId),
+          0n,
+        );
+        await cft.transfer(BOB.caller, ALICE.accountId, 0n);
+        await actAs(ALICE);
+      };
+
+      it('replays a captured sweep against unchanged state', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        expect(() => cft.replayTranscript(sweep)).not.toThrow();
+      });
+
+      it('rejects a sweep built before a zero-value credit from an empty account', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        await creditAliceWithNothing();
+
+        expect(() => cft.replayTranscript(sweep)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a credit built before the recipient sweeps', async () => {
+        await fundAlice();
+        const credit = await cft.captureTranscript(
+          '_mint',
+          ALICE.accountId,
+          10n,
+        );
+
+        await cft.sweep(ALICE.caller);
+
+        expect(() => cft.replayTranscript(credit)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a transfer built before the sender sweeps', async () => {
+        await fundAlice();
+        const transfer = await cft.captureTranscript(
+          'transfer',
+          ALICE.caller,
+          BOB.accountId,
+          50n,
+        );
+
+        await cft.sweep(ALICE.caller);
+
+        expect(() => cft.replayTranscript(transfer)).toThrow(READ_MISMATCH);
+      });
+
+      it('rejects a sweep built before the caller transfers', async () => {
+        await fundAlice();
+        const sweep = await cft.captureTranscript('sweep', ALICE.caller);
+
+        await cft.transfer(ALICE.caller, BOB.accountId, 50n);
+
+        expect(() => cft.replayTranscript(sweep)).toThrow(READ_MISMATCH);
+      });
+
+      it('replays a transfer built before a credit to the sender', async () => {
+        await fundAlice();
+        const transfer = await cft.captureTranscript(
+          'transfer',
+          ALICE.caller,
+          BOB.accountId,
+          50n,
+        );
+
+        await creditAliceWithNothing();
+
+        expect(() => cft.replayTranscript(transfer)).not.toThrow();
+      });
     });
 
     it('_move conserves: debits caller, credits recipient pending, net zero', async () => {

@@ -29,20 +29,26 @@ pragma language_version >= 0.28.0;
  * @notice This variant is deterministic and recipient-PUBLIC by design: derived
  * nonces are predictable from public state, so anyone can recompute the coin
  * commitment for candidate recipient keys. For recipient privacy, call the base
- * `_mint` with a secret, cryptographically random nonce instead. (An earlier
- * design seeded a hash chain to make the sequence look random; that bought
- * nothing here because the seed and chain are disclosed to public state, so it
- * was removed.)
+ * `_mint` with a secret, cryptographically random nonce instead. A coin minted
+ * to the contract itself with a derived nonce is also amount-public when
+ * burned: an observer can follow it to the change commitment of a partial
+ * `_burnFromSelf` and find the amount by trying values. (An earlier design
+ * seeded a hash chain to make the sequence look random; that bought nothing
+ * here because the seed and chain are disclosed to public state, so it was
+ * removed.)
  *
- * @notice Collision-griefing. Derived nonces are predictable, so an actor with a
- * caller-nonce mint can pre-mint a colliding commitment and make the matching
- * derived-nonce mint fail. Mitigations:
- * - Access-control both mint paths, and avoid exposing them at different trust
- *   levels.
+ * @notice Collision-griefing. Derived nonces are predictable, so the commitment
+ * of the next derived-nonce mint follows from public state, the recipient and
+ * the amount. Any holder of at least that amount of the same color can create
+ * it first with an ordinary transfer to that recipient, and the matching mint
+ * is rejected as a duplicate. It costs them a real coin of that value, which
+ * the recipient can spend. Access control on the mint paths does not prevent
+ * this.
  * - Do not rely on retrying. The nonce is a pure function of the counter, and a
  *   reverted mint will not advance it, so an identical retry collides again.
  *   Recovery is a mint with different inputs (recipient or amount): it advances
  *   the counter, so the original tuple then mints against a fresh nonce.
+ * - For mints that must not be blockable, pass `_mint` a secret, random nonce.
  */
 module NativeShieldedTokenDerivedNonce {
   import CompactStandardLibrary;

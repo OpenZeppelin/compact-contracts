@@ -98,8 +98,9 @@ const hex = (bytes: Uint8Array): string =>
 
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 25;
 
-// Each case drives several circuit calls; the default 5 s is too short under load.
-const TIMEOUT = 120_000;
+// Each case drives several circuit calls, too many for the dry default of 5 s.
+// On live each call is a transaction, and the project's timeout applies.
+const TIMEOUT = isLiveBackend() ? undefined : 120_000;
 
 let token: ConfidentialNoteFungibleTokenAuditSimulator;
 
