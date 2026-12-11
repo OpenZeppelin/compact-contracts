@@ -1,5 +1,12 @@
+import {
+  type CompactType,
+  CompactTypeBytes,
+  CompactTypeSecp256k1Scalar,
+  persistentHash,
+} from '@midnight-ntwrk/compact-runtime';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  type EcdsaSignature,
   type Signer,
   sign,
   signerFromLabel,
@@ -11,6 +18,7 @@ import type {
 } from '../../../../artifacts/multisig/presets/test/mocks/MockNativeShieldedTokenIssuer1To3/contract/index.js';
 import { mintMsgHash } from '../../test/EcdsaTestUtils.js';
 import {
+  calculateCoinNonce,
   calculateSignerId,
   NativeShieldedTokenIssuer1To3Simulator,
 } from './simulators/NativeShieldedTokenIssuer1To3Simulator.js';
@@ -57,6 +65,39 @@ async function mint(
     signers.map((s) => s.publicKey),
     signers.map((s) => sign(s, digest)),
   );
+}
+
+/**
+ * The coin nonce rebuilt without `Prf`: `persistentHash` over the flat
+ * preimage `{tag, r_1, s_1}` in the Compact encoding.
+ */
+function referenceCoinNonce(signatures: EcdsaSignature[]): Uint8Array {
+  const tag = new Uint8Array(32);
+  Buffer.from('NativeShieldedTokenIssuer:nonce').copy(tag);
+  const bytes32 = new CompactTypeBytes(32);
+  const scalar = CompactTypeSecp256k1Scalar;
+  const preimage: CompactType<EcdsaSignature[]> = {
+    alignment: () =>
+      bytes32
+        .alignment()
+        .concat(
+          ...signatures.map(() =>
+            scalar.alignment().concat(scalar.alignment()),
+          ),
+        ),
+    toValue: (sigs) =>
+      bytes32
+        .toValue(tag)
+        .concat(
+          ...sigs.map((sig) =>
+            scalar.toValue(sig.r).concat(scalar.toValue(sig.s)),
+          ),
+        ),
+    fromValue: () => {
+      throw new Error('referenceCoinNonce: encode only');
+    },
+  };
+  return persistentHash(preimage, signatures);
 }
 
 /** Asserts `coin` is a well-formed coin of `m`'s token carrying `amount`. */
@@ -109,6 +150,27 @@ describe('NativeShieldedTokenIssuer 1-of-3', () => {
         await expectMintedCoin(multisig, coin, 100n);
       },
     );
+
+    it('takes the coin nonce from the one submitted signature', async () => {
+      const digest = mintMsgHash({
+        contractAddress: Uint8Array.from(
+          Buffer.from(multisig.contractAddress, 'hex'),
+        ),
+        instanceSalt: INSTANCE_SALT,
+        recipient: USER_RECIPIENT.bytes,
+        opNonce: await multisig.getNonce(),
+        amount: 100n,
+      });
+      const signatures = [sign(S2, digest)];
+      const coin = await multisig.mint(
+        100n,
+        USER_RECIPIENT,
+        [S2.publicKey],
+        signatures,
+      );
+      expect(coin.nonce).toStrictEqual(calculateCoinNonce(signatures));
+      expect(coin.nonce).toStrictEqual(referenceCoinNonce(signatures));
+    });
 
     it('rejects a lone signature from a non-signer', async () => {
       await expect(

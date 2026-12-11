@@ -1,10 +1,17 @@
-import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
+import {
+  type CompactType,
+  CompactTypeBytes,
+  CompactTypeSecp256k1Scalar,
+  convertBigintToBytes,
+  persistentHash,
+} from '@midnight-ntwrk/compact-runtime';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import {
+  type EcdsaSignature,
   highSTwin,
   type Signer,
   sign,
@@ -172,6 +179,39 @@ async function expectMintedCoin(
   expect(coin.nonce.length).toStrictEqual(32);
 }
 
+/**
+ * The coin nonce rebuilt without `Prf`: `persistentHash` over the flat
+ * preimage `{tag, r_1, s_1, ..., r_t, s_t}` in the Compact encoding.
+ */
+function referenceCoinNonce(signatures: EcdsaSignature[]): Uint8Array {
+  const tag = new Uint8Array(32);
+  Buffer.from('NativeShieldedTokenIssuer:nonce').copy(tag);
+  const bytes32 = new CompactTypeBytes(32);
+  const scalar = CompactTypeSecp256k1Scalar;
+  const preimage: CompactType<EcdsaSignature[]> = {
+    alignment: () =>
+      bytes32
+        .alignment()
+        .concat(
+          ...signatures.map(() =>
+            scalar.alignment().concat(scalar.alignment()),
+          ),
+        ),
+    toValue: (sigs) =>
+      bytes32
+        .toValue(tag)
+        .concat(
+          ...sigs.map((sig) =>
+            scalar.toValue(sig.r).concat(scalar.toValue(sig.s)),
+          ),
+        ),
+    fromValue: () => {
+      throw new Error('referenceCoinNonce: encode only');
+    },
+  };
+  return persistentHash(preimage, signatures);
+}
+
 /** A distinct 32-byte coin nonce, so two test coins are genuinely two UTXOs. */
 function nonceOf(label: string): Uint8Array {
   const n = new Uint8Array(32);
@@ -316,7 +356,6 @@ describe('NativeShieldedTokenIssuer', () => {
           }),
         ),
       );
-      expect(state._derivedNonceCounter).toStrictEqual(0n);
       expect(state._instanceSalt).toStrictEqual(INSTANCE_SALT);
       expect(state._signerCount).toStrictEqual(3n);
       expect(state._threshold).toStrictEqual(2n);
@@ -931,6 +970,98 @@ describe('NativeShieldedTokenIssuer', () => {
       });
     });
 
+    describe('coin nonce', () => {
+      beforeEach(async () => {
+        multisig = await freshMultisig();
+      });
+
+      const signAll = (signers: Signer[], digest: Uint8Array) =>
+        signers.map((s) => sign(s, digest));
+
+      it('mint takes the coin nonce from the submitted signatures', async () => {
+        const digest = await mintDigest(multisig, USER_RECIPIENT, 100n);
+        const signatures = signAll([S1, S2], digest);
+        const coin = await multisig.mint(
+          100n,
+          USER_RECIPIENT,
+          [S1.publicKey, S2.publicKey],
+          signatures,
+        );
+        expect(coin.nonce).toStrictEqual(referenceCoinNonce(signatures));
+        expect(coin.nonce).toStrictEqual(
+          await multisig._calculateCoinNonce(signatures),
+        );
+      });
+
+      it('mintToSelf takes the coin nonce from the submitted signatures', async () => {
+        const digest = await mintToSelfDigest(multisig, 100n);
+        const signatures = signAll([S1, S2], digest);
+        const coin = await multisig.mintToSelf(
+          100n,
+          [S1.publicKey, S2.publicKey],
+          signatures,
+        );
+        expect(coin.nonce).toStrictEqual(referenceCoinNonce(signatures));
+        expect(coin.nonce).toStrictEqual(
+          await multisig._calculateCoinNonce(signatures),
+        );
+      });
+
+      it('differs between two signer pairs at one opNonce', async () => {
+        const digest = await mintDigest(multisig, USER_RECIPIENT, 100n);
+        const signatures12 = signAll([S1, S2], digest);
+        const signatures13 = signAll([S1, S3], digest);
+        const nonce12 = await multisig._calculateCoinNonce(signatures12);
+        const nonce13 = await multisig._calculateCoinNonce(signatures13);
+        expect(nonce12).not.toStrictEqual(nonce13);
+
+        const coin = await multisig.mint(
+          100n,
+          USER_RECIPIENT,
+          [S1.publicKey, S3.publicKey],
+          signatures13,
+        );
+        expect(coin.nonce).toStrictEqual(nonce13);
+      });
+
+      it('differs for the same signers in the other order', async () => {
+        const digest = await mintDigest(multisig, USER_RECIPIENT, 100n);
+        const forward = signAll([S1, S2], digest);
+        const reversed = signAll([S2, S1], digest);
+        expect(await multisig._calculateCoinNonce(forward)).not.toStrictEqual(
+          await multisig._calculateCoinNonce(reversed),
+        );
+
+        const coin = await multisig.mint(
+          100n,
+          USER_RECIPIENT,
+          [S2.publicKey, S1.publicKey],
+          reversed,
+        );
+        expect(coin.nonce).toStrictEqual(referenceCoinNonce(reversed));
+      });
+
+      it.skipIf(isLiveBackend())(
+        'returns change of value minus amount on a partial burnFromSelf of a mintToSelf coin',
+        async () => {
+          const held = await getQualifiedShieldedCoinInfo(
+            contractOwner(multisig),
+            await mintToSelf(multisig, 100n, [S1, S2]),
+          );
+          const digest = await burnFromSelfDigest(multisig, 40n, held);
+          const change = await multisig.burnFromSelf(
+            held,
+            40n,
+            [S2.publicKey, S3.publicKey],
+            signAll([S2, S3], digest),
+          );
+          expect(change.is_some).toStrictEqual(true);
+          expect(change.value.value).toStrictEqual(60n);
+          expect(change.value.color).toStrictEqual(await multisig.tokenColor());
+        },
+      );
+    });
+
     // `burn` receives the holder's coin from the tx and spends it in the same
     // call, so a fabricated coin is fine on dry. On live the coin must exist:
     // mint to the deployer key, then burn that coin with the same key as
@@ -1174,9 +1305,8 @@ describe('NativeShieldedTokenIssuer', () => {
     });
 
     // A successful burn-from-self spends a real coin of the contract's own
-    // token. Its nonce is derived inside the mint circuit, so the spec cannot reconstruct
-    // it to recover the coin's `mt_index` on live (that is the wallet SDK's
-    // ciphertext-discovery job, out of scope for the coin tracker). The
+    // token. Recovering the coin's `mt_index` on live is the wallet SDK's
+    // ciphertext-discovery job, out of scope for the coin tracker. The
     // rejection paths below throw before the receive/spend, so they run on both
     // backends; the success paths are dry-only.
     describe('burnFromSelf', () => {

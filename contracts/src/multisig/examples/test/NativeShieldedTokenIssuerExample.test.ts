@@ -125,7 +125,6 @@ describe('NativeShieldedTokenIssuerExample', () => {
         }),
       ),
     );
-    expect(state._derivedNonceCounter).toStrictEqual(0n);
     expect(state._instanceSalt).toStrictEqual(INSTANCE_SALT);
     expect(state._signerCount).toStrictEqual(3n);
     expect(state._threshold).toStrictEqual(2n);
@@ -206,6 +205,28 @@ describe('NativeShieldedTokenIssuerExample', () => {
 
   it('mints with two valid signatures', async () => {
     await mint(100n);
+  });
+
+  it('computes the coin nonce of a mint from its signatures', async () => {
+    const c = ex.circuits.impure;
+    const recipient = shieldedTestKey().left;
+    const digest = mintMsgHash({
+      contractAddress: addrBytes(),
+      instanceSalt: INSTANCE_SALT,
+      recipient: recipient.bytes,
+      opNonce: await c.getNonce(),
+      amount: 100n,
+    });
+    const signatures = [sign(S1, digest), sign(S2, digest)];
+    const coin = await c.mint(
+      100n,
+      recipient,
+      [S1.publicKey, S2.publicKey],
+      signatures,
+    );
+    expect(
+      await ex.circuits.pure._calculateCoinNonce(signatures),
+    ).toStrictEqual(coin.nonce);
   });
 
   it('mints to itself through the wrapper', async () => {

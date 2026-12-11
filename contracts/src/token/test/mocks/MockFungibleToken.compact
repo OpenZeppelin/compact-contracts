@@ -15,6 +15,8 @@ import "../../FungibleToken" prefix FungibleToken_;
 
 export { Caller, ContractAddress, Either };
 
+export { FungibleToken__balances };
+
 /**
  * @description `init` is a param for testing.
  * If `init` is true, initialize the contract with the

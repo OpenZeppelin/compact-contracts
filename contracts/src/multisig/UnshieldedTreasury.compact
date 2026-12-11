@@ -61,13 +61,15 @@ module UnshieldedTreasury {
    * operation creates a zero-valued `_balances` entry, which
    * `getTokenBalance` reports the same as absence.
    *
-   * @warning Every non-zero deposit of a color rewrites the `_balances` entry
-   * that `_send` reads for that color, so a deposit that lands first
-   * invalidates every `_send` of the same color still waiting to be applied.
-   * A consumer that exposes `_deposit` without access control lets any
-   * depositor delay authorized sends for as long as they keep depositing; the
-   * sends must then be re-proven. No funds are lost. A zero-value deposit
-   * rewrites the entry with the same value and does not have this effect.
+   * @warning `_deposit` and `_send` both read and rewrite the `_balances`
+   * entry of their color. A non-zero deposit or a send that lands first
+   * invalidates every other deposit and send of that color still waiting to
+   * be applied, and those must be re-proven. A consumer that exposes
+   * `_deposit` without access control lets any depositor delay other deposits
+   * and authorized sends for as long as they keep depositing. No funds are
+   * lost. A zero-value deposit rewrites the entry with the same value and
+   * does not have this effect. On a color the treasury has not held, a
+   * zero-value deposit creates the entry and does have it.
    *
    * @notice Access control is NOT enforced here.
    * The consuming contract must gate this behind its own

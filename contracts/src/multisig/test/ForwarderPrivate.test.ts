@@ -255,6 +255,42 @@ describe('ForwarderPrivate module', () => {
       expect(result.sent.value).toEqual(400n);
       expect(result.sent.color).toEqual(COLOR);
     });
+
+    // Dry-only: a coin the contract never received has no spendable record on
+    // a real ledger.
+    it.skipIf(isLiveBackend())(
+      'drains a coin that never went through deposit',
+      async () => {
+        const undeposited = await MockForwarderPrivateSimulator.create(
+          commitment(PARENT_BYTES, OP_SECRET),
+          true,
+        );
+        const snap = zswapSnapshot(undeposited);
+        const result = await undeposited.drain(
+          makeQualifiedCoin(COLOR, AMOUNT, 0n),
+          key(PARENT_BYTES),
+          OP_SECRET,
+          AMOUNT,
+        );
+        const { inputs, outputs } = zswapDelta(undeposited, snap);
+
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0].value).toBe(AMOUNT);
+        expect(inputs[0].nonce).toStrictEqual(new Uint8Array(32));
+        expect(outputs).toHaveLength(1);
+        expect(outputs[0].coinInfo).toStrictEqual(result.sent);
+        expect(result.sent.color).toStrictEqual(COLOR);
+        expect(result.sent.value).toBe(AMOUNT);
+        expect(result.change).toStrictEqual({
+          is_some: false,
+          value: {
+            nonce: new Uint8Array(32),
+            color: new Uint8Array(32),
+            value: 0n,
+          },
+        });
+      },
+    );
   });
 
   // INV-34: a zero parent key is rejected before the commitment gate.

@@ -58,6 +58,10 @@ export pure circuit nullifierOf(note: Core_Note): Bytes<32> {
   return Utils_nullifierOf(note);
 }
 
+export pure circuit issuedTagOf(note: Core_Note): Bytes<32> {
+  return Utils_issuedTagOf(note);
+}
+
 export circuit spend(
                  recipientNote: Core_Note,
                  recipientPk: Field,

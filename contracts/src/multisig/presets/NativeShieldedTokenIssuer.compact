@@ -15,8 +15,8 @@ pragma language_version >= 0.28.0;
  *
  * Composes `Secp256k1EcdsaMultisig` (signer commitments, approval checks),
  * `NativeShieldedToken` as `NST_` (one token; domain, `name`, `symbol` and
- * `decimals` fixed at construction) and `NativeShieldedTokenDerivedNonce` as
- * `NSTDerivedNonce_` (coin nonces derived from a counter).
+ * `decimals` fixed at construction) and `Prf` (coin nonces hashed from the
+ * approving signatures).
  *
  * @dev Notation:
  * - `H<T>(...)`: `persistentHash<T>` (SHA-256) over the Compact encoding of
@@ -27,8 +27,7 @@ pragma language_version >= 0.28.0;
  * - `self`: `kernel.self().bytes`, this contract's address.
  * - `opNonce`: the `_counter` value read at the start of every operation
  *   (`mint`, `mintToSelf`, `burn`, `burnFromSelf`). It is the signature
- *   replay counter and is separate from the
- *   `NativeShieldedTokenDerivedNonce` counter that feeds coin nonces.
+ *   replay counter.
  * - `cm`: a signer commitment, the registry key.
  * - `color`: `tokenType(_domain, self)`, this token's coin color.
  *
@@ -61,8 +60,10 @@ pragma language_version >= 0.28.0;
  *   domain: pad(32, "Secp256k1EcdsaMultisig:signer") })`, `pkX` / `pkY`
  *   the affine coordinates as `Bytes<32>`. `_calculateSignerId` is the
  *   exported pure circuit.
- * - Coin nonce: `evolveNonce(counter, pad(32, "NativeShieldedToken:nonce"))`
- *   over the derived-nonce counter after its increment.
+ * - Coin nonce: `Prf.evaluate(pad(32, "NativeShieldedTokenIssuer:nonce"),
+ *   signatures)`, a `persistentHash` over the tag and the `Vector<t>` of
+ *   signatures as submitted. `_calculateCoinNonce` is the exported pure
+ *   circuit.
  * - Encoding: `H` hashes the Compact encoding, not a byte concatenation.
  *   Digest integers are big-endian ABI words (`utils/EvmAbi`), so an EVM
  *   signer's typed-data encoder reproduces them.
@@ -99,46 +100,44 @@ pragma language_version >= 0.28.0;
  *     `Signer_assertSigner`), so WHICH signers approved.
  *   - Mint: `amount`, as the `shieldedMints` effect under the token domain,
  *     and the coin commitment as a spend claim. Recipient and nonce are not
- *     published. The nonce is `evolveNonce` of the public
- *     `_derivedNonceCounter`, so a candidate recipient can be tested
- *     against the commitment.
+ *     published. The nonce is a hash of the signatures, so only a holder of
+ *     the approval can test a candidate recipient against the commitment.
  *   - MintToSelf: as `mint`, plus the same commitment as a receive claim and
  *     the contract named in the Zswap output.
  *   - Burn: the holder's coin commitment as a receive claim, the burn-output
  *     commitment and, on a partial burn, the refund commitment. `amount`,
- *     `coin.value` and `refundTo` stay hidden only while `coin` carries a
- *     nonce the observer does not know. A coin passed straight from `mint`
- *     has a derived nonce, so the receive claim links the burn to its mint
- *     and exposes all three by trial: `coin.value` from the mint, `amount`
- *     over `[0, value]` against the burn output, `refundTo` against the
- *     refund commitment.
+ *     `coin.value` and `refundTo` stay hidden from anyone who does not know
+ *     the nonce of `coin`. For a coin passed straight from `mint`, the
+ *     holders of that mint's approval know it: the receive claim links the
+ *     burn to its mint and exposes all three by trial, `coin.value` from the
+ *     mint, `amount` over `[0, value]` against the burn output, `refundTo`
+ *     against the refund commitment.
  *   - BurnFromSelf: the spent coin's nullifier, the burn-output commitment
  *     and, on a partial burn, the change commitment as both spend and
  *     receive claim. `amount`, the coin's value and `mt_index` are not
- *     published, but every held coin has a derived nonce, so its nullifier
- *     links the burn to its mint and `amount` is recoverable by trial over
- *     `[0, value]`.
+ *     published. The held coin's nonce is known to whoever holds the mint
+ *     approval it descends from, and to whoever has seen a `BurnFromSelf`
+ *     message naming it. For them the nullifier links the burn to the coin
+ *     and `amount` is recoverable by trial over `[0, value]`.
  * - Public, as state:
- *   - Cells: `_counter`, `_domainSeparator`, `_derivedNonceCounter`,
- *     `_signers`, `_signerCount`, `_threshold`, `_instanceSalt`, `_domain`,
+ *   - Cells: `_counter`, `_domainSeparator`, `_signers`, `_signerCount`,
+ *     `_threshold`, `_instanceSalt`, `_domain`,
  *     `_name` / `_symbol` / `_decimals`, `_isInitialized`. All are exported, so an implementing
  *     contract can surface them in its `ledger()` reader.
  *   - Absent: no supply, no balances, no coin registry.
  * - Private:
  *   - Signer material: public keys and signatures are verified in-circuit,
  *     never disclosed.
- *   - Operation data: `burn` amounts and `refundTo`, for a coin whose nonce
- *     is secret. Mint recipients, up to the commitment test above.
+ *   - Operation data: `burn` amounts and `refundTo`, mint recipients and
+ *     every coin nonce, from anyone who holds no matching approval.
  * - Signer identity: keys sit behind `cm` with a public salt, so an observer
  *   holding a candidate key can test membership; one without cannot
  *   correlate a signer across deployments.
  * - Counterparty: a mint recipient learns nothing beyond the coin handed over
- *   out of band; every observer learns the amount of every mint and can
- *   test a candidate recipient against the commitment.
- * - Auditability: mint amounts are public; `burnFromSelf` amounts are
- *   recoverable by trial, `burn` amounts only for a linkable coin. No
- *   on-chain total is kept. `NativeShieldedTokenPublicSupply` adds one and
- *   makes burn amounts public.
+ *   out of band; every observer learns the amount of every mint.
+ * - Auditability: mint amounts are public. Burn amounts are visible only to
+ *   holders of the matching approvals. No on-chain total is kept.
+ *   `NativeShieldedTokenPublicSupply` adds one and makes burn amounts public.
  *
  * @notice Security:
  * - Digest binding: each struct binds its type hash, `self`, `opNonce` and
@@ -160,20 +159,29 @@ pragma language_version >= 0.28.0;
  * - Immutable signer set: no signer reconfiguration circuit is exported, so
  *   the commitments and the threshold are fixed. Losing more than `n - t`
  *   keys freezes the contract.
- * - Griefing: the derived-nonce mints are the only mint paths and both are
- *   threshold-gated, so `NativeShieldedTokenDerivedNonce`'s
- *   collision-griefing precondition (a caller-nonce mint at another trust
- *   level) is absent.
+ * - Griefing: a coin commitment follows from its nonce, color, value and
+ *   owner, and the ledger rejects a duplicate.
+ *   - Mints: the coin nonce is a hash of the signatures, so only a holder of
+ *     that approval can create the coin first and block the mint. After a
+ *     leaked approval, sign with another signer set, or let any other
+ *     operation land first so `opNonce` moves.
+ *   - Partial `burnFromSelf`: the change follows from the held coin's nonce
+ *     and `amount`. Whoever knows that nonce and gets a `burn` approved can
+ *     fund it with a coin of the same commitment and block the burn. Burn
+ *     another amount instead.
+ * - Approval secrecy: the signatures are the key of the coin nonce. Keep an
+ *   approval secret until its operation lands, and a `mintToSelf` approval
+ *   for as long as the contract holds that coin or change descending from it.
+ *   A `BurnFromSelf` message names the held coin's nonce in the clear, so
+ *   show it to the signers only.
  * - Atomicity: a failed assert rejects the whole tx before any state moves;
- *   neither counter advances and the sender pays no fee.
+ *   the counter does not advance and the sender pays no fee.
  *
  * @notice Concurrency:
  * - Replay counter: `mint`, `mintToSelf`, `burn` and `burnFromSelf` read
  *   `_counter` into the digest. The read is pinned, so any two of them in one block
  *   conflict: at most one operation lands per block, and the losing signers
  *   re-sign at the next nonce.
- * - Derived-nonce counter: both mints also pin it (`evolveNonce` consumes
- *   it); the `_counter` conflict already covers those pairs.
  * - `getNonce`: submitted as a tx it pins `_counter` and conflicts with any
  *   same-block operation.
  * - Views: metadata, `tokenColor` and the signer views read only state
@@ -195,17 +203,19 @@ pragma language_version >= 0.28.0;
  *   `_calculateSignerId(pk, salt)`, pass them as `signerCommitments`.
  * - Per operation: read `getNonce()`, rebuild the digest as
  *   `EcdsaTestUtils.ts` does, collect `t` low-s signatures off-chain, submit
- *   keys and signatures in matching `Vector<t>` positions.
+ *   keys and signatures in matching `Vector<t>` positions. Keep the approval
+ *   secret (see Security).
  * - `mint`: hand the returned `ShieldedCoinInfo` to the recipient out of
  *   band; contract-initiated mints create no ciphertext, so a wallet cannot
- *   find the coin by scanning.
+ *   find the coin by scanning. Keep the signatures in submitted order:
+ *   `_calculateCoinNonce` rebuilds the coin nonce from them.
  * - `mintToSelf`: persist the returned coin as a contract holding, as for
- *   `burnFromSelf` change.
+ *   `burnFromSelf` change, or keep the signatures and rebuild it.
  * - `burn`: the holder's wallet funds `coin` into the tx; hand the returned
  *   refund coin to `refundTo` out of band. For an unlinkable burn the holder
  *   re-nonces the coin first (a wallet self-transfer yields a fresh secret
- *   nonce); the minted coin as-is is valid but linkable. The contract cannot
- *   enforce this.
+ *   nonce); the minted coin as-is is valid but linkable by whoever holds its
+ *   mint approval. The contract cannot enforce this.
  * - `burnFromSelf` coin selection: pick the coin before collecting
  *   signatures, not after. Its `nonce` and `value` are in the digest, so
  *   signers approve one holding and the submitted coin must be that one.
@@ -220,14 +230,12 @@ pragma language_version >= 0.28.0;
  *
  * @notice Scalability:
  * - Throughput: one operation per block (see Concurrency).
- * - State: constant-size, two counters and an `n`-entry signer set. Nothing
+ * - State: constant-size, one counter and an `n`-entry signer set. Nothing
  *   grows per operation.
  * - Amounts: mints cap at `Uint<64>` by `mintShieldedToken`. Burns take
  *   `Uint<128>`, the coin value range.
  *
  * @dev Composition:
- * - Recipient privacy: pass a caller-supplied secret random nonce to
- *   `NST__mint` / `NST__mintToSelf` instead of `NSTDerivedNonce__deriveNonce()`.
  * - Deposits: no deposit-and-hold path; `burn` receives and spends the
  *   holder's coin in one call.
  */
@@ -238,18 +246,15 @@ module NativeShieldedTokenIssuer<#t> {
   import "../../crypto/Eip712" prefix Eip712_;
   import "../../utils/EvmAbi" prefix EvmAbi_;
   import "../../token/NativeShieldedToken" prefix NST_;
-  import "../../token/extensions/NativeShieldedTokenDerivedNonce" prefix NSTDerivedNonce_;
+  import "../../crypto/prf/Prf" prefix Prf_;
 
   // Named import/re-export of the composed modules' state only, so an
   // implementing contract can surface every ledger field under its own key.
-  // The circuits stay behind the prefixes above. The derived-nonce counter is
-  // aliased because this module's replay counter already owns `_counter`.
+  // The circuits stay behind the prefixes above.
   import { _instanceSalt, _signers, _signerCount, _threshold } from "../Secp256k1EcdsaMultisig"<t>;
   import { _domain, _name, _symbol, _decimals, _isInitialized } from "../../token/NativeShieldedToken";
-  import { _counter as _derivedNonceCounter } from "../../token/extensions/NativeShieldedTokenDerivedNonce";
   export { _instanceSalt, _signers, _signerCount, _threshold };
   export { _domain, _name, _symbol, _decimals, _isInitialized };
-  export { _derivedNonceCounter };
 
   /**
    * @description Signature replay counter. Every operation (`mint`,
@@ -421,16 +426,34 @@ module NativeShieldedTokenIssuer<#t> {
   }
 
   /**
+   * @description Returns the coin nonce `mint` and `mintToSelf` use for
+   * these signatures.
+   *
+   * @notice The order of `signatures` matters.
+   *
+   * @param {Vector<t, Secp256k1EcdsaSignature>} signatures - The approving signatures, as submitted.
+   * @returns {Bytes<32>} The coin nonce.
+   */
+  export pure circuit _calculateCoinNonce(
+    signatures: Vector<t, Secp256k1EcdsaSignature>
+  ): Bytes<32> {
+    return Prf_evaluate<Bytes<32>, Vector<t, Secp256k1EcdsaSignature>>(
+      pad(32, "NativeShieldedTokenIssuer:nonce"),
+      signatures
+    );
+  }
+
+  /**
    * @description Mints a new shielded coin of this contract's token to
    * `recipient`, authorized by threshold signatures.
    *
-   * The coin nonce comes from `NativeShieldedTokenDerivedNonce`, so anyone
-   * can test a candidate recipient against the coin commitment.
+   * The coin nonce is `_calculateCoinNonce(signatures)`, so only a holder of
+   * the approval can test a candidate recipient against the coin commitment.
    *
    * @notice The returned coin info is the only copy available to the
    * recipient; deliver it out of band.
    *
-   * @constraints k=17, rows=126139
+   * @constraints k=18, rows=129402
    *
    * Requirements:
    *
@@ -467,7 +490,7 @@ module NativeShieldedTokenIssuer<#t> {
 
     Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
 
-    return NST__mint(recipient, amount, NSTDerivedNonce__deriveNonce());
+    return NST__mint(recipient, amount, _calculateCoinNonce(signatures));
   }
 
   /**
@@ -475,10 +498,10 @@ module NativeShieldedTokenIssuer<#t> {
    * contract itself, claimed in the same call, authorized by threshold
    * signatures.
    *
-   * @notice The returned coin info is the contract's only record of the
-   * holding; persist it for `burnFromSelf`.
+   * @notice Persist the returned coin info for `burnFromSelf`. It is not on
+   * chain; `_calculateCoinNonce` over the signatures rebuilds its nonce.
    *
-   * @constraints k=17, rows=121918
+   * @constraints k=17, rows=128653
    *
    * Requirements:
    *
@@ -511,7 +534,7 @@ module NativeShieldedTokenIssuer<#t> {
 
     Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
 
-    return NST__mintToSelf(amount, NSTDerivedNonce__deriveNonce());
+    return NST__mintToSelf(amount, _calculateCoinNonce(signatures));
   }
 
   /**

@@ -96,6 +96,12 @@ export class NativeShieldedTokenIssuer2To3Simulator extends NativeShieldedTokenI
     return this.circuits.pure._calculateSignerId(pk, salt);
   }
 
+  public _calculateCoinNonce(
+    signatures: EcdsaSignature[],
+  ): Promise<Uint8Array> {
+    return this.circuits.pure._calculateCoinNonce(signatures);
+  }
+
   public mint(
     amount: bigint,
     recipient: ZswapCoinPublicKey,
@@ -179,4 +185,8 @@ export function calculateSignerId(
   salt: Uint8Array,
 ): Uint8Array {
   return pureCircuits._calculateSignerId(pk, salt);
+}
+
+export function calculateCoinNonce(signatures: EcdsaSignature[]): Uint8Array {
+  return pureCircuits._calculateCoinNonce(signatures);
 }

@@ -27,6 +27,17 @@ pragma language_version >= 0.28.0;
  * the authenticator's account derivation, for example
  * `AuthPrfPseudonym.deriveIdentifier`.
  *
+ * @warning Cross-deployment linkage. The encryption public key is a function
+ * of the EK alone: no salt or contract address enters `ElGamal.derivePk`.
+ * Registering the same EK on two deployments publishes the same `pk` in both
+ * `_encryptionKeys` maps and links the two accounts, even when the
+ * authenticator's salts differ and the account ids are unrelated. The sharing
+ * permitted above is safe against key recovery, not against this link. A
+ * wallet that wants unlinkable accounts uses a distinct EK per deployment,
+ * for example derived from a master secret and the contract address, or from
+ * a master secret and the deployment salt when registering before the address
+ * exists. The EK input must always include a high-entropy wallet secret.
+ *
  * @notice Supply. The mint/burn building blocks (`_mint`/`_burn`/`_burnFrom`)
  * live here; total-supply tracking is an optional add-on
  * (`extensions/ConfidentialFungibleTokenPublicSupply`) a composing contract pairs
@@ -179,7 +190,7 @@ pragma language_version >= 0.28.0;
  * encryption secret (no discrete-log search, no bounded-value table), updating
  * its local plaintext balance cache.
  *
- * Two caveats:
+ * Three caveats:
  *
  *  (1) Memos record CREDITS only: debits (sends, approvals, burns) move
  *      value with no memo and a hidden amount, so summing memos OVERCOUNTS
@@ -194,6 +205,12 @@ pragma language_version >= 0.28.0;
  *      post-refund balance on a later re-approve or revoke. Without that
  *      memo a partial spend would strand the escrow, since the owner cannot
  *      know the remainder folded back into their balance.
+ *
+ *  (3) An approved spender learns the cap from the escrow entry's
+ *      `spenderCapMemo`, which `approve` encrypts to it. A spend is the
+ *      spender's own debit and refreshes nothing for it: the entry keeps
+ *      the memo of the approved cap, and the remaining allowance lives in
+ *      the spender's wallet cache.
  *
  * @dev Hash function discipline. Every hash is built on `persistentHash` (no
  * direct use of `transientHash`). The account id (`caller.identifier.left`,
@@ -250,9 +267,36 @@ pragma language_version >= 0.28.0;
  *
  * @warning Known limitations.
  *
- * Concurrency. Two transfers to the same recipient in the same block
- * conflict. Documented limitation; acceptable for the v1 target use case
- * (tokenized deposits).
+ * Concurrency. A credit reads and rewrites the recipient's `_pending`
+ * ciphertext and credit epoch. So a credit to an account conflicts with
+ * another credit to it and with its `sweep`: of two built against the same
+ * state, the one that lands second is rejected and must be rebuilt. A credit
+ * that lands first also rejects the account's in-flight `clearMemos`. The
+ * conflict can be produced deliberately: any registered account can credit any
+ * other, at value 0 if it holds nothing, for the price of fees. A deployment
+ * that relies on an account staying payable should weigh this as an
+ * availability property.
+ *
+ * An incoming credit does not conflict with a debit from the recipient
+ * (`transfer`, `_move`, `_burn`, `approve`), since no credit writes
+ * `_balances`. The account's own `sweep` does write `_balances`, so it
+ * conflicts with the account's in-flight debits, in either order. A transfer
+ * also credits its destination, so it conflicts with other credits there.
+ *
+ * A call can also be rejected with no read in common. Its declared gas is
+ * measured against the state it was built on, and a call that lands first can
+ * change what its replay writes or frees. Between unrelated accounts this is
+ * occasional, and a rebuilt call lands.
+ *
+ * An escrow spend (`transferFrom`, `_burnFrom`) reads and rewrites the
+ * `(owner, spender)` escrow entry, and `approve` reads it to refund. So a
+ * spend conflicts with the owner's `approve` for that spender: of two built
+ * against the same entry, the one that lands second is rejected and must be
+ * rebuilt. The spender can produce the conflict at any value, 0 included, and
+ * so can hold off a re-approve or a revoke for as long as they keep landing
+ * spends. A spender can already take the whole escrow, so this delays the
+ * owner without adding to what `approve` risks. Approvals for other spenders
+ * and the owner's own spends read neither.
  *
  * Domain separation. The memo KDF and per-operation randomness are
  * domain-separated by a version tag but NOT bound to a chain id or
@@ -307,9 +351,13 @@ pragma language_version >= 0.28.0;
  * can spam value-1 credits to grow a victim's memo list without bound; the
  * victim pays the storage, the wallet scan cost, and the clear gas. Clearing is
  * itself hazardous for memos not yet folded into a durable cache (see the
- * `clearMemos` warning). Rejecting value == 0 does not help (dust at value == 1
- * defeats it). A real fix is architectural (event-based delivery, a memo cap, or
- * a bond) and is deferred.
+ * `clearMemos` warning). Each credit also rejects in-flight credits to the
+ * victim and the victim's own in-flight `sweep` and `clearMemos` (see
+ * "Concurrency"), so an attacker who lands a credit ahead of every retry keeps
+ * genuine payments from landing and the victim's pending value out of spendable
+ * for as long as they keep it up. Rejecting value == 0 does not help (dust at
+ * value == 1 defeats it). A real fix is architectural (event-based delivery, a
+ * memo cap, or a bond) and is deferred.
  *
  * EOA-only. Contract-to-contract (c2c) is out of scope. Accounts here are
  * externally-owned: identity is a key-controlled account, the `left` of
@@ -372,6 +420,12 @@ module ConfidentialFungibleToken {
     // spend (= remaining). Owner-scoped: an auditor/viewing-key layer adds its own
     // reader copy in layer state rather than extending this struct.
     ownerMemo: EcdhMask_Ciphertext<1>;
+    // Spender-readable copy of the cap as approved, an ECDH memo like
+    // `ownerMemo` under its own domain tag. Written by `approve` and carried
+    // unchanged through every spend, so it is the cap and NOT the remaining:
+    // the spender authors each spend and tracks the remainder in its wallet
+    // cache, as a holder does for its balance after a debit.
+    spenderCapMemo: EcdhMask_Ciphertext<1>;
   }
 
   // Hash preimage for the per-spend randomness `_spendEscrow` derives. The epoch
@@ -666,23 +720,23 @@ module ConfidentialFungibleToken {
   /**
    * @description Returns the escrow entry (the encrypted allowance) that `owner`
    * granted `spender`. When no allowance exists, returns a placeholder entry
-   * (encrypted amounts that decrypt to 0 and a sentinel memo, see the notices
+   * (encrypted amounts that decrypt to 0 and sentinel memos, see the notices
    * below), which is provable (e.g. through a contract-to-contract call). The
    * cap is encrypted, not public.
    *
    * @notice The placeholder's `spenderCt` and `ownerCt` are genuine encryptions
-   * of 0. Its `ownerMemo` is not: it is a sentinel for an absent allowance,
-   * recognised by `ephemeralPk == identity`, which `EcdhMask_encrypt` never
-   * produces and `EcdhMask_decrypt` rejects. A wallet must test for the
-   * sentinel rather than decrypt and narrow it.
+   * of 0. Its `ownerMemo` and `spenderCapMemo` are not: each is a sentinel for
+   * an absent allowance, recognised by `ephemeralPk == identity`, which
+   * `EcdhMask_encrypt` never produces and `EcdhMask_decrypt` rejects. A wallet
+   * must test for the sentinel rather than decrypt and narrow it.
    *
    * @notice "No allowance" and "an allowance of 0" both read as encrypted-zero in
    * the amount fields; the memo sentinel tells them apart, since `approve` stores
-   * a real memo even for 0. This getter grants nothing, the spend path
+   * real memos even for 0. This getter grants nothing, the spend path
    * (`transferFrom`/`burnFrom`) gates on `_escrow` membership independently, so a
    * non-existent allowance is unspendable.
    *
-   * @constraints k=11, rows=1120
+   * @constraints k=11, rows=1178
    *
    * Requirements:
    *
@@ -703,6 +757,10 @@ module ConfidentialFungibleToken {
         spenderCt: zeroCt,
         ownerCt:   zeroCt,
         ownerMemo: EcdhMask_Ciphertext<1> {
+          ephemeralPk: id,
+          cts: [0]
+        },
+        spenderCapMemo: EcdhMask_Ciphertext<1> {
           ephemeralPk: id,
           cts: [0]
         }
@@ -1136,6 +1194,12 @@ module ConfidentialFungibleToken {
    * pending to Enc(0). No plaintext is needed; the wallet already learned the
    * pending amounts from its memos.
    *
+   * @notice A credit to the caller that lands first rejects an in-flight
+   * `sweep`, which must be rebuilt against the new pending ciphertext. A
+   * `sweep` and a debit from the caller also reject each other, since both
+   * read and write the caller's `_balances` (see "Concurrency" in the module
+   * header).
+   *
    * Requirements:
    *
    * - Contract is initialized.
@@ -1164,14 +1228,20 @@ module ConfidentialFungibleToken {
    * refunds any prior escrow, so allowances replace rather than stack. The cap
    * is not public.
    *
-   * @constraints k=16, rows=36605
+   * @constraints k=16, rows=50021
    *
    * @notice Returns the caller's (approver's) `accountId` for caller-side gating.
    *
    * @notice `approve(spender, 0)` refunds any prior escrow and stores a
-   * zero-valued entry. The spender can still call `transferFrom` at value 0,
-   * which moves nothing but appends a memo, as any registered account can
-   * with `transfer(to, 0)` (see "Residual griefing").
+   * zero-valued entry. The spender can still spend from it at value 0, which
+   * moves nothing but rewrites the entry and, through `transferFrom`, appends
+   * a memo to `to`, as any registered account can with `transfer(to, 0)` (see
+   * "Residual griefing").
+   *
+   * @notice An escrow spend that lands first rejects an in-flight `approve`
+   * for the same spender, which must be rebuilt against the new entry. An
+   * `approve` that lands first rejects the spender's in-flight spends (see
+   * "Concurrency" in the module header).
    *
    * @dev Also stores an owner-readable `ownerMemo` (ECDH one-time pad; see
    * `crypto/EcdhMask`) in the escrow entry, carrying the current remaining
@@ -1179,6 +1249,9 @@ module ConfidentialFungibleToken {
    * spend). This is what lets the owner prove the post-refund balance on a later
    * re-approve or revoke after a partial spend; without it a partial spend would
    * strand the escrow. See the `EscrowEntry` field doc.
+   *
+   * @dev Also stores a spender-readable `spenderCapMemo` carrying `value`, so
+   * the spender learns the cap from the entry.
    *
    * Requirements:
    *
@@ -1231,6 +1304,13 @@ module ConfidentialFungibleToken {
     // ciphertexts' seed-freshness dependency (a reused seed reuses this pad, just
     // as it reuses rSpender/rOwner); the wallet MUST supply a fresh seed.
     const eOwnerMemo = ElGamal_expandRandomness(seed, pad(32, "approve_owner_memo"));
+    // Ephemeral for the spender-readable cap memo. Its own tag keeps it apart
+    // from `rSpender`, the other scalar used under `spenderPk`. The owner is
+    // bound in because the pad is under the SPENDER's key: without it, two
+    // owners sharing a seed would mask their caps to one spender with one pad.
+    const eSpenderMemo = degradeToTransient(
+      persistentHash<Vector<3, Bytes<32>>>([pad(32, "approve_spender_memo"), seed, ownerId])
+    ) as JubjubScalar;
 
     const newOwnerCt = ElGamal_subEncrypted(ownerCt, ownerPk, value, rDebit);
     _balances.insert(disclose(ownerId), disclose(newOwnerCt));
@@ -1241,13 +1321,16 @@ module ConfidentialFungibleToken {
     // Right after approve, the remaining allowance is the full cap (`value`).
     const ownerMemo = EcdhMask_encrypt(ownerPk, value, eOwnerMemo,
                                        pad(32, "OZ_CFT_escrow_owner_v1"));
+    const spenderCapMemo = EcdhMask_encrypt(spenderPk, value, eSpenderMemo,
+                                            pad(32, "OZ_CFT_escrow_spender_v1"));
 
     _escrow.lookup(disclose(ownerId)).insert(
       disclose(spender),
       disclose(EscrowEntry {
         spenderCt: spenderCt,
         ownerCt: ownerCtForRefund,
-        ownerMemo: ownerMemo
+        ownerMemo: ownerMemo,
+        spenderCapMemo: spenderCapMemo
       })
     );
     return disclose(ownerId);
@@ -1258,7 +1341,7 @@ module ConfidentialFungibleToken {
    * caller via `approve`) and credits it to `to`, reducing both escrow copies by
    * `value`. The amount is hidden.
    *
-   * @constraints k=16, rows=60764
+   * @constraints k=16, rows=61114
    *
    * @notice Returns the caller's (spender's) `accountId` for caller-side gating.
    *
@@ -1431,7 +1514,7 @@ module ConfidentialFungibleToken {
    * plaintext, so the spender cannot forge it). This is the owner's only channel
    * for learning how much a partial spend left them; without it the owner could
    * not prove the post-refund balance on a later re-approve/revoke. See the
-   * `EscrowEntry` field doc.
+   * `EscrowEntry` field doc. `spenderCapMemo` is carried through unchanged.
    *
    * Requirements:
    *
@@ -1512,7 +1595,8 @@ module ConfidentialFungibleToken {
       disclose(EscrowEntry {
         spenderCt: newSpenderCt,
         ownerCt: newOwnerCt,
-        ownerMemo: ownerMemo
+        ownerMemo: ownerMemo,
+        spenderCapMemo: entry.spenderCapMemo
       })
     );
     return disclose(spenderId);
@@ -1524,7 +1608,7 @@ module ConfidentialFungibleToken {
    * recipient credit. The building block for a composing contract's
    * `burnFrom`; it performs no supply accounting (see `_burn`).
    *
-   * @constraints k=16, rows=36527
+   * @constraints k=16, rows=36716
    *
    * Requirements:
    *
@@ -1593,9 +1677,13 @@ module ConfidentialFungibleToken {
           spenderCt: ElGamal_encryptZero(),
           ownerCt:   ElGamal_encryptZero(),
           // Transient placeholder: this slot exists only so the refund reads an
-          // identity no-op, and it is removed immediately below, so the memo is
-          // never decrypted.
+          // identity no-op, and it is removed immediately below, so the memos
+          // are never decrypted.
           ownerMemo: EcdhMask_Ciphertext<1> {
+            ephemeralPk: ecMulGenerator(0 as JubjubScalar),
+            cts: [0]
+          },
+          spenderCapMemo: EcdhMask_Ciphertext<1> {
             ephemeralPk: ecMulGenerator(0 as JubjubScalar),
             cts: [0]
           }
