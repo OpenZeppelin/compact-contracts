@@ -1148,6 +1148,93 @@ describe.skipIf(isLiveBackend())(
       const entry = await cft.allowance(ALICE.accountId, BOB.accountId);
       expect(entry.ownerMemo.ephemeralPk).not.toEqual(identityPoint());
     });
+
+    // `approve` reads the escrow entry to refund it and every spend rewrites
+    // that entry, so the two contest it. Neither side fails an assert: the call
+    // that lands second is rejected when the node replays it.
+    const READ_MISMATCH = /mismatch between expected .* and actual .* read/;
+
+    // Loads Alice with the plaintext her next `approve` of Bob has to prove. The
+    // refund is homomorphic, so that is her spendable plus the escrowed amount.
+    const cacheRefundedBalance = async (total: bigint) => {
+      await actAs(ALICE);
+      const escrow = await cft.allowance(ALICE.accountId, BOB.accountId);
+      const refunded = await elgamal.add(
+        await cft.balanceOf(ALICE.accountId),
+        escrow.ownerCt,
+      );
+      await cft.privateState.cachePlaintext(refunded, total);
+    };
+
+    const buildRevoke = async (total: bigint) => {
+      await cacheRefundedBalance(total);
+      return cft.captureTranscript('approve', ALICE.caller, BOB.accountId, 0n);
+    };
+
+    it('replays a captured revoke against unchanged state', async () => {
+      await approveBob(100n, 40n);
+      const revoke = await buildRevoke(100n);
+
+      expect(() => cft.replayTranscript(revoke)).not.toThrow();
+    });
+
+    // Value 1 is here because it behaves as value 0 does: the entry is
+    // rewritten whatever the amount
+    it.each([
+      ['a zero-value spend', 0n],
+      ['a spend of 1', 1n],
+    ])(
+      'rejects a revoke built before %s when the node replays it',
+      async (_, value) => {
+        await approveBob(100n, 40n);
+        const revoke = await buildRevoke(100n);
+
+        const { before, after } = await spendEscrow(value, 40n);
+        expect(after).not.toStrictEqual(before);
+
+        expect(() => cft.replayTranscript(revoke)).toThrow(READ_MISMATCH);
+      },
+    );
+
+    it('lands a rebuilt revoke after a zero-value spend and refunds in full', async () => {
+      await approveBob(100n, 40n);
+      await spendEscrow(0n, 40n);
+
+      await cacheRefundedBalance(100n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
+
+      // Alice holds all 100 again: the zero-value spend took nothing.
+      await cft.privateState.cachePlaintext(
+        await cft.balanceOf(ALICE.accountId),
+        100n,
+      );
+      await expect(cft._burn(ALICE.caller, 101n)).rejects.toThrow(
+        'ConfidentialFungibleToken: insufficient balance',
+      );
+      await cft._burn(ALICE.caller, 100n);
+    });
+
+    it('rejects a spend built before a revoke when the node replays it', async () => {
+      await approveBob(100n, 40n);
+
+      await actAs(BOB);
+      await cft.privateState.cachePlaintext(
+        (await cft.allowance(ALICE.accountId, BOB.accountId)).spenderCt,
+        40n,
+      );
+      const spend = await cft.captureTranscript(
+        'transferFrom',
+        BOB.caller,
+        ALICE.accountId,
+        CHARLIE.accountId,
+        40n,
+      );
+
+      await cacheRefundedBalance(100n);
+      await cft.approve(ALICE.caller, BOB.accountId, 0n);
+
+      expect(() => cft.replayTranscript(spend)).toThrow(READ_MISMATCH);
+    });
   },
 );
 
