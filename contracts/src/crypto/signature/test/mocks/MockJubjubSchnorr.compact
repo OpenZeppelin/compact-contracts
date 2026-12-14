@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes the JubjubSchnorr module's circuits so they can be driven from
+// off-chain tests. DO NOT deploy or use this contract in any production
+// application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../JubjubSchnorr" prefix JubjubSchnorr_;
+
+export { JubjubSchnorr_Signature }
+
+// Gives each asserting circuit a proof. Without a ledger write the compiler
+// emits no ZKIR or proving keys for it, leaving the code evaluated but never
+// proven.
+ledger _invocations: Counter;
+
+struct TagAndAddress {
+  tag: Bytes<32>;
+  contractAddress: ContractAddress;
+}
+
+export struct DigestAndNonce {
+  digest: Bytes<32>;
+  nonce: Uint<64>;
+}
+
+export enum Choice { first, second, third }
+
+// Covers the encoding-table rows that `domain`, `r` and `pk` do not.
+export struct EncodingSample {
+  flag: Boolean;
+  bit: Uint<1>;
+  tenBits: Uint<10>;
+  wide: Uint<200>;
+  field: Field;
+  choice: Choice;
+  maybe: Maybe<Uint<64>>;
+  either: Either<Bytes<32>, ContractAddress>;
+  vector: Vector<3, Uint<16>>;
+  pair: [Bytes<4>, Uint<8>];
+}
+
+// Exported circuits cannot be generic, so each instantiation gets a wrapper:
+// `Of<Message>` names a message type and `With<X>Domain` a domain type other
+// than `Bytes<32>`.
+
+export circuit verifyOfBytes32(
+                 domain: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<Bytes<32>, Bytes<32>>(domain, pk, signature, message);
+}
+
+export circuit verifyWithBytes21Domain(
+                 domain: Bytes<21>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<Bytes<21>, Bytes<32>>(domain, pk, signature, message);
+}
+
+export circuit verifyWithAddressDomain(
+                 tag: Bytes<32>,
+                 contractAddress: ContractAddress,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<TagAndAddress, Bytes<32>>(
+    TagAndAddress { tag: tag, contractAddress: contractAddress },
+    pk,
+    signature,
+    message
+  );
+}
+
+export circuit verifyWithNoDomain(
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<[], Bytes<32>>([], pk, signature, message);
+}
+
+export pure circuit challengeOfBytes32(
+                      domain: Bytes<32>,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: Bytes<32>,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<Bytes<32>, Bytes<32>>(domain, r, pk, message, grindNonce);
+}
+
+export pure circuit challengeWithBytes21Domain(
+                      domain: Bytes<21>,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: Bytes<32>,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<Bytes<21>, Bytes<32>>(domain, r, pk, message, grindNonce);
+}
+
+export pure circuit challengeWithAddressDomain(
+                      tag: Bytes<32>,
+                      contractAddress: ContractAddress,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: Bytes<32>,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<TagAndAddress, Bytes<32>>(
+           TagAndAddress { tag: tag, contractAddress: contractAddress },
+           r,
+           pk,
+           message,
+           grindNonce
+         );
+}
+
+export pure circuit challengeWithNoDomain(
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: Bytes<32>,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<[], Bytes<32>>([], r, pk, message, grindNonce);
+}
+
+export pure circuit challengeOfDigestAndNonceWithAddressDomain(
+                      tag: Bytes<32>,
+                      contractAddress: ContractAddress,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: DigestAndNonce,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<TagAndAddress, DigestAndNonce>(
+           TagAndAddress { tag: tag, contractAddress: contractAddress },
+           r,
+           pk,
+           message,
+           grindNonce
+         );
+}
+
+export pure circuit challengeOfEncodingSample(
+                      domain: Bytes<32>,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: EncodingSample,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return JubjubSchnorr_challenge<Bytes<32>, EncodingSample>(domain, r, pk, message, grindNonce);
+}
+
+export circuit validatePublicKey(pk: JubjubPoint): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_validatePublicKey(pk);
+}

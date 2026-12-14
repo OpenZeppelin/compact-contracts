@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/signature/JubjubSchnorr.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module JubjubSchnorr
+ * @description Verifies Schnorr signatures over Jubjub with a SHA-256
+ * challenge. Stateless: no ledger, no witness, and every circuit is pure.
+ * The module derives the challenge itself. No exported circuit takes a
+ * challenge or returns a verdict: `verify` and `validatePublicKey` abort the
+ * transaction on failure and return nothing.
+ *
+ * ```compact
+ * struct Withdraw {
+ *   to: Bytes<32>;
+ *   amount: Uint<128>;
+ *   nonce: Uint<64>;
+ * }
+ *
+ * export circuit withdraw(
+ *   to: Bytes<32>,
+ *   amount: Uint<128>,
+ *   signature: JubjubSchnorr_Signature
+ * ): [] {
+ *   const message = Withdraw { to: to, amount: amount, nonce: _nonce.read() };
+ *   JubjubSchnorr_verify<[Bytes<32>, ContractAddress], Withdraw>(
+ *     [pad(32, "MyVault:withdraw"), kernel.self()], _ownerKey, signature, message
+ *   );
+ *   _nonce.increment(1);
+ *   // pay `amount` to `to`
+ * }
+ * ```
+ *
+ * @dev Notation:
+ * - `G = ecMulGenerator(1)`, `r_J` its order, `O` the identity point.
+ * - `c` is `persistentHash([domain, signature.r, pk, message, grindNonce])`
+ *   read as a little-endian integer. A signature is accepted when
+ *   `s * G == R + c * pk`.
+ * - The preimage order and its encoding (see `@notice Signer`) are wire
+ *   format: changing either invalidates every signature made for it.
+ *
+ * @notice Checks:
+ * - `pk` is not `O`, `[8]pk` is not `O`, and `pk` is canonically encoded.
+ * - `R` is not `O` and is canonically encoded.
+ * - `c < r_J`: asserted, never reduced.
+ * - `s < r_J`: every other field element congruent to `s` is rejected.
+ * - Canonically encoded means `ecAdd(P, O) == P`, so the point hashed is the
+ *   point in the equation. An accepted signature has one encoding.
+ * - Subgroup membership of `pk` and `R` comes from the `JubjubPoint` type.
+ *   No assert here establishes it: a mixed-order key passes `[8]pk != O`.
+ *   Given it for `pk`, the equation keeps every small-order component out of
+ *   an accepted `R`.
+ *
+ * @warning Domain:
+ * `domain` separates this use of a key from every other signature and hash
+ * under it. The consumer must start it with a fixed tag,
+ * `pad(32, "<Module>:<purpose>")`, unique to the consumer and the purpose,
+ * and add `kernel.self()` to stop replay at another contract. The module
+ * cannot check either: any `D` verifies, a zero-width one included.
+ * - `kernel.self()` is zero in a constructor: a signature checked there is
+ *   not bound to the contract.
+ * - The network is not signed. Add a network identifier to `domain` when one
+ *   key signs on more than one network.
+ * - Only bytes are signed. Two uses of one key whose domain and message
+ *   encode to the same bytes accept the same signature, whatever their types
+ *   or field boundaries.
+ *
+ * @notice Not enforced:
+ * - Freshness: a signature verifies any number of times. Put a single-use
+ *   value the contract consumes in `message`.
+ * - Call binding: only `domain` and `message` are signed, not the calling
+ *   circuit, its other arguments, or any witness or ledger value it reads.
+ * - Uniqueness: the key holder can sign one message many times (another
+ *   nonce, or another `grindNonce` with `c < r_J`). A signature is not a
+ *   nullifier.
+ * - Ownership: nothing ties `pk` to an account or a registration.
+ * - Message privacy: with `pk` known, a disclosed signature confirms any
+ *   guessed message.
+ *
+ * @notice Signer:
+ * - Key: `sk` uniform in `[1, r_J)`, `pk = sk * G`. `G` is not the base
+ *   point of every Jubjub library.
+ * - Signing: draw `k` in `[1, r_J)` and set `R = k * G`. Hash with
+ *   `grindNonce = 0, 1, ...` and stop at the first `c < r_J` (about 18
+ *   attempts on average). Then `s = (k + c * sk) mod r_J`.
+ * - `k` must be fresh, secret and unbiased for every signature, and the
+ *   signer must release one `s` per `R`: two responses for one `k` reveal
+ *   `sk`. Signing must run in constant time, and `sk` must sign for this
+ *   scheme only. The circuit checks none of this.
+ * - Any `grindNonce` with `c < r_J` that the signer signed over verifies,
+ *   the first or a later one.
+ * - Encoding of each preimage element, concatenated with no framing:
+ *   - `Bytes<n>`: the `n` bytes. `ContractAddress`: its 32 bytes.
+ *   - `JubjubPoint`: `x` then `y`, each 32 bytes little-endian.
+ *   - `Field`: 32 bytes little-endian.
+ *   - `Uint<n>`: `ceil(n / 8)` bytes little-endian.
+ *   - `Boolean`: 1 byte.
+ *   - Enum: the variant index little-endian, in the bytes the last index
+ *     needs (1 byte up to 256 variants).
+ *   - `Maybe<T>`: 1 byte, then `T`, present or not.
+ *   - `Either<A, B>`: 1 byte (1 for left), then both arms, the inactive one
+ *     included.
+ *   - Struct, tuple, `Vector`: the elements in order.
+ *
+ * @dev Performance:
+ * SHA-256 dominates: about 1,850 rows per 64-byte block, and a preimage of
+ * `b` bytes takes `ceil((b + 9) / 64)` blocks. The preimage is
+ * `|domain| + 136 + |message|` bytes.
+ *
+ * @dev Standard library verifier:
+ * `jubjubSchnorrVerify` is a different scheme with a transient-hash
+ * challenge. It returns a `Boolean` that constrains nothing unless the caller
+ * asserts it, and it reduces the challenge and the response.
+ */
+module JubjubSchnorr {
+  import CompactStandardLibrary;
+
+  /**
+   * @description A signature by one key over a domain and a message.
+   */
+  export struct Signature {
+    /** The nonce point `R = k * G`. */
+    r: JubjubPoint;
+
+    /**
+     * The response. A `Field`, not a `JubjubScalar`, so the circuit can
+     * reject a value at or above `r_J`.
+     */
+    s: Field;
+
+    /** The counter the signer advanced until `c < r_J`. */
+    grindNonce: Uint<64>;
+  }
+
+  /**
+   * @description Aborts the transaction unless `signature` is a signature by
+   * `pk` over `message` under `domain`. Returns nothing: it cannot be
+   * branched on or counted. The challenge is `challenge(domain,
+   * signature.r, pk, message, signature.grindNonce)`.
+   *
+   * @constraints depends on D and M:
+   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=11248
+   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=11198
+   * - `D = { tag: Bytes<32>, contractAddress: ContractAddress }`,
+   *   `M = Bytes<32>`: k=14, rows=11354
+   *
+   * Requirements:
+   *
+   * - `pk` meets the requirements of `validatePublicKey`.
+   * - `signature.r` is not the identity point and is canonically encoded.
+   * - `signature.grindNonce` gives a challenge below `r_J`.
+   * - `signature.s` is below `r_J`.
+   * - `s * G == R + c * pk`.
+   *
+   * @param {D} domain - The consumer's separation prefix. See
+   * `@warning Domain`.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @param {Signature} signature - The nonce point, response and grind nonce.
+   * @param {M} message - What the signer approved.
+   */
+  export pure circuit verify<D, M>(
+                        domain: D,
+                        pk: JubjubPoint,
+                        signature: Signature,
+                        message: M
+                        ): [] {
+    verifyForChallenge(
+      pk,
+      signature,
+      challenge<D, M>(domain, signature.r, pk, message, signature.grindNonce)
+    );
+  }
+
+  /**
+   * @description The challenge digest,
+   * `persistentHash([domain, r, pk, message, grindNonce])`. A signer grinds
+   * `grindNonce` until the digest, read as a little-endian integer, is below
+   * `r_J`.
+   *
+   * @constraints depends on D and M:
+   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=8362
+   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=8332
+   * - `D = { tag: Bytes<32>, contractAddress: ContractAddress }`,
+   *   `M = Bytes<32>`: k=14, rows=8468
+   *
+   * @param {D} domain - The consumer's separation prefix.
+   * @param {JubjubPoint} r - The nonce point.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @param {M} message - What the signer approves.
+   * @param {Uint<64>} grindNonce - The grinding counter.
+   * @return {Bytes<32>} - The digest.
+   */
+  export pure circuit challenge<D, M>(
+                        domain: D,
+                        r: JubjubPoint,
+                        pk: JubjubPoint,
+                        message: M,
+                        grindNonce: Uint<64>
+                        ): Bytes<32> {
+    return persistentHash<[D, JubjubPoint, JubjubPoint, M, Uint<64>]>(
+             [domain, r, pk, message, grindNonce]
+           );
+  }
+
+  // Sound only for a challenge that covers `signature.r` and `pk`, so it
+  // stays internal.
+  pure circuit verifyForChallenge(
+                 pk: JubjubPoint,
+                 signature: Signature,
+                 challengeBytes: Bytes<32>
+                 ): [] {
+    validatePublicKey(pk);
+    assert(signature.r != default<JubjubPoint>, "JubjubSchnorr: identity nonce point");
+    assert(ecAdd(signature.r, default<JubjubPoint>) == signature.r,
+           "JubjubSchnorr: non-canonical nonce point");
+
+    // `r_J < 15 * 2^248 < p`: the top-byte bound makes the `Field` cast below
+    // unable to fail.
+    assert((challengeBytes as Vector<32, Uint<8>>)[31] < 15,
+           "JubjubSchnorr: challenge not below subgroup order");
+    const challengeField = challengeBytes as Field;
+    const challengeScalar = challengeField as JubjubScalar;
+    assert((challengeScalar as Field) == challengeField,
+           "JubjubSchnorr: challenge not below subgroup order");
+
+    const responseScalar = signature.s as JubjubScalar;
+    assert((responseScalar as Field) == signature.s, "JubjubSchnorr: non-canonical s");
+
+    assert(ecMulGenerator(responseScalar) == ecAdd(signature.r, ecMul(pk, challengeScalar)),
+           "JubjubSchnorr: invalid signature");
+  }
+
+  /**
+   * @description Aborts the transaction unless `pk` can verify a signature.
+   * Run it where a key is registered. `verify` runs it on every
+   * verification.
+   *
+   * @notice It does not show that anyone holds the secret key of `pk`.
+   *
+   * @constraints k=10, rows=775
+   *
+   * Requirements:
+   *
+   * - `pk` is not the identity point.
+   * - `[8]pk` is not the identity point.
+   * - `pk` is canonically encoded: `ecAdd(pk, O) == pk`.
+   */
+  export pure circuit validatePublicKey(pk: JubjubPoint): [] {
+    // This order keeps every message reachable: an identity alias such as
+    // `(2, 1)` fails the small-order check before the encoding check.
+    assert(pk != default<JubjubPoint>, "JubjubSchnorr: identity public key");
+    assert(ecMul(pk, 8 as JubjubScalar) != default<JubjubPoint>,
+           "JubjubSchnorr: small-order public key");
+    assert(ecAdd(pk, default<JubjubPoint>) == pk, "JubjubSchnorr: non-canonical public key");
+  }
+}
