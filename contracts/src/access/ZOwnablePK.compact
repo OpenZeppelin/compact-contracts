@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (access/ZOwnablePK.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (access/ZOwnablePK.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -111,7 +111,6 @@ module ZOwnablePK {
    *
    * @warning The `ownerId` must be calculated prior to contract deployment using the SHA256 hashing algorithm.
    * Using any other algorithm will result in a permanent loss of contract access.
-   *
    *
    * Requirements:
    *

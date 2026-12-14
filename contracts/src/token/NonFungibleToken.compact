@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/NonFungibleToken.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/NonFungibleToken.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -139,7 +139,6 @@ module NonFungibleToken {
    *
    * This MUST be called in the implementing contract's constructor.
    * Failure to do so can lead to an irreparable contract.
-   *
    *
    * Requirements:
    *
