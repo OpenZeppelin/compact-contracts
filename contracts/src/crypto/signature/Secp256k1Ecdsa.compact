@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/Ecdsa.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/signature/Secp256k1Ecdsa.compact)
 
 pragma language_version >= 0.28.0;
 
 /**
- * @module Ecdsa
+ * @module Secp256k1Ecdsa
  * @description The low-s rule for secp256k1 ECDSA signatures.
  *
  * `secp256k1EcdsaVerify` accepts both `(r, s)` and `(r, n - s)`, so every valid
@@ -14,7 +14,7 @@ pragma language_version >= 0.28.0;
  * encoding, which is what replay sets, nullifiers, and signature-derived
  * identifiers rely on.
  */
-module Ecdsa {
+module Secp256k1Ecdsa {
   import CompactStandardLibrary;
 
   /**

@@ -7,7 +7,7 @@ import {
   sign,
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
-import { EcdsaSimulator } from './simulators/EcdsaSimulator.js';
+import { EcdsaSimulator } from './simulators/Secp256k1EcdsaSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

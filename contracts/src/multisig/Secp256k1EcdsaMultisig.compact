@@ -100,7 +100,7 @@ pragma language_version >= 0.28.0;
  */
 module Secp256k1EcdsaMultisig<#t> {
   import CompactStandardLibrary;
-  import "../crypto/Ecdsa" prefix Ecdsa_;
+  import "../crypto/signature/Secp256k1Ecdsa" prefix Ecdsa_;
   import "./Signer"<Bytes<32>> prefix Signer_;
 
   // Named import/re-export of the registry state only, so a consuming
