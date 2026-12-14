@@ -8,7 +8,7 @@
  * malleated or tampered one is rejected with the message its digest predicts.
  *
  * Runs on either backend. An accepted `verify` is a transaction on live, so
- * the properties run twice there.
+ * the properties run fewer times there.
  */
 
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
