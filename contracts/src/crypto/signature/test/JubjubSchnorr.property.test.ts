@@ -11,7 +11,6 @@
  * the properties run fewer times there.
  */
 
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -29,25 +28,20 @@ import {
   type Signature,
   sign,
 } from '#test-utils/fixtures/jubjubSchnorr.js';
-import { REASON } from './JubjubSchnorrTestUtils.js';
+import {
+  bytes32,
+  fieldElement,
+  grindNonce,
+  PROPERTY_RUNS,
+  REASON,
+  scalar,
+  TIMEOUT,
+} from './JubjubSchnorrTestUtils.js';
 import { JubjubSchnorrSimulator } from './simulators/JubjubSchnorrSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Generators, each pinned to the circuit's own type
 // ---------------------------------------------------------------------------
-
-/** A secret key or a nonce scalar: `[1, r_J)`. */
-const scalar = () => fc.bigInt({ min: 1n, max: JUBJUB_SUBGROUP_ORDER - 1n });
-
-const bytes = (length: number) =>
-  fc.uint8Array({ minLength: length, maxLength: length });
-
-/** `Uint<64>`. */
-const grindNonce = () => fc.bigInt({ min: 0n, max: 2n ** 64n - 1n });
-
-/** An x coordinate below `p`. */
-const fieldElement = () =>
-  fc.bigInt({ min: 0n, max: JUBJUB_FIELD_MODULUS - 1n });
 
 /** A value below `r_J` and a `k` that keeps `value + k * r_J` below `p`. */
 const shiftedResponse = () =>
@@ -72,12 +66,6 @@ const signedInput = () =>
 /** Which mock instantiation a layout property runs through. */
 const instantiation = () =>
   fc.constantFrom('Bytes<32>', 'Bytes<21>', 'tag and address');
-
-const PROPERTY_RUNS = isLiveBackend() ? 2 : 100;
-
-// Grinding in the dry evaluator takes seconds per property. Live keeps its
-// project timeout.
-const TIMEOUT = isLiveBackend() ? undefined : 60_000;
 
 let contract: JubjubSchnorrSimulator;
 
@@ -126,11 +114,11 @@ describe('JubjubSchnorr property: layout', () => {
       await fc.assert(
         fc.asyncProperty(
           instantiation(),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
           scalar(),
           scalar(),
-          bytes(32),
+          bytes32(),
           grindNonce(),
           async (shape, tag, address, rScalar, pkScalar, message, nonce) => {
             const r = mulGenerator(rScalar);
@@ -186,8 +174,8 @@ describe('JubjubSchnorr property: completeness', () => {
         fc.asyncProperty(
           scalar(),
           scalar(),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
           async (secretKey, nonce, domain, message) => {
             await expect(
               verify(signedBy(secretKey, nonce, domain, message)),
@@ -213,8 +201,8 @@ describe('JubjubSchnorr property: strictness', () => {
         fc.asyncProperty(
           scalar(),
           scalar(),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
           shiftedResponse(),
           async (
             secretKey,
@@ -253,9 +241,9 @@ describe('JubjubSchnorr property: strictness', () => {
           signedInput(),
           scalar(),
           scalar(),
-          bytes(32),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
+          bytes32(),
           scalar(),
           grindNonce(),
           async (
@@ -314,8 +302,8 @@ describe('JubjubSchnorr property: strictness', () => {
           fc.constantFrom('pk', 'r'),
           scalar(),
           scalar(),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
           fieldElement(),
           async (moved, secretKey, nonce, domain, message, x) => {
             const signed = signedBy(secretKey, nonce, domain, message);
@@ -349,8 +337,8 @@ describe('JubjubSchnorr property: strictness', () => {
         fc.asyncProperty(
           scalar(),
           scalar(),
-          bytes(32),
-          bytes(32),
+          bytes32(),
+          bytes32(),
           async (secretKey, nonce, domain, message) => {
             const pk = mulGenerator(secretKey);
             const r = mulGenerator(nonce);

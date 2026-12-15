@@ -16,10 +16,8 @@
  * Vectors V2 and V3 were recorded by another implementation and are never regenerated.
  */
 
-import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  type AffinePoint,
   concatBytes,
   encodeBoolean,
   encodeEither,
@@ -32,7 +30,17 @@ import {
   sign,
 } from '#test-utils/fixtures/jubjubSchnorr.js';
 import { bytesToHex } from '#test-utils/fixtures/zswap.js';
-import { REASON } from './JubjubSchnorrTestUtils.js';
+import {
+  ascii,
+  challengeReference,
+  flag,
+  fromHex,
+  fromLittleEndian,
+  littleEndian,
+  pad32,
+  REASON,
+  uint,
+} from './JubjubSchnorrTestUtils.js';
 import {
   Choice,
   type EncodingSample,
@@ -42,64 +50,6 @@ import {
 // ---------------------------------------------------------------------------
 // Reference
 // ---------------------------------------------------------------------------
-
-const fromHex = (value: string): Uint8Array =>
-  new Uint8Array(Buffer.from(value, 'hex'));
-
-const ascii = (value: string): Uint8Array =>
-  new Uint8Array(Buffer.from(value, 'ascii'));
-
-const pad32 = (label: string): Uint8Array => {
-  const out = new Uint8Array(32);
-  out.set(ascii(label));
-  return out;
-};
-
-const littleEndian = (value: bigint, width: number): Uint8Array => {
-  const out = new Uint8Array(width);
-  let rest = value;
-  for (let index = 0; index < width; index++) {
-    out[index] = Number(rest & 0xffn);
-    rest >>= 8n;
-  }
-  return out;
-};
-
-const fromLittleEndian = (bytes: Uint8Array): bigint =>
-  bytes.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n);
-
-/** A point as 32-byte little-endian `x`, then `y`. */
-const point = (value: AffinePoint): Uint8Array[] => [
-  littleEndian(value.x, 32),
-  littleEndian(value.y, 32),
-];
-
-/** `SHA-256(domain | R | pk | message | le64(grindNonce))`, laid out by hand. */
-const reference = (
-  domain: readonly Uint8Array[],
-  r: AffinePoint,
-  pk: AffinePoint,
-  message: readonly Uint8Array[],
-  grindNonce: bigint,
-): Uint8Array => {
-  const hash = createHash('sha256');
-  for (const part of [
-    ...domain,
-    ...point(r),
-    ...point(pk),
-    ...message,
-    littleEndian(grindNonce, 8),
-  ]) {
-    hash.update(part);
-  }
-  return new Uint8Array(hash.digest());
-};
-
-/** `Uint<bits>`: `ceil(bits / 8)` bytes little-endian. */
-const uint = (value: bigint, bits: number): Uint8Array =>
-  littleEndian(value, Math.ceil(bits / 8));
-
-const flag = (value: boolean): Uint8Array => Uint8Array.of(value ? 1 : 0);
 
 /** The mock's `EncodingSample`, laid out from the module's encoding table. */
 const encodeSample = (sample: EncodingSample): Uint8Array[] => [
@@ -291,7 +241,7 @@ describe('JubjubSchnorr compatibility: layout', () => {
         V1.grindNonce,
       ),
     ).toStrictEqual(
-      reference([V1.domain], V1.r, V1.pk, [V1.message], V1.grindNonce),
+      challengeReference([V1.domain], V1.r, V1.pk, [V1.message], V1.grindNonce),
     );
   });
 
@@ -305,7 +255,7 @@ describe('JubjubSchnorr compatibility: layout', () => {
         V2.grindNonce,
       ),
     ).toStrictEqual(
-      reference([V2.tag], V2.r, V2.pk, [V2.intent], V2.grindNonce),
+      challengeReference([V2.tag], V2.r, V2.pk, [V2.intent], V2.grindNonce),
     );
   });
 
@@ -322,7 +272,13 @@ describe('JubjubSchnorr compatibility: layout', () => {
         V1.grindNonce,
       ),
     ).toStrictEqual(
-      reference([V1.domain, V3.self], V1.r, V1.pk, [V1.message], V1.grindNonce),
+      challengeReference(
+        [V1.domain, V3.self],
+        V1.r,
+        V1.pk,
+        [V1.message],
+        V1.grindNonce,
+      ),
     );
   });
 
@@ -337,7 +293,7 @@ describe('JubjubSchnorr compatibility: layout', () => {
         V3.grindNonce,
       ),
     ).toStrictEqual(
-      reference(
+      challengeReference(
         [V3.dst, V3.self],
         V3.sigR,
         V3.pk,
@@ -355,7 +311,9 @@ describe('JubjubSchnorr compatibility: layout', () => {
         V1.message,
         V1.grindNonce,
       ),
-    ).toStrictEqual(reference([], V1.r, V1.pk, [V1.message], V1.grindNonce));
+    ).toStrictEqual(
+      challengeReference([], V1.r, V1.pk, [V1.message], V1.grindNonce),
+    );
   });
 
   it('hashes every type of the encoding table as the module documents it', async () => {
@@ -372,7 +330,7 @@ describe('JubjubSchnorr compatibility: layout', () => {
           V1.grindNonce,
         ),
       ).toStrictEqual(
-        reference(
+        challengeReference(
           [V1.domain],
           V1.r,
           V1.pk,

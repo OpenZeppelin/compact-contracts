@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   circuitSurface,
@@ -32,8 +31,11 @@ import {
 } from '#test-utils/fixtures/jubjubSchnorr.js';
 import {
   CURVE_GADGET_TRAP,
+  itDryOnly,
   POINT_DECODE_FAULT,
   REASON,
+  shiftX,
+  TORSION_ORDERS,
 } from './JubjubSchnorrTestUtils.js';
 import { JubjubSchnorrSimulator } from './simulators/JubjubSchnorrSimulator.js';
 
@@ -63,19 +65,6 @@ const MODULE_SOURCE = readFileSync(
   new URL('../JubjubSchnorr.compact', import.meta.url),
   'utf8',
 );
-
-const TORSION_ORDERS = [2, 4, 8] as const;
-
-// The trap patterns name dry-runtime faults only.
-const itDryOnly = it.skipIf(isLiveBackend());
-
-/** `(x + shift, y)`: another encoding of the point the dry runtime decodes from `y`. */
-const shiftX = (point: AffinePoint, shift: bigint): AffinePoint => ({
-  x:
-    (((point.x + shift) % JUBJUB_FIELD_MODULUS) + JUBJUB_FIELD_MODULUS) %
-    JUBJUB_FIELD_MODULUS,
-  y: point.y,
-});
 
 const challengeOf = (
   r: AffinePoint,
