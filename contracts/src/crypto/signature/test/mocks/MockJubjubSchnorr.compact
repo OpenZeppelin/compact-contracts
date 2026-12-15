@@ -92,6 +92,32 @@ export circuit verifyWithNoDomain(
   JubjubSchnorr_verify<[], Bytes<32>>([], pk, signature, message);
 }
 
+export circuit verifyOfDigestAndNonceWithAddressDomain(
+                 tag: Bytes<32>,
+                 contractAddress: ContractAddress,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: DigestAndNonce
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<TagAndAddress, DigestAndNonce>(
+    TagAndAddress { tag: tag, contractAddress: contractAddress },
+    pk,
+    signature,
+    message
+  );
+}
+
+export circuit verifyOfEncodingSample(
+                 domain: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: EncodingSample
+                 ): [] {
+  _invocations.increment(1);
+  JubjubSchnorr_verify<Bytes<32>, EncodingSample>(domain, pk, signature, message);
+}
+
 export pure circuit challengeOfBytes32(
                       domain: Bytes<32>,
                       r: JubjubPoint,

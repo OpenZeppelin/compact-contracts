@@ -19,11 +19,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   concatBytes,
-  encodeBoolean,
-  encodeEither,
-  encodeField,
-  encodeMaybe,
-  encodeUint,
   JUBJUB_SUBGROUP_ORDER,
   keyPairFromSeed,
   scalarFromSeed,
@@ -33,12 +28,14 @@ import { bytesToHex } from '#test-utils/fixtures/zswap.js';
 import {
   ascii,
   challengeReference,
+  encodeSampleWithFixture,
   flag,
   fromHex,
   fromLittleEndian,
   littleEndian,
   pad32,
   REASON,
+  SOME_AND_LEFT,
   uint,
 } from './JubjubSchnorrTestUtils.js';
 import {
@@ -69,23 +66,6 @@ const encodeSample = (sample: EncodingSample): Uint8Array[] => [
   uint(sample.pair[1], 8),
 ];
 
-const SOME_AND_LEFT: EncodingSample = {
-  flag: true,
-  bit: 1n,
-  tenBits: 0x2a5n,
-  wide: (1n << 199n) | 0x1234n,
-  field: (1n << 250n) + 7n,
-  choice: Choice.third,
-  maybe: { is_some: true, value: 9n },
-  either: {
-    is_left: true,
-    left: new Uint8Array(32).fill(0x11),
-    right: { bytes: new Uint8Array(32).fill(0x22) },
-  },
-  vector: [1n, 0x0203n, 0xffffn],
-  pair: [ascii('pair'), 7n],
-};
-
 const NONE_AND_RIGHT: EncodingSample = {
   ...SOME_AND_LEFT,
   flag: false,
@@ -94,26 +74,6 @@ const NONE_AND_RIGHT: EncodingSample = {
   maybe: { is_some: false, value: 9n },
   either: { ...SOME_AND_LEFT.either, is_left: false },
 };
-
-/** The same layout from the signing fixture's encoders. */
-const encodeSampleWithFixture = (sample: EncodingSample): Uint8Array =>
-  concatBytes(
-    encodeBoolean(sample.flag),
-    encodeUint(sample.bit, 1),
-    encodeUint(sample.tenBits, 2),
-    encodeUint(sample.wide, 25),
-    encodeField(sample.field),
-    encodeUint(BigInt(sample.choice), 1),
-    encodeMaybe(sample.maybe.is_some, encodeUint(sample.maybe.value, 8)),
-    encodeEither(
-      sample.either.is_left,
-      sample.either.left,
-      sample.either.right.bytes,
-    ),
-    ...sample.vector.map((element) => encodeUint(element, 2)),
-    sample.pair[0],
-    encodeUint(sample.pair[1], 1),
-  );
 
 // ---------------------------------------------------------------------------
 // V1: this library's signer, recorded
