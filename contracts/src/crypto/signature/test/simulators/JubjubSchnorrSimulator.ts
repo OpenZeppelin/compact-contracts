@@ -109,6 +109,41 @@ export class JubjubSchnorrSimulator extends JubjubSchnorrSimulatorBase {
     return this.circuits.impure.verifyWithNoDomain(pk, signature, message);
   }
 
+  /**
+   * @description `JubjubSchnorr.verify` with a `DigestAndNonce` message under
+   * a tag-then-address domain.
+   */
+  public verifyOfDigestAndNonceWithAddressDomain(
+    tag: Uint8Array,
+    contractAddress: ContractAddress,
+    pk: JubjubPoint,
+    signature: Signature,
+    message: DigestAndNonce,
+  ): Promise<[]> {
+    return this.circuits.impure.verifyOfDigestAndNonceWithAddressDomain(
+      tag,
+      contractAddress,
+      pk,
+      signature,
+      message,
+    );
+  }
+
+  /** @description `JubjubSchnorr.verify<Bytes<32>, EncodingSample>`. */
+  public verifyOfEncodingSample(
+    domain: Uint8Array,
+    pk: JubjubPoint,
+    signature: Signature,
+    message: EncodingSample,
+  ): Promise<[]> {
+    return this.circuits.impure.verifyOfEncodingSample(
+      domain,
+      pk,
+      signature,
+      message,
+    );
+  }
+
   /** @description `JubjubSchnorr.challenge<Bytes<32>, Bytes<32>>`. */
   public challengeOfBytes32(
     domain: Uint8Array,
