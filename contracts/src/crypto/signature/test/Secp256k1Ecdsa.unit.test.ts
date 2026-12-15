@@ -111,7 +111,7 @@ describe('Secp256k1Ecdsa', () => {
   // -------------------------------------------------------------------------
   // verifyLowS
   //
-  // Returns a Boolean on every path; the low-s gate never asserts here.
+  // The low-s gate never asserts here.
   // -------------------------------------------------------------------------
   describe('verifyLowS', () => {
     it('accepts a valid low-s signature', async () => {
@@ -149,6 +149,16 @@ describe('Secp256k1Ecdsa', () => {
       ).toBe(false);
     });
 
+    it('aborts on s = 0', async () => {
+      await expect(
+        contract.verifyLowS(
+          DIGEST,
+          { r: LOW_S_SIG.r, s: 0n },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('secp256k1 scalar field has no inverse for 0');
+    });
+
     // Since toolchain 0.35.0 the standard library's `secp256k1EcdsaVerify`
     // asserts on an identity key instead of returning false.
     it('rejects the identity point as the public key', async () => {
@@ -156,6 +166,28 @@ describe('Secp256k1Ecdsa', () => {
         contract.verifyLowS(DIGEST, LOW_S_SIG, IDENTITY),
       ).rejects.toThrow(
         'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
+    });
+
+    // Fails if the verify moves behind the low-s check.
+    it('aborts on the identity key under a high-s signature', async () => {
+      await expect(
+        contract.verifyLowS(DIGEST, HIGH_S_SIG, IDENTITY),
+      ).rejects.toThrow(
+        'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
+    });
+
+    // z = 0 and r = 0 make u1 * G + u2 * pk the identity.
+    it('aborts when the recomputed point is the identity', async () => {
+      await expect(
+        contract.verifyLowS(
+          new Uint8Array(32),
+          { r: 0n, s: 1n },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow(
+        'cannot extract the x-coordinate of the secp256k1 identity point',
       );
     });
   });

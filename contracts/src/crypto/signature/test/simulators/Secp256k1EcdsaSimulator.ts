@@ -65,8 +65,8 @@ export class Secp256k1EcdsaSimulator extends Secp256k1EcdsaSimulatorBase {
   }
 
   /**
-   * @description Verifies `sig` over `msgHash` under `pk` and rejects the
-   * high-s encoding. Returns false rather than throwing.
+   * @description Verifies `sig` over `msgHash` under `pk`. Rejects the high-s
+   * encoding by returning false.
    */
   public verifyLowS(
     msgHash: Uint8Array,
