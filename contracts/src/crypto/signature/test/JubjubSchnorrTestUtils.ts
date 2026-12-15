@@ -4,9 +4,19 @@ import fc from 'fast-check';
 import { it } from 'vitest';
 import {
   type AffinePoint,
+  concatBytes,
+  encodeBoolean,
+  encodeEither,
+  encodeField,
+  encodeMaybe,
+  encodeUint,
   JUBJUB_FIELD_MODULUS,
   JUBJUB_SUBGROUP_ORDER,
 } from '#test-utils/fixtures/jubjubSchnorr.js';
+import {
+  Choice,
+  type EncodingSample,
+} from './simulators/JubjubSchnorrSimulator.js';
 
 /** The module's assert messages, by the check that raises each. */
 export const REASON = {
@@ -137,3 +147,44 @@ export const challengeReference = (
     ...message,
     littleEndian(grindNonce, 8),
   ]);
+
+// ---------------------------------------------------------------------------
+// EncodingSample
+// ---------------------------------------------------------------------------
+
+export const SOME_AND_LEFT: EncodingSample = {
+  flag: true,
+  bit: 1n,
+  tenBits: 0x2a5n,
+  wide: (1n << 199n) | 0x1234n,
+  field: (1n << 250n) + 7n,
+  choice: Choice.third,
+  maybe: { is_some: true, value: 9n },
+  either: {
+    is_left: true,
+    left: new Uint8Array(32).fill(0x11),
+    right: { bytes: new Uint8Array(32).fill(0x22) },
+  },
+  vector: [1n, 0x0203n, 0xffffn],
+  pair: [ascii('pair'), 7n],
+};
+
+/** The mock's `EncodingSample` laid out by the signing fixture's encoders. */
+export const encodeSampleWithFixture = (sample: EncodingSample): Uint8Array =>
+  concatBytes(
+    encodeBoolean(sample.flag),
+    encodeUint(sample.bit, 1),
+    encodeUint(sample.tenBits, 2),
+    encodeUint(sample.wide, 25),
+    encodeField(sample.field),
+    encodeUint(BigInt(sample.choice), 1),
+    encodeMaybe(sample.maybe.is_some, encodeUint(sample.maybe.value, 8)),
+    encodeEither(
+      sample.either.is_left,
+      sample.either.left,
+      sample.either.right.bytes,
+    ),
+    ...sample.vector.map((element) => encodeUint(element, 2)),
+    sample.pair[0],
+    encodeUint(sample.pair[1], 1),
+  );

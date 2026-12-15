@@ -36,15 +36,18 @@ import {
 
 const ARTIFACT = 'crypto/signature/test/mocks/MockJubjubSchnorr';
 
+/** Each verifying circuit and the number of inputs its message takes. */
 const VERIFY_CIRCUITS = [
-  'verifyOfBytes32',
-  'verifyWithBytes21Domain',
-  'verifyWithAddressDomain',
-  'verifyWithNoDomain',
+  ['verifyOfBytes32', 2],
+  ['verifyWithBytes21Domain', 2],
+  ['verifyWithAddressDomain', 2],
+  ['verifyWithNoDomain', 2],
+  ['verifyOfDigestAndNonceWithAddressDomain', 3],
+  ['verifyOfEncodingSample', 18],
 ] as const;
 
 describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
-  describe.each(VERIFY_CIRCUITS)('%s', (circuitName) => {
+  describe.each(VERIFY_CIRCUITS)('%s', (circuitName, messageInputs) => {
     let circuit: Circuit;
     let equations: Equation[];
     let equation: Equation | undefined;
@@ -141,6 +144,7 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
       const [grindNonce, ...message] = signed.slice(keyIndex + 2);
 
       expect(digest?.op).toBe('persistent_hash');
+      expect(message).toHaveLength(messageInputs);
       expect(circuit.hashed(digest)).toStrictEqual([
         ...signed.slice(0, keyIndex),
         ...circuit.coordinates(noncePointInput),

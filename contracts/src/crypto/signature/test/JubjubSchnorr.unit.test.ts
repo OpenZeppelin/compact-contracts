@@ -10,6 +10,7 @@ import {
   CHALLENGE_TOP_BYTE_BOUND,
   challengeBytes,
   concatBytes,
+  encodeUint,
   grind,
   groundTamper,
   IDENTITY,
@@ -30,14 +31,22 @@ import {
   torsionPoint,
 } from '#test-utils/fixtures/jubjubSchnorr.js';
 import {
+  ascii,
   CURVE_GADGET_TRAP,
+  encodeSampleWithFixture,
   itDryOnly,
   POINT_DECODE_FAULT,
   REASON,
+  SOME_AND_LEFT,
   shiftX,
   TORSION_ORDERS,
 } from './JubjubSchnorrTestUtils.js';
-import { JubjubSchnorrSimulator } from './simulators/JubjubSchnorrSimulator.js';
+import {
+  Choice,
+  type DigestAndNonce,
+  type EncodingSample,
+  JubjubSchnorrSimulator,
+} from './simulators/JubjubSchnorrSimulator.js';
 
 /**
  * Every rejection here names the exact assert message. Inputs aimed past the
@@ -59,6 +68,14 @@ const NONCE = scalarFromSeed('JubjubSchnorr unit/nonce');
 const HONEST = sign(DOMAIN, SIGNER.secretKey, MESSAGE, NONCE).signature;
 
 const ADDRESS = { bytes: new Uint8Array(32).fill(0x22) };
+
+const DIGEST_AND_NONCE: DigestAndNonce = {
+  digest: pad(32, 'grant'),
+  nonce: 2n,
+};
+
+const encodeDigestAndNonce = ({ digest, nonce }: DigestAndNonce): Uint8Array =>
+  concatBytes(digest, encodeUint(nonce, 8));
 
 const ARTIFACT = 'crypto/signature/test/mocks/MockJubjubSchnorr';
 const MODULE_SOURCE = readFileSync(
@@ -119,6 +136,24 @@ const zeroNonceSignature = (r: AffinePoint): Signature =>
     SIGNER.publicKey,
     (c) => (c * SIGNER.secretKey) % JUBJUB_SUBGROUP_ORDER,
   );
+
+/**
+ * The signer's signature over `signed`, ground so the digest over `presented`
+ * is also below `r_J` and verifying `presented` reaches the equation.
+ */
+const signedForSwap = (
+  domain: Uint8Array,
+  signed: Uint8Array,
+  presented: Uint8Array,
+): Signature => {
+  const r = mulGenerator(NONCE);
+  const grindNonce = groundTamper(
+    (counter) => grind(domain, r, SIGNER.publicKey, signed, counter),
+    (candidate) =>
+      challengeBytes(domain, r, SIGNER.publicKey, presented, candidate),
+  );
+  return sign(domain, SIGNER.secretKey, signed, NONCE, grindNonce).signature;
+};
 
 let contract: JubjubSchnorrSimulator;
 
@@ -602,6 +637,107 @@ describe('JubjubSchnorr', () => {
         ),
       ).rejects.toThrow(REASON.invalid);
     });
+
+    // -----------------------------------------------------------------------
+    // Struct message
+    // -----------------------------------------------------------------------
+
+    it('accepts an honest signature over a DigestAndNonce message under a tag and contract address domain', async () => {
+      const { signature } = sign(
+        concatBytes(DOMAIN, ADDRESS.bytes),
+        SIGNER.secretKey,
+        encodeDigestAndNonce(DIGEST_AND_NONCE),
+        NONCE,
+      );
+
+      await expect(
+        contract.verifyOfDigestAndNonceWithAddressDomain(
+          DOMAIN,
+          ADDRESS,
+          SIGNER.publicKey,
+          signature,
+          DIGEST_AND_NONCE,
+        ),
+      ).resolves.toStrictEqual([]);
+    });
+
+    it.each<{ field: keyof DigestAndNonce; change: Partial<DigestAndNonce> }>([
+      { field: 'digest', change: { digest: pad(32, 'another grant') } },
+      { field: 'nonce', change: { nonce: 3n } },
+    ])(
+      'rejects a DigestAndNonce signature presented with another $field',
+      async ({ change }) => {
+        const presented = { ...DIGEST_AND_NONCE, ...change };
+        const signature = signedForSwap(
+          concatBytes(DOMAIN, ADDRESS.bytes),
+          encodeDigestAndNonce(DIGEST_AND_NONCE),
+          encodeDigestAndNonce(presented),
+        );
+
+        await expect(
+          contract.verifyOfDigestAndNonceWithAddressDomain(
+            DOMAIN,
+            ADDRESS,
+            SIGNER.publicKey,
+            signature,
+            presented,
+          ),
+        ).rejects.toThrow(REASON.invalid);
+      },
+    );
+
+    it('accepts an honest signature over an EncodingSample message', async () => {
+      const { signature } = sign(
+        DOMAIN,
+        SIGNER.secretKey,
+        encodeSampleWithFixture(SOME_AND_LEFT),
+        NONCE,
+      );
+
+      await expect(
+        contract.verifyOfEncodingSample(
+          DOMAIN,
+          SIGNER.publicKey,
+          signature,
+          SOME_AND_LEFT,
+        ),
+      ).resolves.toStrictEqual([]);
+    });
+
+    it.each<{ field: keyof EncodingSample; change: Partial<EncodingSample> }>([
+      { field: 'flag', change: { flag: false } },
+      { field: 'bit', change: { bit: 0n } },
+      { field: 'tenBits', change: { tenBits: 0x2a4n } },
+      { field: 'wide', change: { wide: (1n << 199n) | 0x1235n } },
+      { field: 'field', change: { field: (1n << 250n) + 8n } },
+      { field: 'choice', change: { choice: Choice.second } },
+      { field: 'maybe', change: { maybe: { is_some: false, value: 9n } } },
+      {
+        field: 'either',
+        change: { either: { ...SOME_AND_LEFT.either, is_left: false } },
+      },
+      { field: 'vector', change: { vector: [1n, 0x0203n, 0xfffen] } },
+      { field: 'pair', change: { pair: [ascii('pair'), 8n] } },
+    ])(
+      'rejects an EncodingSample signature presented with another $field',
+      async ({ change }) => {
+        const presented = { ...SOME_AND_LEFT, ...change };
+        const signature = signedForSwap(
+          DOMAIN,
+          encodeSampleWithFixture(SOME_AND_LEFT),
+          encodeSampleWithFixture(presented),
+        );
+
+        await expect(
+          contract.verifyOfEncodingSample(
+            DOMAIN,
+            SIGNER.publicKey,
+            signature,
+            presented,
+          ),
+        ).rejects.toThrow(REASON.invalid);
+      },
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -746,6 +882,12 @@ describe('JubjubSchnorr', () => {
         { name: 'challengeWithNoDomain', pure: true, proof: false },
         { name: 'validatePublicKey', pure: false, proof: true },
         { name: 'verifyOfBytes32', pure: false, proof: true },
+        {
+          name: 'verifyOfDigestAndNonceWithAddressDomain',
+          pure: false,
+          proof: true,
+        },
+        { name: 'verifyOfEncodingSample', pure: false, proof: true },
         { name: 'verifyWithAddressDomain', pure: false, proof: true },
         { name: 'verifyWithBytes21Domain', pure: false, proof: true },
         { name: 'verifyWithNoDomain', pure: false, proof: true },
