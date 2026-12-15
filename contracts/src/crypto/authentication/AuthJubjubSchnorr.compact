@@ -44,16 +44,14 @@ pragma language_version >= 0.28.0;
  * }
  * ```
  *
- * @see https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md Bulgarini and Di Prima, MIP-0013 Multi-key Account Authorisation for Custody Contracts, §1 Terminology, §3 Public ledger state, §3.1 Fixed-key bootstrap, §4 Seam instantiation, §5.1 Preimage, §6 Device lifecycle
- * @see https://datatracker.ietf.org/doc/html/rfc8032 Josefsson and Liusvaara, RFC 8032 Edwards-Curve Digital Signature Algorithm (EdDSA), §5.1.6 Sign (step 4), §8.3 Use of Contexts
+ * @see https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md Bulgarini and Di Prima, MIP-0013 Multi-key Account Authorisation for Custody Contracts, §3.1 Fixed-key bootstrap, §5.1 Preimage
  *
  * @dev Construction:
  * - Signature: `JubjubSchnorr`. Its `@see` list names the scheme's sources.
  * - Challenge: the MIP-0013 §5.1 order, tag, `kernel.self()`, `R`, `pk`, the
- *   signed values, the grind nonce. The tag and the address sit where RFC
- *   8032 puts its context, `dom2(F, C)` ahead of `R || A || PH(M)` (§5.1.6),
- *   and bind a signature to this module and this contract. Both are
- *   fixed-width, so no length octet is needed.
+ *   signed values, the grind nonce. The tag and the address bind a
+ *   signature to this module and this contract. Both are fixed-width, so
+ *   they need no length prefix.
  * - Account: the shape of the MIP-0013 §3.1 boot commitment,
  *   `persistentHash<[Bytes<32>, Bytes<32>, JubjubPoint]>([tag, salt, pk])`.
  *   Using a salted public-key hash as the account is the library's own. It
@@ -61,8 +59,6 @@ pragma language_version >= 0.28.0;
  *   hash takes a public key, so it hides nothing from a party holding `pk`.
  *
  * @dev Departures:
- * - RFC 8032 §8.3 asks for a constant context. The domain also carries
- *   `kernel.self()`, fixed per deployment and never taken from the message.
  * - "Account" in MIP-0013 §1 is the contract. Here it is the identifier of a
  *   key, and its MIP-0013 counterpart is the §3.1 boot commitment.
  * - `challengeTag` and `identifierTag` are this library's, so they separate
