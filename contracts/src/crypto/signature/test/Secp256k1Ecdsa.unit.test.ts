@@ -7,7 +7,7 @@ import {
   sign,
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
-import { EcdsaSimulator } from './simulators/EcdsaSimulator.js';
+import { Secp256k1EcdsaSimulator } from './simulators/Secp256k1EcdsaSimulator.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,11 +54,11 @@ const HIGH_S_SIG = highSTwin(LOW_S_SIG);
 
 const IDENTITY = { x: 0n, y: 0n, identity: true };
 
-let contract: EcdsaSimulator;
+let contract: Secp256k1EcdsaSimulator;
 
-describe('Ecdsa', () => {
+describe('Secp256k1Ecdsa', () => {
   beforeAll(async () => {
-    contract = await EcdsaSimulator.create();
+    contract = await Secp256k1EcdsaSimulator.create();
   });
 
   // -------------------------------------------------------------------------
@@ -104,23 +104,19 @@ describe('Ecdsa', () => {
     it('rejects a signature one past the boundary', async () => {
       await expect(
         contract.assertLowS({ r: 1n, s: HALF_N + 1n }),
-      ).rejects.toThrow('Ecdsa: high-s signature');
+      ).rejects.toThrow('Secp256k1Ecdsa: high-s signature');
     });
   });
 
   // -------------------------------------------------------------------------
-  // secp256k1EcdsaVerifyLowS
+  // verifyLowS
   //
-  // Returns a Boolean on every path; the low-s gate never asserts here.
+  // The low-s gate never asserts here.
   // -------------------------------------------------------------------------
-  describe('secp256k1EcdsaVerifyLowS', () => {
+  describe('verifyLowS', () => {
     it('accepts a valid low-s signature', async () => {
       expect(
-        await contract.secp256k1EcdsaVerifyLowS(
-          DIGEST,
-          LOW_S_SIG,
-          SIGNER.publicKey,
-        ),
+        await contract.verifyLowS(DIGEST, LOW_S_SIG, SIGNER.publicKey),
       ).toBe(true);
     });
 
@@ -137,41 +133,61 @@ describe('Ecdsa', () => {
 
     it('rejects the high-s twin of a valid signature', async () => {
       expect(
-        await contract.secp256k1EcdsaVerifyLowS(
-          DIGEST,
-          HIGH_S_SIG,
-          SIGNER.publicKey,
-        ),
+        await contract.verifyLowS(DIGEST, HIGH_S_SIG, SIGNER.publicKey),
       ).toBe(false);
     });
 
     it('rejects a signature over a different digest', async () => {
       expect(
-        await contract.secp256k1EcdsaVerifyLowS(
-          OTHER_DIGEST,
-          LOW_S_SIG,
-          SIGNER.publicKey,
-        ),
+        await contract.verifyLowS(OTHER_DIGEST, LOW_S_SIG, SIGNER.publicKey),
       ).toBe(false);
     });
 
     it('rejects a valid signature checked against another key', async () => {
       expect(
-        await contract.secp256k1EcdsaVerifyLowS(
-          DIGEST,
-          LOW_S_SIG,
-          OTHER_SIGNER.publicKey,
-        ),
+        await contract.verifyLowS(DIGEST, LOW_S_SIG, OTHER_SIGNER.publicKey),
       ).toBe(false);
+    });
+
+    it('aborts on s = 0', async () => {
+      await expect(
+        contract.verifyLowS(
+          DIGEST,
+          { r: LOW_S_SIG.r, s: 0n },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow('secp256k1 scalar field has no inverse for 0');
     });
 
     // Since toolchain 0.35.0 the standard library's `secp256k1EcdsaVerify`
     // asserts on an identity key instead of returning false.
     it('rejects the identity point as the public key', async () => {
       await expect(
-        contract.secp256k1EcdsaVerifyLowS(DIGEST, LOW_S_SIG, IDENTITY),
+        contract.verifyLowS(DIGEST, LOW_S_SIG, IDENTITY),
       ).rejects.toThrow(
         'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
+    });
+
+    // Fails if the verify moves behind the low-s check.
+    it('aborts on the identity key under a high-s signature', async () => {
+      await expect(
+        contract.verifyLowS(DIGEST, HIGH_S_SIG, IDENTITY),
+      ).rejects.toThrow(
+        'Secp256k1Point identity is not a permitted secp256k1EcdsaVerify verification key',
+      );
+    });
+
+    // z = 0 and r = 0 make u1 * G + u2 * pk the identity.
+    it('aborts when the recomputed point is the identity', async () => {
+      await expect(
+        contract.verifyLowS(
+          new Uint8Array(32),
+          { r: 0n, s: 1n },
+          SIGNER.publicKey,
+        ),
+      ).rejects.toThrow(
+        'cannot extract the x-coordinate of the secp256k1 identity point',
       );
     });
   });
