@@ -112,6 +112,24 @@ pragma language_version >= 0.28.0;
  * `jubjubSchnorrVerify` is a different scheme with a transient-hash
  * challenge. It returns a `Boolean` that constrains nothing unless the caller
  * asserts it, and it reduces the challenge and the response.
+ *
+ * @dev Reference:
+ * MIP-0013 (Account Authorisation): the strict verification rule of section
+ * 3.2 (Optional signed bootstrap for a first passkey), the preimage of
+ * section 5.1 (Preimage), section 5.2 (Grinding) and section 5.3 (Signing).
+ * Departures:
+ * - No fixed tag: `domain` is a generic `D`, so the one preimage layout
+ *   reproduces the section 5.1 and 3.2 preimages byte for byte. See
+ *   `@warning Domain`.
+ * - `c` and `s` are asserted below `r_J`, as section 3.2 requires. Section 4
+ *   (Seam instantiation) multiplies by them as `Field`s, with `c` checked
+ *   only against the field modulus (sections 5.1, 5.2), so a value at or
+ *   above `r_J` acts as its residue.
+ * - `[8]pk != O` and the canonical-encoding asserts (`@notice Checks`) are
+ *   additions: they reject the identity aliases and non-canonical encodings
+ *   that the JavaScript evaluator accepts as points.
+ * - The signer draws `k` from `[1, r_J)` where section 5.3 allows `0`: a
+ *   zero `k` gives `R = O`, which `verify` rejects.
  */
 module JubjubSchnorr {
   import CompactStandardLibrary;
@@ -203,8 +221,34 @@ module JubjubSchnorr {
            );
   }
 
-  // Sound only for a challenge that covers `signature.r` and `pk`, so it
-  // stays internal.
+  /**
+   * @description Aborts the transaction unless `signature` is a signature by
+   * `pk` against `challengeBytes`. Not exported, because a consumer could
+   * pass a challenge that leaves out `R`.
+   *
+   * @notice The caller must derive `challengeBytes` over `signature.r` and
+   * `pk`: this circuit does not derive it. A challenge that leaves out `R`
+   * lets anyone forge for any key by picking `s` and `c` and setting
+   * `R = s * G - c * pk`. One that leaves out `pk` lets a signature be
+   * converted to one for an additively related key (BIP-340, "Key
+   * prefixing").
+   *
+   * Requirements:
+   *
+   * - `pk` meets the requirements of `validatePublicKey`.
+   * - `signature.r` is not the identity point and is canonically encoded.
+   * - `challengeBytes`, read as a little-endian integer, is below `r_J`.
+   * - `signature.s` is below `r_J`.
+   * - `s * G == R + c * pk`.
+   *
+   * @param {JubjubPoint} pk - The signer's public key. Must pass
+   * `validatePublicKey`.
+   * @param {Signature} signature - `r` must be a canonical non-identity point
+   * and `s` below `r_J`. `grindNonce` is not read.
+   * @param {Bytes<32>} challengeBytes - The digest `c`, below `r_J` and
+   * derived by the caller over `signature.r` and `pk`.
+   * @return {[]} - Empty tuple.
+   */
   pure circuit verifyForChallenge(
                  pk: JubjubPoint,
                  signature: Signature,
