@@ -98,8 +98,8 @@ pragma language_version >= 0.28.0;
  *   not bound to the contract.
  * - The network is not signed: a signature binds only what `domain` and
  *   `message` hold. A value equal in two deployments, such as a constant or
- *   state a verbatim redeployment copies, does not separate them. Use a key
- *   per network, or a deployment-specific value that differs between them.
+ *   state a verbatim redeployment copies, does not separate them. Use a
+ *   different key on each network.
  * - Only bytes are signed. Two uses of one key whose domain and message
  *   encode to the same bytes accept the same signature, whatever their types
  *   or field boundaries.

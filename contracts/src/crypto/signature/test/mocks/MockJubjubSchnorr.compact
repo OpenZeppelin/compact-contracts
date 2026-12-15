@@ -44,7 +44,6 @@ export struct EncodingSample {
   pair: [Bytes<4>, Uint<8>];
 }
 
-// Exported circuits cannot be generic, so each instantiation gets a wrapper:
 // `Of<Message>` names a message type and `With<X>Domain` a domain type other
 // than `Bytes<32>`.
 
