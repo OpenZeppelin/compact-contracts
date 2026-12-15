@@ -160,7 +160,7 @@ pragma language_version >= 0.28.0;
  *   different random value on each. From then on an approval of either kind
  *   is valid on one branch only. Until then a rotation approval replays on
  *   the other branch, so the signers submit their rotations themselves.
- * - Low-s: verification goes through `Ecdsa_secp256k1EcdsaVerifyLowS`, so a
+ * - Low-s: verification goes through `Secp256k1Ecdsa_verifyLowS`, so a
  *   high-s encoding is an invalid signature.
  * - Distinct signers: `assertApprovals` takes exactly `t` keys and rejects a
  *   repeated commitment, so no set of fewer than `t` registered signers

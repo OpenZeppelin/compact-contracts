@@ -6,47 +6,48 @@ import {
 import type { EcdsaSignature } from '#test-utils/fixtures/ecdsa.js';
 import {
   ledger,
-  Contract as MockEcdsa,
+  Contract as MockSecp256k1Ecdsa,
 } from '../../../../../artifacts/crypto/signature/test/mocks/MockSecp256k1Ecdsa/contract/index.js';
 
-// The Ecdsa module is stateless and declares no witnesses, so the private
-// state and witness set are both empty.
-export type EcdsaPrivateState = Record<string, never>;
-export const EcdsaPrivateState: EcdsaPrivateState = {};
-export const EcdsaWitnesses = () => ({});
+// The Secp256k1Ecdsa module is stateless and declares no witnesses, so the
+// private state and witness set are both empty.
+export type Secp256k1EcdsaPrivateState = Record<string, never>;
+export const Secp256k1EcdsaPrivateState: Secp256k1EcdsaPrivateState = {};
+export const Secp256k1EcdsaWitnesses = () => ({});
 
 /**
  * Type constructor args
  */
-type EcdsaArgs = readonly [];
+type Secp256k1EcdsaArgs = readonly [];
 
-const EcdsaSimulatorBase = createSimulator<
-  EcdsaPrivateState,
+const Secp256k1EcdsaSimulatorBase = createSimulator<
+  Secp256k1EcdsaPrivateState,
   ReturnType<typeof ledger>,
-  ReturnType<typeof EcdsaWitnesses>,
-  MockEcdsa<EcdsaPrivateState>,
-  EcdsaArgs
+  ReturnType<typeof Secp256k1EcdsaWitnesses>,
+  MockSecp256k1Ecdsa<Secp256k1EcdsaPrivateState>,
+  Secp256k1EcdsaArgs
 >({
-  contractFactory: (witnesses) => new MockEcdsa<EcdsaPrivateState>(witnesses),
-  defaultPrivateState: () => EcdsaPrivateState,
+  contractFactory: (witnesses) =>
+    new MockSecp256k1Ecdsa<Secp256k1EcdsaPrivateState>(witnesses),
+  defaultPrivateState: () => Secp256k1EcdsaPrivateState,
   contractArgs: () => [],
   ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: () => EcdsaWitnesses(),
+  witnessesFactory: () => Secp256k1EcdsaWitnesses(),
   artifactName: 'MockSecp256k1Ecdsa',
 });
 
 /**
- * Ecdsa Simulator
+ * Secp256k1Ecdsa Simulator
  */
-export class EcdsaSimulator extends EcdsaSimulatorBase {
+export class Secp256k1EcdsaSimulator extends Secp256k1EcdsaSimulatorBase {
   static async create(
     options: SimulatorOptions<
-      EcdsaPrivateState,
-      ReturnType<typeof EcdsaWitnesses>
+      Secp256k1EcdsaPrivateState,
+      ReturnType<typeof Secp256k1EcdsaWitnesses>
     > = {},
-  ): Promise<EcdsaSimulator> {
+  ): Promise<Secp256k1EcdsaSimulator> {
     // biome-ignore lint/complexity/noThisInStatic: super.create must keep the subclass `this`
-    return super.create([], options) as Promise<EcdsaSimulator>;
+    return super.create([], options) as Promise<Secp256k1EcdsaSimulator>;
   }
 
   /**
@@ -67,11 +68,11 @@ export class EcdsaSimulator extends EcdsaSimulatorBase {
    * @description Verifies `sig` over `msgHash` under `pk` and rejects the
    * high-s encoding. Returns false rather than throwing.
    */
-  public secp256k1EcdsaVerifyLowS(
+  public verifyLowS(
     msgHash: Uint8Array,
     sig: EcdsaSignature,
     pk: Secp256k1Point,
   ): Promise<boolean> {
-    return this.circuits.impure.secp256k1EcdsaVerifyLowS(msgHash, sig, pk);
+    return this.circuits.impure.verifyLowS(msgHash, sig, pk);
   }
 }

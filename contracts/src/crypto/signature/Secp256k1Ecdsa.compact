@@ -82,7 +82,7 @@ module Secp256k1Ecdsa {
    * @returns {[]} Empty tuple.
    */
   export pure circuit assertLowS(sig: Secp256k1EcdsaSignature): [] {
-    assert(isLowS(sig.s), "Ecdsa: high-s signature");
+    assert(isLowS(sig.s), "Secp256k1Ecdsa: high-s signature");
   }
 
   /**
@@ -99,7 +99,7 @@ module Secp256k1Ecdsa {
    * @param {Secp256k1Point} pk - The signer's public key.
    * @returns {Boolean} True if the signature is valid and canonical.
    */
-  export pure circuit secp256k1EcdsaVerifyLowS(
+  export pure circuit verifyLowS(
     msgHash: Bytes<32>,
     sig: Secp256k1EcdsaSignature,
     pk: Secp256k1Point
