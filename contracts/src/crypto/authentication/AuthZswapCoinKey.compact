@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/authentication/AuthZswapCoinKey.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module AuthZswapCoinKey
+ * @description Authenticates a caller by knowledge of a Zswap coin secret
+ * key. The account is the wallet's coin public key, derived as the ledger
+ * derives it, in the `left` arm. No witness and no ledger state. The key is
+ * the wallet's shielded spend key, and the account is the same on every
+ * contract.
+ *
+ * The composing contract calls `authenticate(secretKey)` and passes the
+ * returned caller to the modules that take one. It takes the key as a circuit
+ * argument, or reads it from a witness it declares.
+ *
+ * ```compact
+ * export circuit transfer(
+ *   to: ZswapCoinPublicKey,
+ *   value: Uint<128>,
+ *   secretKey: Bytes<32>
+ * ): Boolean {
+ *   const caller = AuthZswapCoinKey_authenticate(secretKey);
+ *   return FungibleToken_transfer(caller, AuthZswapCoinKey_identifierOf(to), value);
+ * }
+ * ```
+ *
+ * @see https://doi.org/10.56553/popets-2022-0120 Engelmann, Kerber, Kohlweiss, Volkhov, Zswap: zk-SNARK Based Non-Interactive Multi-Asset Swaps (PoPETs 2022(4)), §3 Definition 3.1, Appendix B
+ * @see https://github.com/midnightntwrk/midnight-ledger/blob/c38ea00f691906eac82a15be116dfb9a543d4e34/spec/zswap.md Midnight ledger specification, Zswap, Preliminaries
+ *
+ * @dev Departures:
+ * - Paper to spec: Appendix B instantiates Definition 3.1's `P(sk)` as
+ *   `PRF^addr_ask(0)`. The spec takes a plain SHA-256 of the key.
+ * - Spec to code: the spec's `Hash<ZswapCoinSecretKey>` is, in the ledger
+ *   code, SHA-256 over the 21-byte tag then the key. This module follows the
+ *   code. `zswap.compact` writes the preimage as a struct. The tuple hashes
+ *   the same bytes.
+ * - The zero key is rejected here. The ledger accepts it.
+ * - From this library: the tag is the ledger's, unpadded, instead of
+ *   `pad(32, "<Module>:<purpose>")`. There is no salt and no
+ *   `authenticateForThisContract`: either would break equality with the
+ *   wallet's key. This departs from `Identifier` `@dev Authenticators`.
+ *
+ * @dev Notation:
+ * - `pk = persistentHash<[Bytes<21>, Bytes<32>]>(["midnight:zswap-pk[v1]", secretKey])`
+ *   and `account = left(pk)`.
+ * - `pk` equals the ledger's `SecretKey::public_key`
+ *   (`coin-structure/src/coin.rs`) and `derivePublicKey`
+ *   (`zswap/zswap.compact`), so it is the key a wallet shows.
+ * - The tag and the layout are the ledger's wire format. Any change breaks
+ *   equality with every wallet's coin public key.
+ *
+ * @warning Produce the caller here:
+ * A deployed contract never takes the caller as a parameter of an exported
+ * circuit. See the warning on `Caller` in the `Identifier` module.
+ *
+ * @warning Spend key:
+ * `secretKey` is the wallet's whole shielded spend authority. With a coin's
+ * info, it spends that coin and computes its nullifier.
+ * - Every proving host, private-state store and log that sees it holds that
+ *   power.
+ * - Prove on the key holder's machine: no remote proof server, no delegated
+ *   proving. As an argument or from a witness, the key reaches the prover
+ *   either way. A witness that reads private state also leaves it there.
+ * - Never disclose the key or hash it into another value.
+ * - A circuit that receives the key can write the key, or a value derived
+ *   from it, to the ledger. Nothing on chain shows that a derived value, such
+ *   as the key encrypted to a third party, carries the key. Use the key only
+ *   with a contract whose source the key holder has audited. Audit again
+ *   after its verifier keys change: its maintenance authority can replace
+ *   them.
+ * - Use a key from a wallet dedicated to the contract (its own seed or its
+ *   own HD account), holding only what the contract needs.
+ *
+ * @notice Secret key:
+ * - Any 32 bytes but zero.
+ * - Losing it loses the identity and the funds.
+ *
+ * @notice Who can authenticate:
+ * Only a holder of the coin secret key: a custodial backend, a headless
+ * wallet, a test harness. A browser DApp cannot, because the DApp connector
+ * exposes no secret key. It can name its users as recipients with
+ * `identifierOf`.
+ *
+ * @notice Scope:
+ * - `authenticate` identifies the caller, and this module declares no
+ *   witness. A module may keep witnesses for its own data. They carry no
+ *   identity.
+ * - A module that takes no caller identifies its user by itself. A contract
+ *   driving one next to a caller-taking module holds two unrelated identities
+ *   and binds them itself.
+ * - An account does not record its authenticator. Only accounts from this
+ *   module are coin keys. A contract mixing authenticators gives one user two
+ *   accounts.
+ *
+ * @notice Not enforced:
+ * - One key per transaction: a contract that calls `authenticate` twice can
+ *   pass one account to a gate and another to an effect. Authenticate once
+ *   per circuit and reuse the value.
+ * - Freshness: no nonce, salt or contract binding. A key leaked anywhere
+ *   authenticates at every contract using this module.
+ * - Constructor: a deployment carries no proof, so `authenticate` in a
+ *   constructor proves nothing. Name initial accounts with `identifierOf`.
+ *
+ * @notice Linkability:
+ * - One account per wallet. It is the same on every contract using this
+ *   module, and equal to the key in the wallet's shielded address.
+ * - Anyone who knows that address finds the account and every action a
+ *   contract stores under it.
+ * - The account alone does not reveal the wallet's coins: a coin commitment
+ *   hashes the key with the coin's nonce.
+ * - A coin a contract sends from a coin whose info is public has a derivable
+ *   nonce. Whoever knows the account and the amount finds that coin.
+ *
+ * @dev Performance:
+ * The derivation is one `persistentHash` over a 53-byte preimage, a single
+ * SHA-256 block.
+ *
+ * @dev Contract callers:
+ * A calling contract holds no coin secret key, so this module yields `left`
+ * accounts only.
+ */
+module AuthZswapCoinKey {
+  import CompactStandardLibrary;
+
+  import { Caller, Identifier } from "../../identifier/Identifier";
+
+  /**
+   * @description Authenticates the holder of `secretKey`. The caller's
+   * account is the wallet's coin public key.
+   *
+   * @constraints k=13, rows=2064
+   *
+   * Requirements:
+   *
+   * - `secretKey` is not zero.
+   *
+   * @param {Bytes<32>} secretKey - The wallet's coin secret key, never
+   * disclosed. See `@warning Spend key`.
+   * @return {Caller} - The authenticated caller.
+   */
+  export circuit authenticate(secretKey: Bytes<32>): Caller {
+    return Caller { identifier: deriveIdentifier(secretKey) };
+  }
+
+  /**
+   * @description `identifierOf(deriveCoinPublicKey(secretKey))`: the account
+   * `authenticate` returns. Pure, so a wallet computes it off-chain with no
+   * proof.
+   *
+   * @constraints k=13, rows=2064
+   *
+   * Requirements:
+   *
+   * - `secretKey` is not zero.
+   *
+   * @param {Bytes<32>} secretKey - The wallet's coin secret key.
+   * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left` with
+   * a zero right arm.
+   */
+  export pure circuit deriveIdentifier(secretKey: Bytes<32>): Identifier {
+    return identifierOf(deriveCoinPublicKey(secretKey));
+  }
+
+  /**
+   * @description The ledger's coin public key derivation, the hash of the
+   * tag `"midnight:zswap-pk[v1]"` then `secretKey`.
+   *
+   * @constraints k=13, rows=2043
+   *
+   * @notice Owner check:
+   * `deriveCoinPublicKey(secretKey) == storedKey` proves knowledge of the
+   * secret key behind `storedKey`. A check on `ownPublicKey()` does not: its
+   * value is an unverified witness.
+   *
+   * Requirements:
+   *
+   * - `secretKey` is not zero.
+   *
+   * @param {Bytes<32>} secretKey - The wallet's coin secret key.
+   * @return {ZswapCoinPublicKey} - The coin public key the wallet shows.
+   */
+  export pure circuit deriveCoinPublicKey(secretKey: Bytes<32>): ZswapCoinPublicKey {
+    assert(secretKey != default<Bytes<32>>, "AuthZswapCoinKey: zero secret key");
+    return ZswapCoinPublicKey {
+      bytes: persistentHash<[Bytes<21>, Bytes<32>]>(["midnight:zswap-pk[v1]", secretKey])
+    };
+  }
+
+  /**
+   * @description `left(coinPublicKey.bytes)`: the account of a coin public
+   * key. Names a recipient with no secret. Never fails.
+   *
+   * @warning Not an authenticator:
+   * The key is public, so a `Caller` built from this value authenticates
+   * anyone. Build a `Caller` only from `authenticate`. A `Caller` built from
+   * `identifierOf(ownPublicKey())` is the same mistake: the transaction
+   * submitter supplies that key.
+   *
+   * @notice Any key:
+   * - Names any key, including keys nobody holds.
+   * - The zero key, the `left` of `shieldedBurnAddress()`, maps to the zero
+   *   account. Modules reject that account themselves (see `Identifier`).
+   *
+   * @param {ZswapCoinPublicKey} coinPublicKey - Any coin public key.
+   * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left` with
+   * a zero right arm.
+   */
+  export pure circuit identifierOf(coinPublicKey: ZswapCoinPublicKey): Identifier {
+    return left<Bytes<32>, ContractAddress>(coinPublicKey.bytes);
+  }
+}

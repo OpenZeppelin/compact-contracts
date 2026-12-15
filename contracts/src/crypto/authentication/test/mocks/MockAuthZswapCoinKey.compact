@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes the AuthZswapCoinKey module's circuits so they can be driven from
+// off-chain tests. DO NOT deploy or use this contract in any production
+// application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { Caller } from "../../../../identifier/Identifier";
+
+import "../../AuthZswapCoinKey" prefix AuthZswapCoinKey_;
+
+export { ZswapCoinPublicKey };
+
+// Gives `authenticate` a proof. Without a ledger write the compiler emits no
+// ZKIR or proving keys for it, leaving the code evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit authenticate(secretKey: Bytes<32>): Caller {
+  _invocations.increment(1);
+  return disclose(AuthZswapCoinKey_authenticate(secretKey));
+}
+
+export pure circuit deriveIdentifier(secretKey: Bytes<32>): Either<Bytes<32>, ContractAddress> {
+  return AuthZswapCoinKey_deriveIdentifier(secretKey);
+}
+
+export pure circuit deriveCoinPublicKey(secretKey: Bytes<32>): ZswapCoinPublicKey {
+  return AuthZswapCoinKey_deriveCoinPublicKey(secretKey);
+}
+
+export pure circuit identifierOf(
+                      coinPublicKey: ZswapCoinPublicKey
+                      ): Either<Bytes<32>, ContractAddress> {
+  return AuthZswapCoinKey_identifierOf(coinPublicKey);
+}
