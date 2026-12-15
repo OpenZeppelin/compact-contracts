@@ -192,6 +192,7 @@ module JubjubSchnorr {
    * @param {JubjubPoint} pk - The signer's public key.
    * @param {Signature} signature - The nonce point, response and grind nonce.
    * @param {M} message - What the signer approved.
+   * @return {[]} - Empty tuple.
    */
   export pure circuit verify<D, M>(
                         domain: D,
@@ -304,6 +305,9 @@ module JubjubSchnorr {
    * - `pk` is not the identity point.
    * - `[8]pk` is not the identity point.
    * - `pk` is canonically encoded: `ecAdd(pk, O) == pk`.
+   *
+   * @param {JubjubPoint} pk - The key to check.
+   * @return {[]} - Empty tuple.
    */
   export pure circuit validatePublicKey(pk: JubjubPoint): [] {
     // This order keeps every message reachable: an identity alias such as
