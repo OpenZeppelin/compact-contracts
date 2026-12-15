@@ -60,8 +60,10 @@ pragma language_version >= 0.28.0;
  * cannot check either: any `D` verifies, a zero-width one included.
  * - `kernel.self()` is zero in a constructor: a signature checked there is
  *   not bound to the contract.
- * - The network is not signed. Add a network identifier to `domain` when one
- *   key signs on more than one network.
+ * - The network is not signed: a signature binds only what `domain` and
+ *   `message` hold. A value equal in two deployments, such as a constant or
+ *   state a verbatim redeployment copies, does not separate them. Use a key
+ *   per network, or a deployment-specific value that differs between them.
  * - Only bytes are signed. Two uses of one key whose domain and message
  *   encode to the same bytes accept the same signature, whatever their types
  *   or field boundaries.
@@ -125,9 +127,8 @@ pragma language_version >= 0.28.0;
  *   (Seam instantiation) multiplies by them as `Field`s, with `c` checked
  *   only against the field modulus (sections 5.1, 5.2), so a value at or
  *   above `r_J` acts as its residue.
- * - `[8]pk != O` and the canonical-encoding asserts (`@notice Checks`) are
- *   additions: they reject the identity aliases and non-canonical encodings
- *   that the JavaScript evaluator accepts as points.
+ * - `[8]pk != O` is an addition. It rejects a small-order key, under which
+ *   anyone can forge, without relying on the `JubjubPoint` type.
  * - The signer draws `k` from `[1, r_J)` where section 5.3 allows `0`: a
  *   zero `k` gives `R = O`, which `verify` rejects.
  */
