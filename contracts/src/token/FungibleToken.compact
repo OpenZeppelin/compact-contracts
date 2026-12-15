@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (token/FungibleToken.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/FungibleToken.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -123,7 +123,6 @@ module FungibleToken {
    * @description Initializes the contract by setting the name, symbol, and decimals.
    * @dev This MUST be called in the implementing contract's constructor. Failure to do so
    * can lead to an irreparable contract.
-   *
    *
    * @param {Opaque<"string">} name_ - The name of the token.
    * @param {Opaque<"string">} symbol_ - The symbol of the token.
