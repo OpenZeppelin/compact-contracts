@@ -32,13 +32,49 @@ pragma language_version >= 0.28.0;
  * }
  * ```
  *
- * @dev Notation:
- * - `G = ecMulGenerator(1)`, `r_J` its order, `O` the identity point.
- * - `c` is `persistentHash([domain, signature.r, pk, message, grindNonce])`
- *   read as a little-endian integer. A signature is accepted when
- *   `s * G == R + c * pk`.
+ * @see https://doi.org/10.1007/BF00196725 Schnorr, Efficient signature generation by smart cards (Journal of Cryptology 4, 1991)
+ * @see https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf#page=776 Boneh and Shoup, A Graduate Course in Applied Cryptography v0.6, §19.2 From identification protocols to signatures (S_sch)
+ * @see https://zips.z.cash/protocol/protocol.pdf#page=99 Hopwood, Bowe, Hornby and Wilcox, Zcash Protocol Specification v2026.9.1-256-ga8afa3 [NU7], §5.4.7 RedDSA, RedJubjub, and RedPallas
+ * @see https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki#design Wuille, Nick and Ruffing, BIP-340 Schnorr Signatures for secp256k1, Design (key prefixing, tagged hashes)
+ * @see https://datatracker.ietf.org/doc/html/rfc8032#section-5.1.7 Josefsson and Liusvaara, RFC 8032 Edwards-Curve Digital Signature Algorithm (EdDSA), §5.1.7 Verify
+ * @see https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md MIP-0013 Multi-key Account Authorisation for Custody Contracts, §3.2 Optional signed bootstrap for a first passkey, §5.1 Preimage, §5.2 Grinding, §5.3 Signing
+ *
+ * @dev Construction and notation. RedDSA's symbol follows in brackets
+ * (Zcash §5.4.7). The module follows the MIP-0013 profile.
+ * - `G = ecMulGenerator(1)`, of prime order `r_J` [`P_G`, `r_G`]. `O` is the
+ *   identity [`O_G`].
+ * - `pk = sk * G`: the public key [`vk`]. `k`: the nonce scalar [`r`].
+ * - `R = k * G`: the nonce point, `signature.r` [`R`].
+ * - `c`: `persistentHash([domain, R, pk, message, grindNonce])` read as a
+ *   little-endian integer [`c = H*(R || vk || M)`].
+ * - `s = (k + c * sk) mod r_J`: the response, `signature.s` [`S`].
+ * - Accepted when `s * G == R + c * pk` [`[h_G](-[S]P_G + R + [c]vk) = O_G`].
+ *   No cofactor: a `JubjubPoint` is in the prime-order subgroup.
  * - The preimage order and its encoding (see `@notice Signer`) are wire
  *   format: changing either invalidates every signature made for it.
+ *
+ * @dev Checks by source:
+ * - `s < r_J`: MIP-0013 §3.2, RedDSA's `S < r_G`, RFC 8032 §5.1.7 step 1.
+ * - `c < r_J`, `R != O`, `pk != O`: MIP-0013 §3.2. RedDSA checks none.
+ * - Canonical `R`: RedDSA rejects a non-canonical `R`. The module also
+ *   rejects a non-canonical `pk`.
+ * - `[8]pk != O`: an addition. It rejects a small-order key, under which
+ *   anyone can forge, without relying on the `JubjubPoint` type.
+ *
+ * @dev Departures:
+ * - Challenge: SHA-256 over Compact's encoding, ground below `r_J`
+ *   (MIP-0013 §5.2). RedDSA reduces a BLAKE2b-512 digest, and a 256-bit
+ *   digest fails its `2^(ℓ_H - 128) >= r_G`.
+ * - `pk` is in the challenge, as in RedDSA and BIP-340's key prefixing.
+ *   S_sch hashes only `(m, u_t)`.
+ * - Domain: a generic `D` from the caller in place of BIP-340's fixed tag,
+ *   so one layout reproduces the MIP-0013 §5.1 and §3.2 preimages byte for
+ *   byte. See `@warning Domain`.
+ * - MIP-0013 §4 Seam instantiation multiplies by `c` and `s` as `Field`s,
+ *   so a value at or above `r_J` acts as its residue. Here both are
+ *   asserted below `r_J`, as §3.2 requires.
+ * - The signer draws `k` from `[1, r_J)`, where MIP-0013 §5.3 allows `0`:
+ *   a zero `k` gives `R = O`, which `verify` rejects.
  *
  * @notice Checks:
  * - `pk` is not `O`, `[8]pk` is not `O`, and `pk` is canonically encoded.
@@ -114,23 +150,6 @@ pragma language_version >= 0.28.0;
  * `jubjubSchnorrVerify` is a different scheme with a transient-hash
  * challenge. It returns a `Boolean` that constrains nothing unless the caller
  * asserts it, and it reduces the challenge and the response.
- *
- * @dev Reference:
- * MIP-0013 (Account Authorisation): the strict verification rule of section
- * 3.2 (Optional signed bootstrap for a first passkey), the preimage of
- * section 5.1 (Preimage), section 5.2 (Grinding) and section 5.3 (Signing).
- * Departures:
- * - No fixed tag: `domain` is a generic `D`, so the one preimage layout
- *   reproduces the section 5.1 and 3.2 preimages byte for byte. See
- *   `@warning Domain`.
- * - `c` and `s` are asserted below `r_J`, as section 3.2 requires. Section 4
- *   (Seam instantiation) multiplies by them as `Field`s, with `c` checked
- *   only against the field modulus (sections 5.1, 5.2), so a value at or
- *   above `r_J` acts as its residue.
- * - `[8]pk != O` is an addition. It rejects a small-order key, under which
- *   anyone can forge, without relying on the `JubjubPoint` type.
- * - The signer draws `k` from `[1, r_J)` where section 5.3 allows `0`: a
- *   zero `k` gives `R = O`, which `verify` rejects.
  */
 module JubjubSchnorr {
   import CompactStandardLibrary;
