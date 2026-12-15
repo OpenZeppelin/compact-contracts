@@ -184,20 +184,20 @@ class Circuit {
     return checked ? this.resolve(cast.native) : undefined;
   }
 
-  /** Whether `hash` takes `input`, a point as both coordinates of an `encode`. */
-  hashes(hash: ZkirInstruction | undefined, input: ZkirInput): boolean {
-    const hashed = new Set(
-      (Array.isArray(hash?.inputs) ? hash.inputs : []).map((operand) =>
-        this.resolve(operand),
-      ),
+  /** The operands of `hash` in order. */
+  hashed(hash: ZkirInstruction | undefined): string[] {
+    return (Array.isArray(hash?.inputs) ? hash.inputs : []).map((operand) =>
+      this.resolve(operand),
     );
-    if (input.type !== POINT_INPUT) return hashed.has(input.name);
-    return this.withOp('encode').some(
-      (instruction) =>
-        this.resolve(instruction.input) === input.name &&
-        outputsOf(instruction).every((output) =>
-          hashed.has(this.resolve(output)),
-        ),
+  }
+
+  /** The coordinates of `point` in the order its `encode` emits them. */
+  coordinates(point: unknown): string[] {
+    const encoding = this.withOp('encode').find(
+      (instruction) => this.resolve(instruction.input) === this.resolve(point),
+    );
+    return (encoding ? outputsOf(encoding) : []).map((output) =>
+      this.resolve(output),
     );
   }
 
@@ -313,8 +313,7 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
       expect(topByteBounds).toHaveLength(1);
     });
 
-    // Domain, nonce point, key, message and grind nonce are every input but s.
-    it('hashes every circuit input except s into the challenge in the equation', () => {
+    it('hashes domain, R, pk, message and grind nonce in that order into the challenge in the equation', () => {
       const field = circuit.producerOf(
         circuit.roundTripNative(equation?.challengeScalar),
       );
@@ -322,16 +321,21 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
         circuit.producerOf(field?.divisor)?.bytes,
       );
       const response = circuit.roundTripNative(equation?.responseScalar);
-      const signed = circuit.zkir.inputs.filter(
-        ({ name }) => name !== response,
-      );
+      // Without s, the inputs are [domain..., pk, R, grindNonce, message...].
+      const signed = circuit.zkir.inputs
+        .map(({ name }) => name)
+        .filter((name) => name !== response);
+      const keyIndex = signed.indexOf(String(keyInput));
+      const [grindNonce, ...message] = signed.slice(keyIndex + 2);
 
       expect(digest?.op).toBe('persistent_hash');
-      expect(
-        signed
-          .filter((input) => !circuit.hashes(digest, input))
-          .map(({ name }) => name),
-      ).toStrictEqual([]);
+      expect(circuit.hashed(digest)).toStrictEqual([
+        ...signed.slice(0, keyIndex),
+        ...circuit.coordinates(noncePointInput),
+        ...circuit.coordinates(keyInput),
+        ...message,
+        grindNonce,
+      ]);
     });
   });
 });
