@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/authentication/AuthJubjubSchnorr.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module AuthJubjubSchnorr
+ * @description Authenticates a caller by a `crypto/signature/JubjubSchnorr`
+ * signature over a message for this contract. The account is a hash of the
+ * signer's public key under the salt. No witness, no ledger state, no
+ * `disclose` and no assert of its own: every rejection is a `JubjubSchnorr`
+ * check.
+ *
+ * The composing contract builds the message, calls
+ * `authenticate(salt, pk, signature, message)` and passes the returned caller
+ * to the modules that take one.
+ *
+ * ```compact
+ * struct Transfer {
+ *   tag: Bytes<32>;
+ *   to: Either<Bytes<32>, ContractAddress>;
+ *   value: Uint<128>;
+ *   nonce: Uint<64>;
+ * }
+ *
+ * export circuit transfer(
+ *   to: Either<Bytes<32>, ContractAddress>,
+ *   value: Uint<128>,
+ *   pk: JubjubPoint,
+ *   signature: JubjubSchnorr_Signature
+ * ): Boolean {
+ *   const message = Transfer {
+ *     tag: pad(32, "MyToken:transfer"),
+ *     to: to,
+ *     value: value,
+ *     nonce: _nonce.read()
+ *   };
+ *   const caller = AuthJubjubSchnorr_authenticate<Transfer>(
+ *     _callerSalt, pk, signature, message
+ *   );
+ *   _nonce.increment(1);
+ *   Ownable_assertOnlyOwner(caller);
+ *   return FungibleToken_transfer(caller, to, value);
+ * }
+ * ```
+ *
+ * @see https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md Bulgarini and Di Prima, MIP-0013 Multi-key Account Authorisation for Custody Contracts, §1 Terminology, §3 Public ledger state, §3.1 Fixed-key bootstrap, §4 Seam instantiation, §5.1 Preimage, §6 Device lifecycle
+ * @see https://datatracker.ietf.org/doc/html/rfc8032 Josefsson and Liusvaara, RFC 8032 Edwards-Curve Digital Signature Algorithm (EdDSA), §5.1.6 Sign (step 4), §8.3 Use of Contexts
+ *
+ * @dev Construction:
+ * - Signature: `JubjubSchnorr`. Its `@see` list names the scheme's sources.
+ * - Challenge: the MIP-0013 §5.1 order, tag, `kernel.self()`, `R`, `pk`, the
+ *   signed values, the grind nonce. The tag and the address sit where RFC
+ *   8032 puts its context, `dom2(F, C)` ahead of `R || A || PH(M)` (§5.1.6),
+ *   and bind a signature to this module and this contract. Both are
+ *   fixed-width, so no length octet is needed.
+ * - Account: the shape of the MIP-0013 §3.1 boot commitment,
+ *   `persistentHash<[Bytes<32>, Bytes<32>, JubjubPoint]>([tag, salt, pk])`.
+ *   Using a salted public-key hash as the account is the library's own. It
+ *   was compared with `PrfPseudonym`, which keys a PRF with a secret. This
+ *   hash takes a public key, so it hides nothing from a party holding `pk`.
+ *
+ * @dev Departures:
+ * - RFC 8032 §8.3 asks for a constant context. The domain also carries
+ *   `kernel.self()`, fixed per deployment and never taken from the message.
+ * - "Account" in MIP-0013 §1 is the contract. Here it is the identifier of a
+ *   key, and its MIP-0013 counterpart is the §3.1 boot commitment.
+ * - `challengeTag` and `identifierTag` are this library's, so they separate
+ *   this module's hashes from every other use of the key. MIP-0013 §3.1 tags
+ *   with `"midnight:account:boot:v1"` and §5.1 with a per-circuit hash, so
+ *   neither the account nor the challenge equals its MIP-0013 counterpart,
+ *   and a §5.1 signature fails here. For the §5.1 bytes, call
+ *   `JubjubSchnorr.verify` with the domain `[DST_CIRCUIT, kernel.self()]`
+ *   and the arguments, witness values and `auth_nonce` as the message.
+ * - One challenge tag serves every circuit. The per-circuit tag goes in
+ *   `message`. See `@warning Message`.
+ * - MIP-0013 §5.1 requires the arguments, witness values and `auth_nonce` in
+ *   the preimage, and recommends a network identifier. Here the consumer
+ *   builds `message`, and the module checks none of it.
+ * - The account is the stable identifier a `Caller` carries. MIP-0013 §3.1
+ *   burns its commitment at activation.
+ * - MIP-0013 §3.1 requires a salt fresh per account, so per contract.
+ *   `authenticate` takes any salt, so two contracts can share one. See its
+ *   `@warning Shared salt`.
+ * - No device set: the device entries and epoch of MIP-0013 §3, the use
+ *   counter and `auth_nonce` increment of §4, and the device lifecycle of
+ *   §6 are the consumer's. See `@notice Scope` and `@notice Not enforced`.
+ *
+ * @dev Notation:
+ * - `account = left(persistentHash([identifierTag, salt, pk]))`, where
+ *   `identifierTag` is `"AuthJubjubSchnorr:identifier"` padded to 32 bytes.
+ *   It depends on the salt and the key only, not on the signature or the
+ *   message.
+ * - The challenge is `JubjubSchnorr.challenge` under the domain
+ *   `[challengeTag, kernel.self()]`, where `challengeTag` is
+ *   `"AuthJubjubSchnorr:challenge"` padded to 32 bytes. A signature made for
+ *   one contract address fails at every other.
+ * - The tags and the layouts are wire format: changing the account
+ *   derivation orphans every stored account, and changing the challenge
+ *   invalidates every signature.
+ *
+ * @warning Produce the caller here:
+ * A deployed contract never takes the caller as a parameter of an exported
+ * circuit. See the warning on `Caller` in the `Identifier` module.
+ *
+ * @warning Message:
+ * The module proves that the holder of the secret key of `pk` signed
+ * `message` for this contract. Whether that authorizes the call is the
+ * contract's decision.
+ * - Build `message` in the circuit from a per-circuit tag, every argument but
+ *   `pk` and `signature`, every witness value the circuit reads, and a
+ *   single-use value the contract consumes. Add a ledger value only when the
+ *   approval must fail once it changes. A value left out of `message` is
+ *   unsigned. A constant message is a credential the proving host can
+ *   replay.
+ * - Only bytes are signed: two circuits of one contract whose messages encode
+ *   to the same bytes accept each other's signatures. The per-circuit tag
+ *   separates them. A signature binds the address and the bytes, not the
+ *   circuit, so change the tag when a circuit's meaning changes.
+ * - Never take `message` from the transaction sender: any signature the key
+ *   ever made for this contract would then authenticate.
+ *
+ * @notice Key:
+ * - No circuit takes the secret key. The signer signs off-chain, and the
+ *   proving host sees `pk`, the signature and the message.
+ * - `pk` must pass `JubjubSchnorr.validatePublicKey`. The signer must follow
+ *   `JubjubSchnorr` `@notice Signer`, including a fresh nonce per signature.
+ * - Losing the secret key loses the identity. Leaking it lets anyone
+ *   impersonate the caller.
+ *
+ * @notice Scope:
+ * - `authenticate` identifies the caller, and this module declares no
+ *   witness. A module may keep witnesses for its own data. They carry no
+ *   identity. Whoever builds the proof supplies them, and a signature cannot
+ *   cover a witness read inside a called module.
+ * - A module that takes no caller identifies its user by itself. A contract
+ *   driving one next to a caller-taking module holds two unrelated identities
+ *   and binds them itself.
+ * - Which keys may act, and how they are registered, rotated or revoked, is
+ *   the composing contract's.
+ *
+ * @notice Not enforced:
+ * - Freshness: a signature authenticates any number of times. Consuming the
+ *   single-use value in the message is the contract's job.
+ * - Expiry: a held signature stays valid until its single-use value is
+ *   consumed. When it must lapse, put a deadline in `message` and check it
+ *   against block time.
+ * - One key per transaction: a contract that calls `authenticate` twice can
+ *   pass one account to a gate and another to an effect. Authenticate once
+ *   per circuit and reuse the value.
+ * - Cross-network replay: the signature binds this contract's address and
+ *   the message, not the network. A deployment resubmitted on another
+ *   network has the same address, state and circuits, and accepts the same
+ *   signatures. Use a different key on each network.
+ * - One entry point: `authenticate` and `authenticateForThisContract` share
+ *   one challenge domain, so one signature passes both and yields two
+ *   accounts. Use one entry point per contract.
+ * - Possession: `deriveIdentifier` checks that `pk` is a valid key, not that
+ *   anyone holds its secret key.
+ * - Message origin: the module cannot tell a message the contract built from
+ *   one the transaction sender chose. See `@warning Message`.
+ * - Registration: nothing ties `pk` to an account the contract knows.
+ * - Salt: it is not signed. See `authenticate` `@param salt`.
+ * - Uniqueness and message privacy: see `JubjubSchnorr` `@notice Not
+ *   enforced`.
+ *
+ * @notice Linkability:
+ * - The account is stable per `(salt, pk)`. A contract that stores or
+ *   discloses it links every action of the key under that salt.
+ * - Anyone holding `pk` and the salt recomputes the account. A stored salt
+ *   is public ledger state, and under `authenticateForThisContract` the salt
+ *   is the contract address.
+ * - Only against a party that does not know `pk` does the account hide `pk`
+ *   and stay unlinkable to the key's accounts under other salts.
+ *
+ * @dev Constructor:
+ * `kernel.self()` is zero inside a constructor: `authenticate` checks a
+ * signature made for the zero address, which any constructor calling it
+ * accepts, and `authenticateForThisContract` derives every deployment's
+ * account under a zero salt. Call neither from a constructor.
+ *
+ * @dev Performance:
+ * SHA-256 dominates, at about 1,850 rows per 64-byte block. The challenge
+ * preimage is `200 + |message|` bytes: four blocks up to a 47-byte message,
+ * one more per 64 bytes after. The account preimage is 128 bytes, three
+ * blocks.
+ *
+ * @dev Contract callers:
+ * A calling contract holds no secret key, so this module yields `left`
+ * accounts only.
+ */
+module AuthJubjubSchnorr {
+  import CompactStandardLibrary;
+
+  import { Caller, Identifier } from "../../identifier/Identifier";
+
+  import "../signature/JubjubSchnorr" prefix JubjubSchnorr_;
+
+  struct ChallengeDomain {
+    tag: Bytes<32>;
+    contractAddress: ContractAddress;
+  }
+
+  /**
+   * @description Authenticates the holder of the secret key of `pk` under
+   * `salt`. The default entry point: store a salt at deploy time and pass it
+   * in.
+   *
+   * @constraints depends on M:
+   * - `M = Bytes<32>`: k=15, rows=17207
+   *
+   * @warning Shared salt:
+   * Two contracts with the same salt give one key the same account on both,
+   * which links the user across them. The contract fixes the salt, so a user
+   * avoids the link only by using a different key on each. Use a
+   * per-deployment value unless the contracts are meant to share identities.
+   *
+   * Requirements:
+   *
+   * - `pk` meets the requirements of `JubjubSchnorr.validatePublicKey`.
+   * - `signature` meets the requirements of `JubjubSchnorr.verify` for
+   *   `pk` and `message` under the domain `[challengeTag, kernel.self()]`. A
+   *   signature made for another contract address fails.
+   * - Not called from a constructor. See `@dev Constructor`.
+   *
+   * @param {Bytes<32>} salt - The per-deployment salt. The contract must fix
+   * it, never take it as a transaction argument: it is not signed, so a
+   * sender-chosen salt gives one signature a fresh account each time.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @param {JubjubSchnorr_Signature} signature - The nonce point, response and
+   * grind nonce.
+   * @param {M} message - What the signer approved. See `@warning Message`.
+   * @return {Caller} - The authenticated caller.
+   */
+  export circuit authenticate<M>(
+                   salt: Bytes<32>,
+                   pk: JubjubPoint,
+                   signature: JubjubSchnorr_Signature,
+                   message: M
+                   ): Caller {
+    JubjubSchnorr_verify<ChallengeDomain, M>(
+      challengeDomain(kernel.self()), pk, signature, message
+    );
+    return Caller { identifier: identifierOf(salt, pk) };
+  }
+
+  /**
+   * @description The challenge domain `[challengeTag, contractAddress]`.
+   *
+   * Requirements:
+   *
+   * - A caller that verifies passes `kernel.self()`, outside a constructor.
+   *
+   * @param {ContractAddress} contractAddress - The contract the signature is
+   * for. Any address: `challenge` takes it from the signer.
+   * @return {ChallengeDomain} - The tag, then the address.
+   */
+  pure circuit challengeDomain(contractAddress: ContractAddress): ChallengeDomain {
+    return ChallengeDomain {
+      tag: pad(32, "AuthJubjubSchnorr:challenge"),
+      contractAddress: contractAddress
+    };
+  }
+
+  /**
+   * @description `left(persistentHash([identifierTag, salt, pk]))`: the
+   * account for `pk` under `salt`.
+   *
+   * Requirements:
+   *
+   * - The calling circuit runs `JubjubSchnorr.validatePublicKey(pk)`,
+   *   directly or through `JubjubSchnorr.verify`.
+   *
+   * @param {Bytes<32>} salt - The per-deployment salt. Any value.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left` with
+   * a zero right arm.
+   */
+  pure circuit identifierOf(salt: Bytes<32>, pk: JubjubPoint): Identifier {
+    return left<Bytes<32>, ContractAddress>(
+             persistentHash<[Bytes<32>, Bytes<32>, JubjubPoint]>(
+               [pad(32, "AuthJubjubSchnorr:identifier"), salt, pk]
+             )
+           );
+  }
+
+  /**
+   * @description `authenticate(kernel.self().bytes, pk, signature, message)`:
+   * authenticates the holder of the secret key of `pk` with this contract's
+   * address as the salt. Needs no ledger state and no initialization
+   * argument.
+   *
+   * @constraints depends on M:
+   * - `M = Bytes<32>`: k=15, rows=17131
+   *
+   * @warning Not for constructor-named accounts:
+   * The address does not exist while the deploy transaction is built, so no
+   * constructor argument (an initial owner) can be derived under this salt.
+   * Such a contract calls `authenticate` with a stored salt.
+   *
+   * Requirements:
+   *
+   * - The requirements of `authenticate`.
+   * - Not called from a constructor. See `@dev Constructor`.
+   *
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @param {JubjubSchnorr_Signature} signature - The nonce point, response and
+   * grind nonce.
+   * @param {M} message - What the signer approved. See `@warning Message`.
+   * @return {Caller} - The authenticated caller.
+   */
+  export circuit authenticateForThisContract<M>(
+                   pk: JubjubPoint,
+                   signature: JubjubSchnorr_Signature,
+                   message: M
+                   ): Caller {
+    return authenticate<M>(kernel.self().bytes, pk, signature, message);
+  }
+
+  /**
+   * @description The digest a signer grinds for `authenticate` at
+   * `contractAddress`: `JubjubSchnorr.challenge` under the domain
+   * `[challengeTag, contractAddress]`. `authenticate` verifies the digest for
+   * `kernel.self()`.
+   *
+   * @constraints depends on M:
+   * - `M = Bytes<32>`: k=14, rows=8380
+   *
+   * @param {ContractAddress} contractAddress - The contract the signature is
+   * for.
+   * @param {JubjubPoint} r - The nonce point.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @param {M} message - What the signer approves.
+   * @param {Uint<64>} grindNonce - The grinding counter.
+   * @return {Bytes<32>} - The digest.
+   */
+  export pure circuit challenge<M>(
+                        contractAddress: ContractAddress,
+                        r: JubjubPoint,
+                        pk: JubjubPoint,
+                        message: M,
+                        grindNonce: Uint<64>
+                        ): Bytes<32> {
+    return JubjubSchnorr_challenge<ChallengeDomain, M>(
+             challengeDomain(contractAddress), r, pk, message, grindNonce
+           );
+  }
+
+  /**
+   * @description `left(persistentHash([identifierTag, salt, pk]))`: the
+   * account `authenticate` returns for `pk` under `salt`. Pure, so a wallet
+   * or a deploy script computes it off-chain with no proof.
+   *
+   * @constraints k=13, rows=6784
+   *
+   * @warning Not an authenticator:
+   * `pk` is public, so a `Caller` built from this value authenticates anyone
+   * who knows the key. Build a `Caller` only from `authenticate` or
+   * `authenticateForThisContract`.
+   *
+   * Requirements:
+   *
+   * - `pk` meets the requirements of `JubjubSchnorr.validatePublicKey`,
+   *   so no account exists for a key that can never authenticate.
+   *
+   * @param {Bytes<32>} salt - The per-deployment salt.
+   * @param {JubjubPoint} pk - The signer's public key.
+   * @return {Either<Bytes<32>, ContractAddress>} - The account, a `left` with
+   * a zero right arm.
+   */
+  export pure circuit deriveIdentifier(salt: Bytes<32>, pk: JubjubPoint): Identifier {
+    JubjubSchnorr_validatePublicKey(pk);
+    return identifierOf(salt, pk);
+  }
+}
