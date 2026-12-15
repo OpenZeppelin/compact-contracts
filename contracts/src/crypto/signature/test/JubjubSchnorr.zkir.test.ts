@@ -1,6 +1,7 @@
 /**
- * Soundness checks of `verify` read from the ZKIR the compiler emits for each
- * mock circuit that calls it, the circuits a proof is made for.
+ * Soundness checks of `verify` and `validatePublicKey` read from the ZKIR the
+ * compiler emits for each mock circuit that calls them, the circuits a proof
+ * is made for.
  *
  * Every other suite runs the compiled JavaScript. A compiler that dropped the
  * `((x as JubjubScalar) as Field) == x` round trips from the proof circuit
@@ -13,8 +14,8 @@
  * A FAILURE HERE IS NOT A TEST TO FIX until you know which case it is:
  *
  *   1. A check is gone: the module or the compiler no longer constrains a
- *      round trip, the top-byte bound, an identity check, the hashed inputs
- *      or the equation. Do not merge. Restore the check, or keep the previous
+ *      round trip, the top-byte bound, an identity, small-order or encoding
+ *      check, the hashed inputs or the equation. Do not merge. Restore the check, or keep the previous
  *      compiler.
  *   2. Only the IR's shape moved (a renamed op, a new indirection, a new ZKIR
  *      version). Read the new IR, confirm every check still feeds an
@@ -167,6 +168,39 @@ class Circuit {
     );
   }
 
+  /** Whether `[8]point != O` is asserted. */
+  assertsNotSmallOrder(point: unknown): boolean {
+    return this.withOp('ec_mul').some((product) => {
+      const cofactor = this.producerOf(product.scalar);
+      return (
+        this.resolve(product.a) === this.resolve(point) &&
+        cofactor?.op === 'jubjub_scalar_from_native' &&
+        numeric(this.resolve(cofactor.native)) === 8n &&
+        this.assertsNotIdentity(product.output)
+      );
+    });
+  }
+
+  /** Whether `point + O == point` is asserted, either operand order. */
+  assertsCanonical(point: unknown): boolean {
+    const isIdentity = (operand: unknown): boolean => {
+      const producer = this.producerOf(operand);
+      return (
+        producer?.op === 'from_coordinates' &&
+        Array.isArray(producer.inputs) &&
+        producer.inputs.map(numeric).join() === [0n, 1n].join()
+      );
+    };
+    const isPoint = (operand: unknown): boolean =>
+      this.resolve(operand) === this.resolve(point);
+    return this.withOp('add').some(
+      (sum) =>
+        ((isPoint(sum.a) && isIdentity(sum.b)) ||
+          (isPoint(sum.b) && isIdentity(sum.a))) &&
+        this.assertsEqual(sum.output, point),
+    );
+  }
+
   /**
    * `native` when `scalar` is `jubjub_scalar_from_native(native)` and
    * `encode(scalar) == native` is asserted, otherwise undefined.
@@ -230,6 +264,20 @@ class Circuit {
   }
 }
 
+const readCircuit = (circuitName: string): Circuit => {
+  const path = zkirPath(circuitName);
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (cause) {
+    throw new Error(
+      `no ZKIR at ${path.pathname}. Compile the crypto mocks first.`,
+      { cause },
+    );
+  }
+  return new Circuit(JSON.parse(text) as Zkir);
+};
+
 describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
   describe.each(VERIFY_CIRCUITS)('%s', (circuitName) => {
     let circuit: Circuit;
@@ -239,17 +287,7 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
     let noncePointInput: string | undefined;
 
     beforeAll(() => {
-      const path = zkirPath(circuitName);
-      let text: string;
-      try {
-        text = readFileSync(path, 'utf8');
-      } catch (cause) {
-        throw new Error(
-          `no ZKIR at ${path.pathname}. Compile the crypto mocks first.`,
-          { cause },
-        );
-      }
-      circuit = new Circuit(JSON.parse(text) as Zkir);
+      circuit = readCircuit(circuitName);
       equations = circuit.equations();
       [equation] = equations;
       // `verify(domain, pk, signature, message)` declares pk before signature.r.
@@ -271,6 +309,15 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
     it('asserts that the nonce point and the key are not the identity', () => {
       expect(circuit.assertsNotIdentity(equation?.noncePoint)).toBe(true);
       expect(circuit.assertsNotIdentity(equation?.publicKey)).toBe(true);
+    });
+
+    it('asserts that [8]pk is not the identity', () => {
+      expect(circuit.assertsNotSmallOrder(equation?.publicKey)).toBe(true);
+    });
+
+    it('asserts that the nonce point and the key are canonically encoded', () => {
+      expect(circuit.assertsCanonical(equation?.noncePoint)).toBe(true);
+      expect(circuit.assertsCanonical(equation?.publicKey)).toBe(true);
     });
 
     it('asserts that the s in the equation round-trips through JubjubScalar', () => {
@@ -336,6 +383,28 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
         ...message,
         grindNonce,
       ]);
+    });
+  });
+
+  describe('validatePublicKey', () => {
+    let circuit: Circuit;
+    let keyInput: string | undefined;
+
+    beforeAll(() => {
+      circuit = readCircuit('validatePublicKey');
+      [keyInput] = circuit.zkir.inputs.map(({ name }) => name);
+    });
+
+    it('asserts that pk is not the identity', () => {
+      expect(circuit.assertsNotIdentity(keyInput)).toBe(true);
+    });
+
+    it('asserts that [8]pk is not the identity', () => {
+      expect(circuit.assertsNotSmallOrder(keyInput)).toBe(true);
+    });
+
+    it('asserts that pk is canonically encoded', () => {
+      expect(circuit.assertsCanonical(keyInput)).toBe(true);
     });
   });
 });
