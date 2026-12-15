@@ -662,7 +662,21 @@ describe('JubjubSchnorr', () => {
     const code = codeLines(MODULE_SOURCE);
 
     it('exposes Signature { r: JubjubPoint, s: Field, grindNonce: Uint<64> }', () => {
-      const verifyCircuit = readContractInfo(ARTIFACT).circuits.find(
+      const raw = readFileSync(
+        new URL(
+          `../../../../artifacts/${ARTIFACT}/compiler/contract-info.json`,
+          import.meta.url,
+        ),
+        'utf8',
+      );
+      // `maxval` exceeds double precision, so quote it before parsing.
+      const info: {
+        circuits: { name: string; arguments: { name: string }[] }[];
+      } = JSON.parse(
+        raw.replace(/("maxval":\s*)(\d+)/g, '$1"$2"'),
+        (key, value) => (key === 'maxval' ? BigInt(value) : value),
+      );
+      const verifyCircuit = info.circuits.find(
         ({ name }) => name === 'verifyOfBytes32',
       );
 
@@ -678,7 +692,7 @@ describe('JubjubSchnorr', () => {
             { name: 's', type: { 'type-name': 'Field' } },
             {
               name: 'grindNonce',
-              type: { 'type-name': 'Uint', maxval: Number(2n ** 64n - 1n) },
+              type: { 'type-name': 'Uint', maxval: 2n ** 64n - 1n },
             },
           ],
         },
