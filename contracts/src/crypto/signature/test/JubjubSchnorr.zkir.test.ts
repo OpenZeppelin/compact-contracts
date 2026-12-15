@@ -235,6 +235,8 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
     let circuit: Circuit;
     let equations: Equation[];
     let equation: Equation | undefined;
+    let keyInput: string | undefined;
+    let noncePointInput: string | undefined;
 
     beforeAll(() => {
       const path = zkirPath(circuitName);
@@ -250,16 +252,20 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
       circuit = new Circuit(JSON.parse(text) as Zkir);
       equations = circuit.equations();
       [equation] = equations;
+      // `verify(domain, pk, signature, message)` declares pk before signature.r.
+      [keyInput, noncePointInput] = circuit.zkir.inputs
+        .filter(({ type }) => type === POINT_INPUT)
+        .map(({ name }) => name);
     });
 
     it('is ZKIR major version 3, the format this matcher reads', () => {
       expect(circuit.zkir.version.major).toBe(3);
     });
 
-    it('asserts one s * G == R + c * pk over the nonce point and key inputs', () => {
+    it('asserts one s * G == R + c * pk with R the signature.r input and pk the key input', () => {
       expect(equations).toHaveLength(1);
-      expect(circuit.inputType(equation?.noncePoint)).toBe(POINT_INPUT);
-      expect(circuit.inputType(equation?.publicKey)).toBe(POINT_INPUT);
+      expect(circuit.resolve(equation?.noncePoint)).toBe(noncePointInput);
+      expect(circuit.resolve(equation?.publicKey)).toBe(keyInput);
     });
 
     it('asserts that the nonce point and the key are not the identity', () => {
