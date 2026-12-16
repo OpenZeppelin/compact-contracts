@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
+- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
@@ -89,10 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Remove the key witnesses `wit_OwnableSK`, `wit_AccessControlSK`, `wit_secretKey`, `wit_FungibleTokenSK`, `wit_NonFungibleTokenSK`, `wit_MultiTokenSK` and `wit_ConfidentialTokenSK`. Each module takes the caller as an argument. (#1243)
 - **Breaking:** Remove `computeAccountId` from `Utils`, `ShieldedAccessControl` and `ConfidentialFungibleToken`. `AuthPrfPseudonym.deriveIdentifier(salt, secretKey)` replaces it. (#1243)
 - **Breaking:** Remove `ProposalManager.executedState` and `cancelledState`. `Proposal.status` holds the stage they encoded. (#1193)
-
-### Fixed
-
-- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
 
 ### Known issues
 
