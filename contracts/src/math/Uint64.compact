@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint64.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Uint64.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -177,6 +177,8 @@ module Uint64 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
@@ -219,6 +221,8 @@ module Uint64 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `quotient * b` is not above `a`.
+   * - `a - quotient * b` is below `b`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
@@ -289,6 +293,11 @@ module Uint64 {
    * `Uint<64>` and a `Uint<65>`, exact.
    *
    * @constraints k=9, rows=106
+   *
+   * Requirements:
+   *
+   * - `root * root` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`.
    *
    * @param {Uint<64>} n - The radicand.
    * @param {Uint<32>} root - The claimed root.
