@@ -12,6 +12,13 @@
  * transcript, that the issuer's id never meets a holder's spend, and that the
  * issuer's note key, its account under the other salt, is never published
  * next to its id. What the core publishes per note is the core suite's claim.
+ * Each allowlist check publishes one root and never the checked account or its
+ * leaf: `mint` checks the recipient, `transfer` the caller and the recipient,
+ * `burn` the caller, `seize` the recovery account. A spend reads the blocked
+ * set only under its own nullifier. Every new note adds one encrypted record
+ * under the audit key the caller passed, which is public, and no owner, value
+ * or nonce in the clear. Every new note also adds one delivery entry, carrying
+ * no owner, key, value or nonce in the clear.
  *
  * Everything above the published-transaction block runs dry. That block runs
  * live and scans the transaction as the indexer stored it.
@@ -29,6 +36,8 @@ import type {
 import {
   bigIntToValue,
   dummyContractAddress,
+  ecMulGenerator,
+  type JubjubPoint,
 } from '@midnight-ntwrk/compact-runtime';
 import {
   CircuitContextManager,
@@ -47,9 +56,14 @@ import {
   pureCircuits as preset,
 } from '../../../../artifacts/token/presets/test/mocks/MockCustodialConfidentialNoteFungibleToken/contract/index.js';
 import {
+  AUDIT_KEY,
   CustodialConfidentialNoteFungibleTokenSimulator,
+  ENC_PK,
   type Identifier,
   type Note,
+  TOKEN_DECIMALS,
+  TOKEN_NAME,
+  TOKEN_SYMBOL,
 } from './simulators/CustodialConfidentialNoteFungibleTokenSimulator.js';
 import {
   ISSUER_SALT,
@@ -72,6 +86,11 @@ const ALICE_SK = secretKey('ALICE');
 const SUCCESSOR = preset.deriveIdentifier(ISSUER_SALT, SUCCESSOR_SK);
 const ALICE = preset.deriveIdentifier(NOTE_SALT, ALICE_SK);
 const BOB = preset.deriveIdentifier(NOTE_SALT, secretKey('BOB'));
+const CAROL = preset.deriveIdentifier(NOTE_SALT, secretKey('CAROL'));
+const RECOVERY = preset.deriveIdentifier(NOTE_SALT, secretKey('RECOVERY'));
+
+/** The key a probe delivers change to; `ENC_PK` takes every other note. */
+const CALLER_ENC_PK = ecMulGenerator(777666555444333n);
 
 // Planted so two probes derive byte-identical notes; the differential tests
 // need every input equal except the one secret under study.
@@ -88,7 +107,10 @@ type Trace = {
 /** Block time the probes deploy at, pinned so two runs agree on every input. */
 const PROBE_TIME = 0;
 
-/** The mock, deployed with the issuer behind `issuerSk`. */
+/**
+ * The mock, deployed with the issuer behind `issuerSk`, `listed` allowed and
+ * `AUDIT_KEY` registered.
+ */
 class Probe {
   private secretKey: Uint8Array;
   private readonly contract: MockCustodial<PrivateState>;
@@ -106,13 +128,21 @@ class Probe {
       preset.deriveIdentifier(ISSUER_SALT, issuerSk),
       ISSUER_SALT,
       NOTE_SALT,
+      TOKEN_NAME,
+      TOKEN_SYMBOL,
+      TOKEN_DECIMALS,
       1n,
     );
   }
 
-  static async create(issuerSk: Uint8Array = ISSUER_SK): Promise<Probe> {
+  static async create(
+    issuerSk: Uint8Array = ISSUER_SK,
+    listed: Identifier[] = [ALICE, BOB, RECOVERY],
+  ): Promise<Probe> {
     const probe = new Probe(issuerSk);
     await probe.manager.init();
+    for (const account of listed) await probe.allow(account);
+    await probe.addAuditor(AUDIT_KEY);
     return probe;
   }
 
@@ -147,7 +177,10 @@ class Probe {
       this.contract.impureCircuits.mint(
         ctx,
         recipientPk,
+        ENC_PK,
         value,
+        this.allowPathOf(recipientPk),
+        AUDIT_KEY,
         this.secretKey,
         SEED,
       ),
@@ -163,9 +196,14 @@ class Probe {
       this.contract.impureCircuits.transfer(
         ctx,
         recipientPk,
+        ENC_PK,
+        CALLER_ENC_PK,
         value,
         note,
         this.pathOf(note),
+        this.allowPathOf(recipientPk),
+        this.allowPathOf(this.caller),
+        AUDIT_KEY,
         this.secretKey,
         SEED,
       ),
@@ -179,9 +217,49 @@ class Probe {
         value,
         note,
         this.pathOf(note),
+        this.allowPathOf(this.caller),
+        CALLER_ENC_PK,
+        AUDIT_KEY,
         this.secretKey,
         SEED,
       ),
+    );
+  }
+
+  /** Seizes `note`, committed under the acting secret's note key, as the issuer. */
+  seize(
+    note: Note,
+    recoveryPk: Identifier,
+    issuerSk: Uint8Array = ISSUER_SK,
+  ): Promise<[Note, Trace]> {
+    const targetPk = preset.deriveIdentifier(NOTE_SALT, this.secretKey);
+    const path = this.pathOf(note);
+    this.actAs(issuerSk);
+    return this.run((ctx) =>
+      this.contract.impureCircuits.seize(
+        ctx,
+        targetPk,
+        recoveryPk,
+        ENC_PK,
+        note,
+        path,
+        this.allowPathOf(recoveryPk),
+        AUDIT_KEY,
+        this.secretKey,
+        SEED,
+      ),
+    );
+  }
+
+  addAuditor(key: JubjubPoint): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.addAuditor(ctx, key, this.secretKey),
+    );
+  }
+
+  removeAuditor(key: JubjubPoint): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.removeAuditor(ctx, key, this.secretKey),
     );
   }
 
@@ -195,11 +273,38 @@ class Probe {
     );
   }
 
+  allow(account: Identifier): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.allow(ctx, account, this.secretKey),
+    );
+  }
+
+  block(nullifier: Uint8Array): Promise<[[], Trace]> {
+    return this.run((ctx) =>
+      this.contract.impureCircuits.block(ctx, nullifier, this.secretKey),
+    );
+  }
+
+  /** The allowlist path entries of `account`'s live leaf. */
+  private allowPathOf(account: Identifier): MerkleTreePathEntry[] {
+    const path = this.state.Token__allowed.findPathForLeaf(
+      preset.leafOf(account),
+    );
+    if (path === undefined) {
+      throw new Error('probe: account not listed');
+    }
+    return path.path;
+  }
+
+  /** The acting secret's note key. */
+  get caller(): Identifier {
+    return preset.deriveIdentifier(NOTE_SALT, this.secretKey);
+  }
+
   /** The path entries of `note` under the acting secret's note key. */
   private pathOf(note: Note): MerkleTreePathEntry[] {
-    const owner = preset.deriveIdentifier(NOTE_SALT, this.secretKey);
     const path = this.state.Token__commitments.findPathForLeaf(
-      preset.commitOf(note, owner),
+      preset.commitOf(note, this.caller),
     );
     if (path === undefined) {
       throw new Error('probe: note not committed under the acting key');
@@ -214,10 +319,10 @@ class Probe {
   }
 }
 
-/** A probe with a note of 100 minted to alice, acting as alice. */
-const aliceHolding = async (): Promise<[Probe, Note]> => {
+/** A probe with a note of `amount` minted to alice, acting as alice. */
+const aliceHolding = async (amount = 100n): Promise<[Probe, Note]> => {
   const probe = await Probe.create();
-  const [note] = await probe.mint(ALICE, 100n);
+  const [note] = await probe.mint(ALICE, amount);
   probe.actAs(ALICE_SK);
   return [probe, note];
 };
@@ -286,8 +391,104 @@ const storedOf = (transcript: Op<AlignedValue>[]): string[] =>
 const insertsIn = (transcript: Op<AlignedValue>[]): number =>
   shapeOf(transcript).filter((kind) => kind === 'ins').length;
 
-/** Cell indices of the mock's seven slots, as published. */
-const CELL_INDICES = ['', '01', '02', '03', '04', '05', '06'];
+/** Whether a field value appears in `published` under any of its encodings. */
+const fieldAppearsIn = (published: string[], value: bigint): boolean =>
+  bigIntToValue(value)
+    .map(hex)
+    .some((encoding) => published.includes(encoding));
+
+/** Bytes 0 to 15 and 16 to 31 of a key, each read little-endian. */
+const limbsOf = (bytes: Uint8Array): bigint[] =>
+  [bytes.subarray(0, 16), bytes.subarray(16, 32)].map((half) =>
+    half.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n),
+  );
+
+/**
+ * The atoms a `_blocked` key publishes: `is_left` (true), the nullifier, then
+ * the zero right arm, trimmed to empty.
+ */
+const blockedKey = (nullifier: Uint8Array): string[] => [
+  '01',
+  encoded(nullifier),
+  '',
+];
+
+/** The path an `idx` op addresses, one `.`-joined index per level, or undefined. */
+const cellOf = (op: Op<AlignedValue>): string | undefined =>
+  opKind(op) === 'idx'
+    ? (op as { idx: { path: unknown[] } }).idx.path
+        .map((step) => bytesIn(step).join(''))
+        .join('.')
+    : undefined;
+
+/** Whether `op` pushes a key to look up, not a value to store. */
+const isKeyPush = (op: Op<AlignedValue> | undefined): boolean =>
+  op !== undefined &&
+  opKind(op) === 'push' &&
+  !(op as { push: { storage: boolean } }).push.storage;
+
+/** The key below `cell` of each `idx` that descends past it, as published. */
+const nestedUnder = (transcript: Op<AlignedValue>[], cell: string): string[] =>
+  transcript.flatMap((op) => {
+    const path = cellOf(op);
+    return path?.startsWith(`${cell}.`) ? [path.slice(cell.length + 1)] : [];
+  });
+
+/**
+ * The values each keyed access to `cell` publishes: the key pushed after the
+ * `idx`, then the result its `popeq` pins. Inserts push no result.
+ */
+const accessesOf = (transcript: Op<AlignedValue>[], cell: string): string[][] =>
+  transcript.flatMap((op, i) => {
+    const following = transcript.slice(i + 1, i + 4);
+    if (cellOf(op) !== cell || !isKeyPush(following[0])) return [];
+    const popeq = following.find((next) => opKind(next) === 'popeq');
+    return [
+      [
+        ...bytesIn(following[0]),
+        ...(following[1] === 'member' && popeq !== undefined
+          ? bytesIn(popeq)
+          : []),
+      ],
+    ];
+  });
+
+/**
+ * Indices of the mock's sixteen slots, as published. The ledger nests: group
+ * `''` holds `_issuerSalt`, group `01` the other fifteen.
+ */
+const CELL_INDICES = [
+  '',
+  '01',
+  '02',
+  '03',
+  '04',
+  '05',
+  '06',
+  '07',
+  '08',
+  '09',
+  '0a',
+  '0b',
+  '0c',
+  '0d',
+  '0e',
+];
+
+/** The published path of `Blocklist`'s `_blocked`. */
+const BLOCKED_CELL = '01.0c';
+
+/** The published path of the audit module's `_auditTrails`. */
+const AUDIT_CELL = '01.0d';
+
+/** The published path of the delivery module's `_deliveries`, the last slot. */
+const DELIVERY_CELL = '01.0e';
+
+/** The atoms an audit key is published as: `x`, then `y`. */
+const encodingsOfPoint = (point: JubjubPoint): string[] => [
+  ...bigIntToValue(point.x).map(hex),
+  ...bigIntToValue(point.y).map(hex),
+];
 
 /**
  * What a handover may publish on its own account: the cell indices and the
@@ -387,23 +588,21 @@ describe.skipIf(isLiveBackend())(
     it('should publish nothing from the issuer secret on a mint, for any secret', async () => {
       await fc.assert(
         fc.asyncProperty(anySecret(), async (secret) => {
-          const probe = await Probe.create(secret);
+          const probe = await Probe.create(secret, [ALICE]);
           const [, trace] = await probe.mint(ALICE, 100n);
 
           expectSecretAbsent(trace, secret);
         }),
         { numRuns: 10 },
       );
-    });
+    }, 60_000);
 
     // The issuer's note key is its account under the note salt. A mint to it
     // publishes the issuer id and still leaves the note key off the wire.
     it('should not publish the issuer note key when the issuer mints to itself', async () => {
-      const probe = await Probe.create();
-      const [, trace] = await probe.mint(
-        preset.deriveIdentifier(NOTE_SALT, ISSUER_SK),
-        100n,
-      );
+      const noteKey = preset.deriveIdentifier(NOTE_SALT, ISSUER_SK);
+      const probe = await Probe.create(ISSUER_SK, [noteKey]);
+      const [, trace] = await probe.mint(noteKey, 100n);
 
       expectSecretAbsent(trace, ISSUER_SK);
     });
@@ -411,7 +610,7 @@ describe.skipIf(isLiveBackend())(
     it('should publish only the new owner beyond the prior ledger on handover', async () => {
       await fc.assert(
         fc.asyncProperty(anySecret(), anySecret(), async (secret, next) => {
-          const probe = await Probe.create(secret);
+          const probe = await Probe.create(secret, []);
           const before = probe.state;
           const newOwner = preset.deriveIdentifier(ISSUER_SALT, next);
           const [, trace] = await probe.transferOwnership(newOwner);
@@ -516,7 +715,9 @@ describe.skipIf(isLiveBackend())(
       const before = cellsOf(probe.state);
       const [, trace] = await probe.transferOwnership(SUCCESSOR);
 
-      expect(insertsIn(trace.transcript)).toBe(1);
+      // The owner sits in the second slot group: one insert into the group,
+      // one of the group into the root.
+      expect(insertsIn(trace.transcript)).toBe(2);
       expect(cellsOf(probe.state)).toStrictEqual({
         ...before,
         owner: SUCCESSOR,
@@ -539,6 +740,455 @@ describe.skipIf(isLiveBackend())(
 );
 
 // ---------------------------------------------------------------------------
+// The allowlist and the blocklist
+// ---------------------------------------------------------------------------
+
+describe.skipIf(isLiveBackend())(
+  'CustodialConfidentialNoteFungibleToken privacy: the allowlist and the blocklist',
+  () => {
+    it.each([
+      {
+        circuit: 'mint',
+        call: async (): Promise<[Probe, Trace]> => {
+          const probe = await Probe.create();
+          return [probe, (await probe.mint(BOB, 5n))[1]];
+        },
+      },
+      {
+        circuit: 'transfer',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.transfer(BOB, 30n, note))[1]];
+        },
+      },
+      {
+        circuit: 'seize',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.seize(note, BOB))[1]];
+        },
+      },
+    ])(
+      'should publish an allowlist root and neither the recipient nor its leaf in a $circuit',
+      async ({ call }) => {
+        const [probe, trace] = await call();
+        const published = bytesIn(trace.transcript);
+        const leaf = preset.leafOf(BOB);
+
+        expect(
+          fieldAppearsIn(published, probe.state.Token__allowed.root().field),
+        ).toBe(true);
+        expect(published).not.toContain(encoded(BOB.left));
+        expect(published).not.toContain(hex(leaf));
+        expect(published).not.toContain(encoded(leaf));
+      },
+    );
+
+    it.each([
+      {
+        circuit: 'transfer',
+        spend: (probe: Probe, note: Note) => probe.transfer(BOB, 30n, note),
+      },
+      {
+        circuit: 'burn',
+        spend: (probe: Probe, note: Note) => probe.burn(30n, note),
+      },
+    ])(
+      'should publish an allowlist root and neither the caller nor its leaf in a $circuit',
+      async ({ spend }) => {
+        const [probe, note] = await aliceHolding();
+        const [, trace] = await spend(probe, note);
+        const published = bytesIn(trace.transcript);
+        const leaf = preset.leafOf(ALICE);
+
+        expect(
+          fieldAppearsIn(published, probe.state.Token__allowed.root().field),
+        ).toBe(true);
+        expect(published).not.toContain(encoded(ALICE.left));
+        expect(published).not.toContain(hex(leaf));
+        expect(published).not.toContain(encoded(leaf));
+      },
+    );
+
+    // A transfer fetches both paths from one state, so it shows one root twice.
+    it.each([
+      {
+        circuit: 'mint',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const probe = await Probe.create();
+          return [probe, (await probe.mint(BOB, 5n))[1]];
+        },
+      },
+      {
+        circuit: 'transfer',
+        reads: 2,
+        times: 'twice',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.transfer(BOB, 30n, note))[1]];
+        },
+      },
+      {
+        circuit: 'burn',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.burn(30n, note))[1]];
+        },
+      },
+      {
+        circuit: 'seize',
+        reads: 1,
+        times: 'once',
+        call: async (): Promise<[Probe, Trace]> => {
+          const [probe, note] = await aliceHolding();
+          return [probe, (await probe.seize(note, BOB))[1]];
+        },
+      },
+    ])(
+      'should publish the current allowlist root $times in a $circuit',
+      async ({ call, reads }) => {
+        const [probe, trace] = await call();
+        const root = bigIntToValue(probe.state.Token__allowed.root().field).map(
+          hex,
+        );
+
+        expect(
+          bytesIn(trace.transcript).filter((value) => root.includes(value)),
+        ).toHaveLength(reads);
+      },
+    );
+
+    it.each([
+      {
+        circuit: 'transfer',
+        spend: (probe: Probe, note: Note) => probe.transfer(BOB, 30n, note),
+      },
+      {
+        circuit: 'burn',
+        spend: (probe: Probe, note: Note) => probe.burn(30n, note),
+      },
+    ])(
+      "should read the blocked set only under the note's nullifier in a $circuit",
+      async ({ spend }) => {
+        const [probe, note] = await aliceHolding();
+        const [, trace] = await spend(probe, note);
+
+        // One lookup: the nullifier's key, then "not blocked" (false, trimmed
+        // to empty).
+        expect(accessesOf(trace.transcript, BLOCKED_CELL)).toStrictEqual([
+          [...blockedKey(preset.nullifierOf(note)), ''],
+        ]);
+      },
+    );
+
+    it('should publish the leaf and not the account on allow', async () => {
+      const probe = await Probe.create();
+      const [, trace] = await probe.allow(CAROL);
+      const published = bytesIn(trace.transcript);
+
+      expect(published).toContain(hex(preset.leafOf(CAROL)));
+      expect(published).not.toContain(encoded(CAROL.left));
+    });
+
+    it('should publish the nullifier on block', async () => {
+      const [probe, note] = await aliceHolding();
+      probe.actAs(ISSUER_SK);
+      const nullifier = preset.nullifierOf(note);
+
+      const [, trace] = await probe.block(nullifier);
+
+      expect(accessesOf(trace.transcript, BLOCKED_CELL)).toStrictEqual([
+        blockedKey(nullifier),
+      ]);
+    });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// The audit records and seize
+// ---------------------------------------------------------------------------
+
+describe.skipIf(isLiveBackend())(
+  'CustodialConfidentialNoteFungibleToken privacy: the audit records and seize',
+  () => {
+    // Above 2^64, so no cell index, tree index or counter shares an encoding.
+    const HELD = 10n ** 21n + 1n;
+    const SENT = 3n * 10n ** 20n;
+
+    /** Each note-creating circuit with the owners of the notes it creates. */
+    const CREATING: ReadonlyArray<{
+      circuit: string;
+      call: () => Promise<[Probe, Trace, Note[]]>;
+      owners: Identifier[];
+      /** Records written before the call: the opening mint of `aliceHolding`. */
+      armed: number;
+    }> = [
+      {
+        circuit: 'mint',
+        call: async () => {
+          const probe = await Probe.create();
+          const [note, trace] = await probe.mint(BOB, HELD);
+          return [probe, trace, [note]];
+        },
+        owners: [BOB],
+        armed: 0,
+      },
+      {
+        circuit: 'transfer',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [[out, change], trace] = await probe.transfer(BOB, SENT, note);
+          return [probe, trace, [out, change]];
+        },
+        owners: [BOB, ALICE],
+        armed: 1,
+      },
+      {
+        circuit: 'burn',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [change, trace] = await probe.burn(SENT, note);
+          return [probe, trace, [change]];
+        },
+        owners: [ALICE],
+        armed: 1,
+      },
+      {
+        circuit: 'seize',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [seized, trace] = await probe.seize(note, RECOVERY);
+          return [probe, trace, [seized]];
+        },
+        owners: [RECOVERY],
+        armed: 1,
+      },
+    ];
+
+    // One `member` read per record, each under the passed key and pinning
+    // "registered" (true), then one push to that key's list.
+    it.each(CREATING)(
+      'should read the auditor registry only under the passed key in a $circuit',
+      async ({ call, owners }) => {
+        const [, trace] = await call();
+
+        expect(accessesOf(trace.transcript, AUDIT_CELL)).toStrictEqual(
+          owners.map(() => [...encodingsOfPoint(AUDIT_KEY), '01']),
+        );
+        expect(nestedUnder(trace.transcript, AUDIT_CELL)).toStrictEqual(
+          owners.map(() => encodingsOfPoint(AUDIT_KEY).join('')),
+        );
+      },
+    );
+
+    it.each(CREATING)(
+      'should add one record per new note and publish no owner, value or nonce in a $circuit',
+      async ({ call, owners, armed }) => {
+        const [probe, trace, notes] = await call();
+        const published = bytesIn(trace.transcript);
+        const records = [...probe.state.Token__auditTrails.lookup(AUDIT_KEY)];
+
+        expect(records).toHaveLength(armed + notes.length);
+        for (const record of records.slice(0, notes.length)) {
+          expect(fieldAppearsIn(published, record.valueCt)).toBe(true);
+          expect(fieldAppearsIn(published, record.ownerHiCt)).toBe(true);
+        }
+        for (const owner of owners) {
+          expect(published).not.toContain(encoded(owner.left));
+          for (const limb of limbsOf(owner.left)) {
+            expect(fieldAppearsIn(published, limb)).toBe(false);
+          }
+        }
+        for (const note of notes) {
+          expect(fieldAppearsIn(published, note.value)).toBe(false);
+          expect(fieldAppearsIn(published, note.nonce)).toBe(false);
+        }
+      },
+    );
+
+    it('should publish the seized nullifier and neither the target nor the recovery account', async () => {
+      const [probe, note] = await aliceHolding();
+      const [, trace] = await probe.seize(note, RECOVERY);
+      const published = bytesIn(trace.transcript);
+
+      expect(published).toContain(encoded(preset.nullifierOf(note)));
+      for (const account of [ALICE, RECOVERY]) {
+        expect(published).not.toContain(encoded(account.left));
+        for (const limb of limbsOf(account.left)) {
+          expect(fieldAppearsIn(published, limb)).toBe(false);
+        }
+      }
+      expectSecretAbsent(trace, ISSUER_SK);
+    });
+
+    it.each([
+      {
+        circuit: 'addAuditor',
+        call: (probe: Probe, key: JubjubPoint) => probe.addAuditor(key),
+      },
+      {
+        circuit: 'removeAuditor',
+        call: (probe: Probe, key: JubjubPoint) => probe.removeAuditor(key),
+      },
+    ])('should publish the key on $circuit', async ({ circuit, call }) => {
+      const probe = await Probe.create();
+      const key = ecMulGenerator(999888777666555n);
+      if (circuit === 'removeAuditor') await probe.addAuditor(key);
+
+      const [, trace] = await call(probe, key);
+      const published = bytesIn(trace.transcript);
+
+      for (const atom of encodingsOfPoint(key)) {
+        expect(published).toContain(atom);
+      }
+      expectSecretAbsent(trace, ISSUER_SK);
+    });
+
+    it('should leave the auditor registry untouched on mint, transfer, burn and seize', async () => {
+      const [probe, note] = await aliceHolding();
+      const registry = () => ({
+        size: probe.state.Token__auditTrails.size(),
+        member: probe.state.Token__auditTrails.member(AUDIT_KEY),
+      });
+      const before = registry();
+
+      const [[out, change]] = await probe.transfer(BOB, 30n, note);
+      expect(registry()).toStrictEqual(before);
+      probe.actAs(secretKey('BOB'));
+      await probe.burn(10n, out);
+      expect(registry()).toStrictEqual(before);
+      probe.actAs(ALICE_SK);
+      await probe.seize(change, RECOVERY);
+      expect(registry()).toStrictEqual(before);
+      await probe.mint(BOB, 5n);
+      expect(registry()).toStrictEqual(before);
+    });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// The delivery feed
+// ---------------------------------------------------------------------------
+
+describe.skipIf(isLiveBackend())(
+  'CustodialConfidentialNoteFungibleToken privacy: the delivery feed',
+  () => {
+    // Above 2^64, so no cell index, tree index or counter shares an encoding.
+    const HELD = 10n ** 21n + 1n;
+    const SENT = 3n * 10n ** 20n;
+
+    /** Each note-creating circuit, with the owner and key of each new note. */
+    const CREATING: ReadonlyArray<{
+      circuit: string;
+      call: () => Promise<[Probe, Trace, Note[]]>;
+      owners: Identifier[];
+      keys: JubjubPoint[];
+      /** Entries written before the call: the opening mint of `aliceHolding`. */
+      armed: bigint;
+    }> = [
+      {
+        circuit: 'mint',
+        call: async () => {
+          const probe = await Probe.create();
+          const [note, trace] = await probe.mint(BOB, HELD);
+          return [probe, trace, [note]];
+        },
+        owners: [BOB],
+        keys: [ENC_PK],
+        armed: 0n,
+      },
+      {
+        circuit: 'transfer',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [[out, change], trace] = await probe.transfer(BOB, SENT, note);
+          return [probe, trace, [out, change]];
+        },
+        owners: [BOB, ALICE],
+        keys: [ENC_PK, CALLER_ENC_PK],
+        armed: 1n,
+      },
+      {
+        circuit: 'burn',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [change, trace] = await probe.burn(SENT, note);
+          return [probe, trace, [change]];
+        },
+        owners: [ALICE],
+        keys: [CALLER_ENC_PK],
+        armed: 1n,
+      },
+      {
+        circuit: 'seize',
+        call: async () => {
+          const [probe, note] = await aliceHolding(HELD);
+          const [seized, trace] = await probe.seize(note, RECOVERY);
+          return [probe, trace, [seized]];
+        },
+        owners: [RECOVERY],
+        keys: [ENC_PK],
+        armed: 1n,
+      },
+    ];
+
+    it.each(CREATING)(
+      'should add one entry per new note in a $circuit',
+      async ({ call, armed }) => {
+        const [probe, trace, notes] = await call();
+
+        expect(
+          trace.transcript.some((op) => cellOf(op) === DELIVERY_CELL),
+        ).toBe(true);
+        expect(probe.state.Token__deliveries.length()).toBe(
+          armed + BigInt(notes.length),
+        );
+      },
+    );
+
+    it.each(CREATING)(
+      'should publish each entry and no owner, key, value or nonce in a $circuit',
+      async ({ call, owners, keys }) => {
+        const [probe, trace, notes] = await call();
+        const published = bytesIn(trace.transcript);
+        const entryAtoms = [...probe.state.Token__deliveries]
+          .slice(0, notes.length)
+          .flatMap((entry) => [
+            entry.ephemeralPk.x,
+            entry.ephemeralPk.y,
+            entry.valueCt,
+            entry.nonceCt,
+          ]);
+
+        for (const atom of entryAtoms) {
+          expect(fieldAppearsIn(published, atom)).toBe(true);
+        }
+        for (const owner of owners) {
+          expect(published).not.toContain(encoded(owner.left));
+        }
+        for (const key of keys) {
+          for (const atom of encodingsOfPoint(key)) {
+            expect(published).not.toContain(atom);
+          }
+          expect(entryAtoms).not.toContain(key.x);
+          expect(entryAtoms).not.toContain(key.y);
+        }
+        for (const note of notes) {
+          expect(fieldAppearsIn(published, note.value)).toBe(false);
+          expect(fieldAppearsIn(published, note.nonce)).toBe(false);
+          expect(entryAtoms).not.toContain(note.value);
+          expect(entryAtoms).not.toContain(note.nonce);
+        }
+      },
+    );
+  },
+);
+
+// ---------------------------------------------------------------------------
 // Indistinguishability: the shape does not depend on the secrets
 // ---------------------------------------------------------------------------
 
@@ -546,7 +1196,7 @@ describe.skipIf(isLiveBackend())(
   'CustodialConfidentialNoteFungibleToken privacy: indistinguishability',
   () => {
     const mintTrace = async (issuer: Uint8Array): Promise<Trace> =>
-      (await (await Probe.create(issuer)).mint(ALICE, 100n))[1];
+      (await (await Probe.create(issuer, [ALICE])).mint(ALICE, 100n))[1];
 
     const handoverTrace = async (
       issuer: Uint8Array,
@@ -554,33 +1204,35 @@ describe.skipIf(isLiveBackend())(
     ): Promise<Trace> =>
       (
         await (
-          await Probe.create(issuer)
+          await Probe.create(issuer, [])
         ).transferOwnership(preset.deriveIdentifier(ISSUER_SALT, next))
       )[1];
 
     const transferTrace = async (holder: Uint8Array): Promise<Trace> => {
-      const probe = await Probe.create();
-      const [note] = await probe.mint(
-        preset.deriveIdentifier(NOTE_SALT, holder),
-        100n,
-      );
+      const holderKey = preset.deriveIdentifier(NOTE_SALT, holder);
+      const probe = await Probe.create(ISSUER_SK, [holderKey, BOB]);
+      const [note] = await probe.mint(holderKey, 100n);
       probe.actAs(holder);
       return (await probe.transfer(BOB, 30n, note))[1];
     };
 
-    /** A mint of `value` to `recipientPk` on a fresh deployment. */
+    /** A mint of `value` to the listed `recipientPk` on a fresh deployment. */
     const mintTraceTo = async (
       recipientPk: Identifier,
       value: bigint,
     ): Promise<Trace> =>
-      (await (await Probe.create()).mint(recipientPk, value))[1];
+      (
+        await (
+          await Probe.create(ISSUER_SK, [recipientPk])
+        ).mint(recipientPk, value)
+      )[1];
 
-    /** A transfer of `value` to `recipientPk` out of an identical 1000 note. */
+    /** A transfer of `value` to the listed `recipientPk` out of an identical 1000 note. */
     const transferTraceTo = async (
       recipientPk: Identifier,
       value: bigint,
     ): Promise<Trace> => {
-      const probe = await Probe.create();
+      const probe = await Probe.create(ISSUER_SK, [ALICE, recipientPk]);
       const [note] = await probe.mint(ALICE, 1000n);
       probe.actAs(ALICE_SK);
       return (await probe.transfer(recipientPk, value, note))[1];
@@ -625,7 +1277,7 @@ describe.skipIf(isLiveBackend())(
         }),
         { numRuns: 10 },
       );
-    });
+    }, 60_000);
 
     it('should hand over with the same transcript shape and widths for any secrets', async () => {
       await fc.assert(
@@ -643,7 +1295,7 @@ describe.skipIf(isLiveBackend())(
         ),
         { numRuns: 10 },
       );
-    });
+    }, 60_000);
 
     it('should move only the owner reads and the new owner between two handovers', async () => {
       await fc.assert(
@@ -670,7 +1322,7 @@ describe.skipIf(isLiveBackend())(
         ),
         { numRuns: 10 },
       );
-    });
+    }, 60_000);
 
     it('should transfer with the same transcript shape and widths for any holder', async () => {
       await fc.assert(
@@ -763,18 +1415,69 @@ describe.skipIf(isLiveBackend())(
         ...code.matchAll(/\bassert\([^;]*?,\s*"([^"]*)"\s*\);/g),
       ].map(([, message]) => message);
 
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(13);
       expect(messages).toStrictEqual([
         'CustodialConfidentialNoteFungibleToken: issuer salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: note salt must not be zero',
         'CustodialConfidentialNoteFungibleToken: salts must differ',
-        'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
-        'CustodialConfidentialNoteFungibleToken: contract recipient',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
         'CustodialConfidentialNoteFungibleToken: invalid recipient',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
+        'CustodialConfidentialNoteFungibleToken: note blocked',
         'CustodialConfidentialNoteFungibleToken: contract not initialized',
+        'CustodialConfidentialNoteFungibleToken: note blocked',
+        'CustodialConfidentialNoteFungibleToken: contract recipients not supported',
+        'CustodialConfidentialNoteFungibleToken: invalid recipient',
       ]);
+    });
+
+    // The slot is hashed into each record's ephemeral: one distinct slot per
+    // new note, in source order.
+    it('should record each new note under its own slot', () => {
+      const slots = [
+        ...codeLines(PRESET_SOURCE)
+          .join(' ')
+          .matchAll(
+            /Audit__record\([^;]*?pad\(32, "([^"]+)"\),\s*secretSeed\);/g,
+          ),
+      ].map(([, slot]) => slot);
+
+      expect(slots).toStrictEqual([
+        'Custodial:mint',
+        'Custodial:transfer:out',
+        'Custodial:transfer:change',
+        'Custodial:burn:change',
+        'Custodial:seize',
+      ]);
+    });
+
+    // One unconditional delivery per new note, under a slot no record uses.
+    it('should deliver each new note under its own slot', () => {
+      const code = codeLines(PRESET_SOURCE).join(' ');
+      const slotsOf = (call: string): string[] =>
+        [
+          ...code.matchAll(
+            new RegExp(
+              `${call}\\([^;]*?pad\\(32, "([^"]+)"\\),\\s*secretSeed\\);`,
+              'g',
+            ),
+          ),
+        ].map(([, slot]) => slot);
+
+      expect(slotsOf('Delivery__deliver')).toStrictEqual([
+        'Custodial:delivery:mint',
+        'Custodial:delivery:out',
+        'Custodial:delivery:change',
+        'Custodial:delivery:burn:change',
+        'Custodial:delivery:seize',
+      ]);
+      expect(
+        slotsOf('Delivery__deliver').filter((slot) =>
+          slotsOf('Audit__record').includes(slot),
+        ),
+      ).toStrictEqual([]);
     });
 
     // A conditional write would make the presence of a write a private
@@ -834,9 +1537,19 @@ describe.runIf(isLiveBackend())(
         await CustodialConfidentialNoteFungibleTokenSimulator.create({
           secretKey: secret,
         });
+      await token.allow(ALICE, secret);
+      await token.addAuditor(AUDIT_KEY, secret);
 
       const from = await indexerHead();
-      await token.mint(ALICE, 100n, secret, liveSecret());
+      await token.mint(
+        ALICE,
+        ENC_PK,
+        100n,
+        await token.allowPathOf(ALICE),
+        AUDIT_KEY,
+        secret,
+        liveSecret(),
+      );
       const wire = await wireOf(token, from, 'mint');
 
       expectNotOnWire(wire, secret);

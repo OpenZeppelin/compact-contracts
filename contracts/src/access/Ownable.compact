@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (access/Ownable.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (access/Ownable.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -97,8 +97,6 @@ module Ownable {
   /**
    * @description Initializes the contract by setting the `initialOwner`.
    * This must be called in the contract's constructor.
-   *
-   * @constraints k=9, rows=284
    *
    * Requirements:
    *

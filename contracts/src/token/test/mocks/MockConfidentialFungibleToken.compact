@@ -31,12 +31,17 @@ export {
   CFT__decimals
 };
 
+// `init` lets the suite deploy an uninitialized token and check that every
+// exported circuit refuses to run before `initialize`.
 constructor(
     name_: Opaque<"string">,
     symbol_: Opaque<"string">,
     decimals_: Uint<8>,
+    init: Boolean,
 ) {
-  CFT_initialize(name_, symbol_, decimals_);
+  if (disclose(init)) {
+    CFT_initialize(name_, symbol_, decimals_);
+  }
 }
 
 export circuit balanceOf(account: Bytes<32>): ElGamal_Ciphertext {
@@ -100,6 +105,6 @@ export pure circuit MAX_TRANSFER_VALUE(): Uint<128> {
   return CFT_MAX_TRANSFER_VALUE();
 }
 
-export circuit clearMemos(caller: Caller, expectedEpoch: Uint<64>): [] {
+export circuit clearMemos(caller: Caller, expectedEpoch: Uint<64>): Bytes<32> {
   return CFT_clearMemos(caller, expectedEpoch);
 }
