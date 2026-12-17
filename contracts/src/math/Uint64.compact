@@ -13,7 +13,7 @@ pragma language_version >= 0.28.0;
  * Most operations come in two forms:
  *
  * - `divRem`, `div`, `sqrt`: the circuit works the answer out. No extra
- *   argument, 8 to 31 times the rows of the matching check.
+ *   argument, 7 to 28 times the rows of the matching check.
  * - `verifyDivRem`, `verifyDiv`, `verifySqrt`: the caller passes the answer
  *   and the circuit checks it. Cheap. The caller computes the answer
  *   off-chain and passes it as a circuit argument or reads it from a witness
@@ -122,8 +122,8 @@ module Uint64 {
     const fits = shifted >= b;
     return Division {
       step.quotient * 2 + ((fits ? 1 : 0) as Field),
-      fits ? ((shifted - b) as Uint<64>) : (shifted as Uint<64>),
-      bit ? ((step.pending - weight) as Uint<8>) : step.pending
+      (fits ? shifted - b : shifted) as Uint<64>,
+      bit ? step.pending - weight : step.pending
     };
   }
 
@@ -145,7 +145,7 @@ module Uint64 {
    * @description The quotient and remainder of `a / b`, by long division,
    * one dividend byte at a time, most significant first.
    *
-   * @constraints k=13, rows=4263
+   * @constraints k=12, rows=3941
    *
    * Requirements:
    *
@@ -191,7 +191,7 @@ module Uint64 {
   /**
    * @description `a / b`, rounded down.
    *
-   * @constraints k=13, rows=4241
+   * @constraints k=12, rows=3920
    *
    * Requirements:
    *
@@ -233,7 +233,7 @@ module Uint64 {
   /**
    * @description `a mod b`.
    *
-   * @constraints k=13, rows=4242
+   * @constraints k=12, rows=3920
    *
    * Requirements:
    *
@@ -258,14 +258,14 @@ module Uint64 {
    */
   pure circuit sqrtStep(n: Uint<64>, root: Uint<32>, bit: Uint<32>): Uint<32> {
     const candidate = root + bit;
-    return candidate * candidate <= n ? (candidate as Uint<32>) : root;
+    return (candidate * candidate <= n ? candidate : root) as Uint<32>;
   }
 
   /**
    * @description The floor of the square root of `n`, one bit at a time,
    * most significant first.
    *
-   * @constraints k=10, rows=861
+   * @constraints k=10, rows=774
    *
    * @param {Uint<64>} n - The radicand.
    * @returns {Uint<32>} The largest `root` with `root * root <= n`.
