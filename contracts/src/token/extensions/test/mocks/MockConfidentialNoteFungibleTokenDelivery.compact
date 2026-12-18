@@ -15,6 +15,6 @@ export circuit _deliver(encPk: JubjubPoint, value: Uint<128>, nonce: Field, slot
   return Delivery__deliver(encPk, value, nonce, slot, secretSeed);
 }
 
-export pure circuit recoverNote(delivery: Delivery_Delivery, ekScalar: JubjubScalar): Delivery_RecoveredNote {
-  return Delivery_recoverNote(delivery, ekScalar);
+export pure circuit read(delivery: Delivery_Delivery, ekScalar: JubjubScalar): Delivery_RecoveredNote {
+  return Delivery_read(delivery, ekScalar);
 }

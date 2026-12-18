@@ -15,7 +15,9 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { pureCircuits as bytes32Circuits } from '../../../artifacts/math/test/mocks/MockBytes32/contract/index.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUint256/contract/index.js';
+import { Bytes32Simulator } from './simulators/Bytes32Simulator.js';
 import {
   type Uint256,
   Uint256Simulator,
@@ -37,10 +39,16 @@ const PROPERTY_RUNS = isLiveBackend() ? 2 : 30;
 const PURE_RUNS = 500;
 
 /** `n` as two limbs. */
-const u = (n: bigint): Uint256 => ({ lo: n & MAX128, hi: n >> 128n });
+const u = (n: bigint): Uint256 => ({ low: n & MAX128, high: n >> 128n });
 
 /** The value of two limbs. */
-const big = (x: Uint256): bigint => (x.hi << 128n) | x.lo;
+const big = (x: Uint256): bigint => (x.high << 128n) | x.low;
+
+/** The reference conversion: `high * 2^128 + low`, little-endian. */
+const referenceBytes = (n: bigint): Uint8Array =>
+  Uint8Array.from({ length: 32 }, (_, i) =>
+    Number((n >> BigInt(8 * i)) & 0xffn),
+  );
 
 /** The message of a wrong product, from this module or from `Uint128`. */
 const INVALID_PRODUCT = /Uint(128|256): invalid product/;
@@ -54,7 +62,13 @@ const divisor = fc.bigInt({ min: 1n, max: MAX256 });
 /** A `Uint<128>`. */
 const limb = fc.bigInt({ min: 0n, max: MAX128 });
 
-/** `[a, b]` with `a * b` below `2^256`, `a` narrow. */
+/** A field element. */
+const fieldElement = fc.bigInt({ min: 0n, max: P - 1n });
+
+/** 32 bytes. */
+const bytes32 = fc.uint8Array({ minLength: 32, maxLength: 32 });
+
+/** `[a, b]` with `a * b` below `2^256`, `a` fitting a limb. */
 const fittingFactors = limb.chain((a) =>
   fc.tuple(
     fc.constant(a),
@@ -85,6 +99,28 @@ const isqrt = (n: bigint): bigint => {
 };
 
 const pure = pureCircuits;
+
+describe('Uint256 property: conversion', () => {
+  it('should return the value from toUint256(toBytes32(value))', () => {
+    fc.assert(
+      fc.property(value, (n) => {
+        expect(
+          bytes32Circuits.Bytes32_toUint256(pure.Uint256_toBytes32(u(n))),
+        ).toStrictEqual(u(n));
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should match the reference join', () => {
+    fc.assert(
+      fc.property(value, (n) => {
+        expect(pure.Uint256_toBytes32(u(n))).toStrictEqual(referenceBytes(n));
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+});
 
 describe('Uint256 property: comparisons', () => {
   it('should agree with bigint on every comparison', () => {
@@ -270,22 +306,59 @@ describe('Uint256 property: square root', () => {
   });
 });
 
-/** A field element. */
-const fieldElement = fc.bigInt({ min: 0n, max: P - 1n });
+describe('Uint256 property: impure wrappers', () => {
+  let uint256: Uint256Simulator;
+  let bytes32: Bytes32Simulator;
 
-/** 32 bytes. */
-const bytes32 = fc.uint8Array({ minLength: 32, maxLength: 32 });
+  beforeAll(async () => {
+    uint256 = await Uint256Simulator.create();
+    bytes32 = await Bytes32Simulator.create();
+  });
 
-/** `n` as 32 little-endian bytes. */
-const le = (n: bigint): Uint8Array => {
-  const bytes = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    bytes[i] = Number((n >> BigInt(8 * i)) & 0xffn);
-  }
-  return bytes;
-};
+  it('should convert to bytes and back through the wrappers a live run proves', async () => {
+    await fc.assert(
+      fc.asyncProperty(value, async (n) => {
+        const bytes = await uint256.toBytes32(u(n));
+        expect(bytes).toStrictEqual(referenceBytes(n));
+        expect(await bytes32.toUint256(bytes)).toStrictEqual(u(n));
+      }),
+      { numRuns: PROPERTY_RUNS },
+    );
+  });
 
-describe('Uint256 property: conversions', () => {
+  it('should multiply and verify through the wrappers a live run proves', async () => {
+    await fc.assert(
+      fc.asyncProperty(fittingFactors, async ([a, b]) => {
+        const product = await uint256.mulChecked(u(a), u(b));
+        expect(big(product)).toBe(a * b);
+        expect(
+          await uint256.verifyMulChecked(u(a), u(b), product),
+        ).toStrictEqual([]);
+      }),
+      { numRuns: PROPERTY_RUNS },
+    );
+  });
+
+  it('should verify division and square roots through the wrappers a live run proves', async () => {
+    await fc.assert(
+      fc.asyncProperty(value, divisor, async (a, b) => {
+        expect(
+          await uint256.verifyDivRem(u(a), u(b), {
+            quotient: u(a / b),
+            remainder: u(a % b),
+          }),
+        ).toStrictEqual([]);
+        const root = isqrt(a);
+        expect(
+          await uint256.verifySqrt(u(a), root, u(root * root)),
+        ).toStrictEqual([]);
+      }),
+      { numRuns: PROPERTY_RUNS },
+    );
+  });
+});
+
+describe('Uint256 property: field conversions', () => {
   it('should split a field element into limbs that fold back and verify', () => {
     fc.assert(
       fc.property(fieldElement, (f) => {
@@ -326,76 +399,17 @@ describe('Uint256 property: conversions', () => {
     );
   });
 
-  it('should encode to little-endian bytes and decode them back', () => {
-    fc.assert(
-      fc.property(value, (x) => {
-        const bytes = pure.Uint256_toBytes(u(x));
-        expect(bytes).toEqual(le(x));
-        expect(pure.Uint256_fromBytes(bytes)).toStrictEqual(u(x));
-        expect(() => pure.Uint256_verifyToBytes(u(x), bytes)).not.toThrow();
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should decode any 32 bytes and encode them back', () => {
-    fc.assert(
-      fc.property(bytes32, (bytes) => {
-        const x = pure.Uint256_fromBytes(bytes);
-        expect(pure.Uint256_toBytes(x)).toEqual(bytes);
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should reject every encoding other than the right one', () => {
+  it('should accept the encoding toBytes32 produces and reject any other', () => {
     fc.assert(
       fc.property(value, bytes32, (x, claim) => {
-        fc.pre(big(pure.Uint256_fromBytes(claim)) !== x);
-        expect(() => pure.Uint256_verifyToBytes(u(x), claim)).toThrow(
+        const bytes = pure.Uint256_toBytes32(u(x));
+        expect(() => pure.Uint256_verifyToBytes32(u(x), bytes)).not.toThrow();
+        fc.pre(big(bytes32Circuits.Bytes32_toUint256(claim)) !== x);
+        expect(() => pure.Uint256_verifyToBytes32(u(x), claim)).toThrow(
           'Uint256: invalid bytes',
         );
       }),
       { numRuns: PURE_RUNS },
-    );
-  });
-});
-
-describe('Uint256 property: impure wrappers', () => {
-  let uint256: Uint256Simulator;
-
-  beforeAll(async () => {
-    uint256 = await Uint256Simulator.create();
-  });
-
-  it('should multiply and verify through the wrappers a live run proves', async () => {
-    await fc.assert(
-      fc.asyncProperty(fittingFactors, async ([a, b]) => {
-        const product = await uint256.mulChecked(u(a), u(b));
-        expect(big(product)).toBe(a * b);
-        expect(
-          await uint256.verifyMulChecked(u(a), u(b), product),
-        ).toStrictEqual([]);
-      }),
-      { numRuns: PROPERTY_RUNS },
-    );
-  });
-
-  it('should verify division and square roots through the wrappers a live run proves', async () => {
-    await fc.assert(
-      fc.asyncProperty(value, divisor, async (a, b) => {
-        expect(
-          await uint256.verifyDivRem(u(a), u(b), {
-            quotient: u(a / b),
-            remainder: u(a % b),
-          }),
-        ).toStrictEqual([]);
-        const root = isqrt(a);
-        expect(
-          await uint256.verifySqrt(u(a), root, u(root * root)),
-        ).toStrictEqual([]);
-      }),
-      { numRuns: PROPERTY_RUNS },
     );
   });
 });

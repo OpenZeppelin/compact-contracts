@@ -1,29 +1,30 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint256.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Uint256.compact)
 
 pragma language_version >= 0.28.0;
 
 /**
  * @module Uint256
- * @description The 256-bit unsigned integer and its arithmetic. The language
- * caps `Uint` at 248 bits, so the value is two `Uint<128>` limbs,
- * `hi * 2^128 + lo`. `Uint128` declares the type as the result of its full
- * product; this module re-exports it and adds the arithmetic. Every circuit
- * is pure and the module declares no witness.
+ * @description The 256-bit unsigned integer, its arithmetic and its
+ * conversion to `Bytes<32>`. The language caps `Uint` at 248 bits, so the
+ * value is two `Uint<128>` limbs, `high * 2^128 + low`; its bytes are
+ * little-endian, `low` in bytes 0 to 15 and `high` in bytes 16 to 31.
+ * `Uint128` declares the type as the result of its full product; this
+ * module re-exports it and adds the rest. Every circuit is pure and the
+ * module declares no witness.
  *
  * Comparisons, addition and subtraction cost a few hundred rows. The
- * product, `fromField` and `toBytes` come in two forms:
+ * product, `fromField` and `toBytes32` come in two forms:
  *
- * - `mulChecked`, `fromField`, `toBytes`: the circuit works the answer out.
- *   No extra argument, 2 to 28 times the rows of the matching check.
+ * - `mulChecked`, `fromField`, `toBytes32`: the circuit works the answer
+ *   out. No extra argument, 2 to 28 times the rows of the matching check.
  * - `verifyMulChecked`, `verifyDivRem`, `verifySqrt`, `verifyFromField`,
- *   `verifyToBytes`: the caller passes the answer and the circuit checks
+ *   `verifyToBytes32`: the caller passes the answer and the circuit checks
  *   it. The caller computes the answer off-chain and passes it as a circuit
  *   argument or reads it from a witness it declares.
  *
- * `toField` costs a few hundred rows and needs no check. `fromBytes` has
- * none either: a check of a decoding decodes the bytes, as `verifyToBytes`
- * does, and costs the same.
+ * `toField` costs a few hundred rows and needs no check. The decoding of
+ * bytes is `Bytes32.toUint256`.
  *
  * Division and square root have no in-circuit form at this width: a 256-bit
  * long division needs about 180,000 rows. A contract that cannot compute
@@ -58,9 +59,9 @@ pragma language_version >= 0.28.0;
  * `as Bytes<n>` casts are. For a value known to be below `p`,
  * `toField(x) as Bytes<32>` encodes for about 330 rows and
  * `verifyFromField(bytes as Field, x)` checks a decoding for about 400.
- * `fromField(bytes as Field)` saves nothing over `fromBytes`: the cast from
- * `Bytes<32>` to a byte vector dominates both. A hash output exceeds `p`
- * about half the time, so the total conversions exist.
+ * `fromField(bytes as Field)` saves nothing over `Bytes32.toUint256`: the
+ * cast from `Bytes<32>` to a byte vector dominates both. A hash output
+ * exceeds `p` about half the time, so the total conversions exist.
  *
  * @notice Security:
  * - A `verify...` circuit accepts exactly one answer. Any other value fails
@@ -71,9 +72,9 @@ pragma language_version >= 0.28.0;
  *   fails as an invalid product.
  * - `add`, `sub` and `mulChecked` fail on overflow or underflow with the
  *   module's own message.
- * - `toField` fails at or above the field modulus; `fromField`, `fromBytes`
- *   and `toBytes` cannot fail.
- * - The comparisons, `fromUint128`, `min` and `max` have no failure path.
+ * - `toField` fails at or above the field modulus.
+ * - The comparisons, `fromUint128`, `toBytes32`, `fromField`, `min` and
+ *   `max` have no failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
@@ -87,6 +88,7 @@ pragma language_version >= 0.28.0;
  *
  * Supported Operations:
  * - fromUint128(x): `x` as a `Uint256`.
+ * - toBytes32(value): `value` as 32 bytes, byte 0 least significant.
  * - isZero(x), eq(a, b), lt(a, b), lte(a, b), gt(a, b), gte(a, b): comparisons.
  * - min(a, b), max(a, b): the smaller and the larger operand.
  * - add(a, b), sub(a, b): checked addition and subtraction.
@@ -95,14 +97,13 @@ pragma language_version >= 0.28.0;
  * - verifySqrt(n, root, square): the floor of the square root of `n`.
  * - toField(x): `x` as a `Field`, for `x` below the modulus.
  * - fromField(f), verifyFromField(f, x): the limbs of a `Field`.
- * - fromBytes(bytes): 32 little-endian bytes as a `Uint256`.
- * - toBytes(x), verifyToBytes(x, bytes): a `Uint256` as 32 little-endian bytes.
+ * - verifyToBytes32(value, bytes): that `bytes` is `toBytes32(value)`.
  */
 module Uint256 {
   import { Uint256 } from "./Uint128";
   import "./Uint128" prefix Uint128_;
 
-  // The 256-bit unsigned integer, `hi * 2^128 + lo`, declared in `Uint128`
+  // The 256-bit unsigned integer, `high * 2^128 + low`, declared in `Uint128`
   // as the result of its full product.
   export { Uint256 };
 
@@ -148,10 +149,27 @@ module Uint256 {
    * @constraints k=7, rows=85
    *
    * @param {Uint<128>} x - The value.
-   * @returns {Uint256} `{ lo: x, hi: 0 }`.
+   * @returns {Uint256} `{ low: x, high: 0 }`.
    */
   export pure circuit fromUint128(x: Uint<128>): Uint256 {
     return Uint256 { x, 0 };
+  }
+
+  /**
+   * @description Converts `value` to 32 bytes.
+   *
+   * @dev Joining the two 16-byte limbs takes a byte vector, which is where
+   * the cost is. `verifyToBytes32` checks a claimed encoding for about half
+   * the rows, and for `value` below the field modulus
+   * `toField(value) as Bytes<32>` gives the same bytes for a few hundred.
+   *
+   * @constraints k=14, rows=8874
+   *
+   * @param {Uint256} value - The value as `low` and `high`.
+   * @returns {Bytes<32>} The value, byte 0 least significant.
+   */
+  export pure circuit toBytes32(value: Uint256): Bytes<32> {
+    return Bytes[...(value.low as Bytes<16>), ...(value.high as Bytes<16>)];
   }
 
   /**
@@ -163,7 +181,7 @@ module Uint256 {
    * @returns {Boolean} `true` when both limbs are zero.
    */
   export pure circuit isZero(x: Uint256): Boolean {
-    return x.lo == 0 && x.hi == 0;
+    return x.low == 0 && x.high == 0;
   }
 
   /**
@@ -176,7 +194,7 @@ module Uint256 {
    * @returns {Boolean} `true` when both limbs match.
    */
   export pure circuit eq(a: Uint256, b: Uint256): Boolean {
-    return a.lo == b.lo && a.hi == b.hi;
+    return a.low == b.low && a.high == b.high;
   }
 
   /**
@@ -189,7 +207,7 @@ module Uint256 {
    * @returns {Boolean} `true` when `a` is below `b`.
    */
   export pure circuit lt(a: Uint256, b: Uint256): Boolean {
-    return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+    return a.high < b.high || (a.high == b.high && a.low < b.low);
   }
 
   /**
@@ -273,9 +291,9 @@ module Uint256 {
    * @returns {Uint256} The sum.
    */
   export pure circuit add(a: Uint256, b: Uint256): Uint256 {
-    const sum = a.lo + b.lo;
+    const sum = a.low + b.low;
     const carry = sum >= TWO_POW_128();
-    const high = a.hi + b.hi + (carry ? 1 : 0);
+    const high = a.high + b.high + (carry ? 1 : 0);
     assert(high < TWO_POW_128(), "Uint256: addition overflow");
     return Uint256 {
       (carry ? sum - TWO_POW_128() : sum) as Uint<128>,
@@ -286,8 +304,8 @@ module Uint256 {
   /**
    * @description `a - b`, failing when `b` exceeds `a`.
    *
-   * @dev The borrow is `a.lo < b.lo`; the high limbs then need
-   * `a.hi >= b.hi + borrow`.
+   * @dev The borrow is `a.low < b.low`; the high limbs then need
+   * `a.high >= b.high + borrow`.
    *
    * @constraints k=9, rows=354
    *
@@ -300,55 +318,56 @@ module Uint256 {
    * @returns {Uint256} The difference.
    */
   export pure circuit sub(a: Uint256, b: Uint256): Uint256 {
-    const borrow = a.lo < b.lo;
-    assert(a.hi >= b.hi + (borrow ? 1 : 0), "Uint256: subtraction underflow");
+    const borrow = a.low < b.low;
+    assert(a.high >= b.high + (borrow ? 1 : 0), "Uint256: subtraction underflow");
     return Uint256 {
-      borrow ? ((a.lo + TWO_POW_128() - b.lo) as Uint<128>) : ((a.lo - b.lo) as Uint<128>),
-      (a.hi - b.hi - (borrow ? 1 : 0)) as Uint<128>
+      borrow ? ((a.low + TWO_POW_128() - b.low) as Uint<128>) : ((a.low - b.low) as Uint<128>),
+      (a.high - b.high - (borrow ? 1 : 0)) as Uint<128>
     };
   }
 
   /**
-   * @description `x * y.hi`, failing as an invalid product unless it fits a
-   * limb. A product of a narrow factor and a `Uint256` fits `2^256` only
+   * @description `limb * value.high`, failing as an invalid product unless
+   * it fits a limb. A product of a limb and a `Uint256` fits `2^256` only
    * when this cross term fits `2^128`.
    *
-   * @param {Uint<128>} x - The narrow factor.
-   * @param {Uint256} y - The wide factor.
-   * @returns {Uint<128>} `x * y.hi`.
+   * @param {Uint<128>} limb - The factor that fits one limb.
+   * @param {Uint256} value - The other factor.
+   * @returns {Uint<128>} `limb * value.high`.
    */
-  pure circuit crossTerm(x: Uint<128>, y: Uint256): Uint<128> {
+  pure circuit crossTerm(limb: Uint<128>, value: Uint256): Uint<128> {
     // One factor below 2^64 keeps the Field product below 2^192, exact.
-    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: invalid product");
-    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(limb < TWO_POW_64() || value.high < TWO_POW_64(), "Uint256: invalid product");
+    const cross = ((limb as Field) * (value.high as Field)) as Uint<192>;
     assert(cross < TWO_POW_128(), "Uint256: invalid product");
     return cross as Uint<128>;
   }
 
   /**
-   * @description Fails unless `product == x * y` for a narrow `x`.
+   * @description Fails unless `product == limb * value`.
    *
-   * @dev `x * y == x * y.lo + x * y.hi * 2^128`. The cross term is bounded
-   * exactly, subtracted from the high limb, and the rest is checked by
-   * `Uint128`'s `verifyMul`.
+   * @dev `limb * value == limb * value.low + limb * value.high * 2^128`. The
+   * cross term is bounded exactly, subtracted from the high limb, and the
+   * rest is checked by `Uint128`'s `verifyMul`.
    *
-   * @param {Uint<128>} x - The narrow factor.
-   * @param {Uint256} y - The wide factor.
+   * @param {Uint<128>} limb - The factor that fits one limb.
+   * @param {Uint256} value - The other factor.
    * @param {Uint256} product - The claimed product.
    */
-  pure circuit verifyNarrowProduct(x: Uint<128>, y: Uint256, product: Uint256): [] {
-    const cross = crossTerm(x, y);
-    assert(product.hi >= cross, "Uint256: invalid product");
-    Uint128_verifyMul(x, y.lo, Uint256 { product.lo, (product.hi - cross) as Uint<128> });
+  pure circuit verifyMulLimb(limb: Uint<128>, value: Uint256, product: Uint256): [] {
+    const cross = crossTerm(limb, value);
+    assert(product.high >= cross, "Uint256: invalid product");
+    Uint128_verifyMul(limb, value.low, Uint256 { product.low, (product.high - cross) as Uint<128> });
   }
 
   /**
    * @description `a * b`, failing when the product exceeds `2^256 - 1`.
    *
    * @dev A product below `2^256` has a factor below `2^128`, so one high
-   * limb is zero. With `x` the narrow factor and `y` the other,
-   * `x * y == x * y.lo + x * y.hi * 2^128`: the first term is `Uint128`'s
-   * full product, the second a cross term that must fit a limb.
+   * limb is zero. With `limb` that factor and `value` the other,
+   * `limb * value == limb * value.low + limb * value.high * 2^128`: the
+   * first term is `Uint128`'s full product, the second a cross term that
+   * must fit a limb.
    *
    * @constraints k=14, rows=8557
    *
@@ -361,39 +380,40 @@ module Uint256 {
    * @returns {Uint256} The product.
    */
   export pure circuit mulChecked(a: Uint256, b: Uint256): Uint256 {
-    assert(a.hi == 0 || b.hi == 0, "Uint256: multiplication overflow");
-    const narrowIsA = a.hi == 0;
-    const x = narrowIsA ? a.lo : b.lo;
-    const y = narrowIsA ? b : a;
-    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: multiplication overflow");
-    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(a.high == 0 || b.high == 0, "Uint256: multiplication overflow");
+    const aIsLimb = a.high == 0;
+    const limb = aIsLimb ? a.low : b.low;
+    const value = aIsLimb ? b : a;
+    assert(limb < TWO_POW_64() || value.high < TWO_POW_64(), "Uint256: multiplication overflow");
+    const cross = ((limb as Field) * (value.high as Field)) as Uint<192>;
     assert(cross < TWO_POW_128(), "Uint256: multiplication overflow");
-    const low = Uint128_mul(x, y.lo);
-    const high = low.hi + (cross as Uint<128>);
+    const partial = Uint128_mul(limb, value.low);
+    const high = partial.high + (cross as Uint<128>);
     assert(high < TWO_POW_128(), "Uint256: multiplication overflow");
-    return Uint256 { low.lo, high as Uint<128> };
+    return Uint256 { partial.low, high as Uint<128> };
   }
 
   /**
    * @description Fails unless `product == a * b`.
    *
-   * @dev Same split as `mulChecked`: one factor must be narrow, and the
+   * @dev Same split as `mulChecked`: one factor must fit a limb, and the
    * product is checked as a cross term plus `Uint128`'s `verifyMul`.
    *
    * @constraints k=10, rows=577
    *
    * Requirements:
    *
-   * - `a * b` is below `2^256`.
+   * - `a` or `b` is below `2^128`.
+   * - `product` equals `a * b`.
    *
    * @param {Uint256} a - The first factor.
    * @param {Uint256} b - The second factor.
    * @param {Uint256} product - The claimed product.
    */
   export pure circuit verifyMulChecked(a: Uint256, b: Uint256, product: Uint256): [] {
-    assert(a.hi == 0 || b.hi == 0, "Uint256: invalid product");
-    const narrowIsA = a.hi == 0;
-    verifyNarrowProduct(narrowIsA ? a.lo : b.lo, narrowIsA ? b : a, product);
+    assert(a.high == 0 || b.high == 0, "Uint256: invalid product");
+    const aIsLimb = a.high == 0;
+    verifyMulLimb(aIsLimb ? a.low : b.low, aIsLimb ? b : a, product);
   }
 
   /**
@@ -411,6 +431,9 @@ module Uint256 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b` and not above `a`.
+   * - `result.quotient` or `b` is below `2^128`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint256} a - The dividend.
    * @param {Uint256} b - The divisor.
@@ -420,12 +443,12 @@ module Uint256 {
     assert(!isZero(b), "Uint256: division by zero");
     assert(lt(result.remainder, b), "Uint256: invalid remainder");
     assert(!lt(a, result.remainder), "Uint256: invalid remainder");
-    // quotient * b <= a < 2^256, so one of the two is narrow.
-    assert(result.quotient.hi == 0 || b.hi == 0, "Uint256: invalid quotient");
-    const narrowIsQuotient = result.quotient.hi == 0;
-    verifyNarrowProduct(narrowIsQuotient ? result.quotient.lo : b.lo,
-                        narrowIsQuotient ? b : result.quotient,
-                        sub(a, result.remainder));
+    // quotient * b <= a < 2^256, so one of the two fits a limb.
+    assert(result.quotient.high == 0 || b.high == 0, "Uint256: invalid quotient");
+    const quotientIsLimb = result.quotient.high == 0;
+    verifyMulLimb(quotientIsLimb ? result.quotient.low : b.low,
+                  quotientIsLimb ? b : result.quotient,
+                  sub(a, result.remainder));
   }
 
   /**
@@ -439,6 +462,12 @@ module Uint256 {
    * `n`, so that check is skipped.
    *
    * @constraints k=10, rows=624
+   *
+   * Requirements:
+   *
+   * - `square` equals `root * root`.
+   * - `square` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`, or `root` is `2^128 - 1`.
    *
    * @param {Uint256} n - The radicand.
    * @param {Uint<128>} root - The claimed root.
@@ -478,8 +507,8 @@ module Uint256 {
    * @returns {Boolean} `true` when `x < p`.
    */
   pure circuit ltModulus(x: Uint256): Boolean {
-    return x.hi < FIELD_MODULUS_HI()
-             || (x.hi == FIELD_MODULUS_HI() && x.lo < FIELD_MODULUS_LO());
+    return x.high < FIELD_MODULUS_HI()
+             || (x.high == FIELD_MODULUS_HI() && x.low < FIELD_MODULUS_LO());
   }
 
   /**
@@ -495,9 +524,9 @@ module Uint256 {
   }
 
   /**
-   * @description The limbs of 32 little-endian bytes. Each 16-byte half
-   * folds, most significant byte first, into one limb; the sums stay
-   * below `2^128`, exact in `Field`.
+   * @description The limbs of 32 little-endian bytes, as `Bytes32.toUint256`
+   * decodes them. Each 16-byte half folds, most significant byte first,
+   * into one limb; the sums stay below `2^128`, exact in `Field`.
    *
    * @param {Vector<32, Uint<8>>} v - The bytes, least significant first.
    * @returns {Uint256} The value they encode.
@@ -519,11 +548,11 @@ module Uint256 {
    * - `x` is below the field modulus.
    *
    * @param {Uint256} x - The value.
-   * @returns {Field} `hi * 2^128 + lo`.
+   * @returns {Field} `high * 2^128 + low`.
    */
   export pure circuit toField(x: Uint256): Field {
     assert(ltModulus(x), "Uint256: value exceeds field modulus");
-    return (x.hi as Field) * 0x100000000000000000000000000000000 + (x.lo as Field);
+    return (x.high as Field) * 0x100000000000000000000000000000000 + (x.low as Field);
   }
 
   /**
@@ -535,7 +564,7 @@ module Uint256 {
    * @constraints k=13, rows=4642
    *
    * @param {Field} f - The field element.
-   * @returns {Uint256} `{ lo: f mod 2^128, hi: f / 2^128 }`, below the modulus.
+   * @returns {Uint256} `{ low: f mod 2^128, high: f / 2^128 }`, below the modulus.
    */
   export pure circuit fromField(f: Field): Uint256 {
     return limbsOf((f as Bytes<32>) as Vector<32, Uint<8>>);
@@ -544,64 +573,42 @@ module Uint256 {
   /**
    * @description Fails unless `x` holds the limbs of `f`.
    *
-   * @dev `hi * 2^128 + lo == f` in `Field` also holds for the limbs of
+   * @dev `high * 2^128 + low == f` in `Field` also holds for the limbs of
    * `f + p`, which fit a `Uint256` for every `f`, and of `f + 2p` when
    * they fit; `x < p` rules both out, which leaves the limbs of `f`.
    *
    * @constraints k=9, rows=164
+   *
+   * Requirements:
+   *
+   * - `x` is below the field modulus.
+   * - `x.high * 2^128 + x.low` equals `f`.
    *
    * @param {Field} f - The field element.
    * @param {Uint256} x - The claimed limbs.
    */
   export pure circuit verifyFromField(f: Field, x: Uint256): [] {
     assert(ltModulus(x), "Uint256: field limbs exceed modulus");
-    assert((x.hi as Field) * 0x100000000000000000000000000000000 + (x.lo as Field) == f,
+    assert((x.high as Field) * 0x100000000000000000000000000000000 + (x.low as Field) == f,
            "Uint256: invalid field limbs");
   }
 
   /**
-   * @description 32 little-endian bytes as a `Uint256`.
+   * @description Fails unless `bytes` is `toBytes32(value)`.
    *
-   * @constraints k=13, rows=4584
-   *
-   * @param {Bytes<32>} bytes - The bytes, the first the least significant.
-   * @returns {Uint256} The value they encode.
-   */
-  export pure circuit fromBytes(bytes: Bytes<32>): Uint256 {
-    return limbsOf(bytes as Vector<32, Uint<8>>);
-  }
-
-  /**
-   * @description `x` as 32 little-endian bytes.
-   *
-   * @dev Each limb casts to 16 bytes natively; joining them takes a byte
-   * vector, which is where the cost is. For `x` below the modulus,
-   * `toField(x) as Bytes<32>` gives the same bytes for a few hundred rows.
-   *
-   * @constraints k=14, rows=8874
-   *
-   * @param {Uint256} x - The value.
-   * @returns {Bytes<32>} Its encoding, the first byte the least significant.
-   */
-  export pure circuit toBytes(x: Uint256): Bytes<32> {
-    const lo = (x.lo as Bytes<16>) as Vector<16, Uint<8>>;
-    const hi = (x.hi as Bytes<16>) as Vector<16, Uint<8>>;
-    const v: Vector<32, Uint<8>> = [lo[0], lo[1], lo[2], lo[3], lo[4], lo[5], lo[6], lo[7], lo[8], lo[9], lo[10], lo[11], lo[12], lo[13], lo[14], lo[15], hi[0], hi[1], hi[2], hi[3], hi[4], hi[5], hi[6], hi[7], hi[8], hi[9], hi[10], hi[11], hi[12], hi[13], hi[14], hi[15]];
-    return v as Bytes<32>;
-  }
-
-  /**
-   * @description Fails unless `bytes` is the little-endian encoding of `x`.
-   *
-   * @dev Decodes the claim with `fromBytes` and compares the limbs; a
-   * value has one encoding, so one claim passes.
+   * @dev Decodes the claim as `Bytes32.toUint256` does and compares the
+   * limbs; a value has one encoding, so one claim passes.
    *
    * @constraints k=13, rows=4656
    *
-   * @param {Uint256} x - The value.
+   * Requirements:
+   *
+   * - `bytes` encodes `value`, byte 0 least significant.
+   *
+   * @param {Uint256} value - The value.
    * @param {Bytes<32>} bytes - The claimed encoding.
    */
-  export pure circuit verifyToBytes(x: Uint256, bytes: Bytes<32>): [] {
-    assert(eq(fromBytes(bytes), x), "Uint256: invalid bytes");
+  export pure circuit verifyToBytes32(value: Uint256, bytes: Bytes<32>): [] {
+    assert(eq(limbsOf(bytes as Vector<32, Uint<8>>), value), "Uint256: invalid bytes");
   }
 }

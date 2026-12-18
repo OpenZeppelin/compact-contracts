@@ -27,6 +27,21 @@ In some cases unit tests may be insufficient and complementary techniques should
 
 TypeScript code should be written in a consistent format enforced by the project's chosen formatting tool, [biomejs](https://biomejs.dev/).
 
+## Hashing and domain tags
+
+Hash preimages are fixed-width:
+a struct hashes identically to a `Vector` of the same field types,
+so the struct type is not a separator.
+Separate hash domains with a fixed tag,
+`pad(32, "<Module>:<purpose>")`, named after the module that owns the derivation.
+
+Put the tag first.
+In a new hashed structure, the domain tag is the first word of the preimage,
+so preimages of the same shape always carry their tag in the same position.
+
+Keep existing orders until further notice.
+Moving a tag in an existing derivation changes every value derived from it and is treated as a breaking change.
+
 ## Documentation
 
 The online version of the Compact contracts documentation is maintained at [OpenZeppelin/docs](https://github.com/OpenZeppelin/docs).
@@ -38,6 +53,11 @@ For contributors, project guidelines and processes must be documented publicly.
 For users, features must be abundantly documented. Documentation should include answers to common questions, solutions to common problems, and recommendations for critical decisions that the user may face.
 
 Method documentation must list all requirements necessary for the method to execute without error.
+
+Comments do not restate a count or a position that the code beside them states:
+how many ledger slots a module adds, a slot's index, how fields nest.
+The declaration or the assertion carries the number, and the comment goes stale on the next added field.
+Measured values such as `@constraints` rows are not covered: no code states them.
 
 ## Peer review
 

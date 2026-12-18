@@ -2,25 +2,21 @@
  * Privacy claims for math/Uint256, read from its source. The module reads
  * only its arguments, declares no witness, publishes nothing, and fails only
  * through its own asserts and those of the `Uint128` product check it calls,
- * so what a caller adds, multiplies or divides stays with the caller.
+ * so what a caller adds, multiplies, divides or converts stays with the
+ * caller.
  */
 
 import { readFileSync } from 'node:fs';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
 const SOURCE = readFileSync(
   new URL('../Uint256.compact', import.meta.url),
   'utf8',
 );
 
-/** Source lines that are code, not comments. */
-const CODE_LINES = SOURCE.split('\n')
-  .map((line) => line.trim())
-  .filter(
-    (line) =>
-      !line.startsWith('/*') && !line.startsWith('*') && !line.startsWith('//'),
-  );
+const CODE_LINES = codeLines(SOURCE);
 
 const CODE = CODE_LINES.join('\n');
 
@@ -92,6 +88,7 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
     expect(names).toStrictEqual([
       'fromUint128',
+      'toBytes32',
       'isZero',
       'eq',
       'lt',
@@ -109,9 +106,7 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'toField',
       'fromField',
       'verifyFromField',
-      'fromBytes',
-      'toBytes',
-      'verifyToBytes',
+      'verifyToBytes32',
     ]);
   });
 

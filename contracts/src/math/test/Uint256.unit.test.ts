@@ -29,18 +29,54 @@ const ARTIFACT = 'math/test/mocks/MockUint256';
 const LIMB_OUT_OF_RANGE = 'expected value of type struct Uint256';
 
 /** `n` as two limbs. */
-const u = (n: bigint): Uint256 => ({ lo: n & MAX128, hi: n >> 128n });
+const u = (n: bigint): Uint256 => ({ low: n & MAX128, high: n >> 128n });
+
+/** `0x01, 0x02, ..., 0x20`: index 0 holds `0x01`. */
+const PINNED_BYTES = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+const PINNED_LIMBS = {
+  low: 0x100f0e0d0c0b0a090807060504030201n,
+  high: 0x201f1e1d1c1b1a191817161514131211n,
+};
+
+const ZERO_BYTES = new Uint8Array(32);
+const MAX_BYTES = new Uint8Array(32).fill(0xff);
+
+/** Zero bytes except `0xab` at `index`. */
+const singleByte = (index: number): Uint8Array => {
+  const bytes = new Uint8Array(32);
+  bytes[index] = 0xab;
+  return bytes;
+};
+
+/** `[index, limbs]` for `singleByte(index)`. */
+const SINGLE_BYTES = [
+  [0, { low: 0xabn, high: 0n }],
+  [15, { low: 0xabn << 120n, high: 0n }],
+  [16, { low: 0n, high: 0xabn }],
+  [31, { low: 0n, high: 0xabn << 120n }],
+] as const;
+
+/** `PINNED_BYTES` with bytes `from` to `from + 15` set to `0xff`. */
+const pinnedWithHalfMax = (from: 0 | 16): Uint8Array => {
+  const bytes = PINNED_BYTES.slice();
+  bytes.fill(0xff, from, from + 16);
+  return bytes;
+};
+
+/** The bindings' type error for `value` with a limb of `2^128`. */
+const outOfRange = ({ low, high }: Uint256): string =>
+  `expected value of type struct Uint256<low: Uint<0..${M128}>, high: Uint<0..${M128}>> but received { low: ${low}n, high: ${high}n }`;
 
 /**
  * The message a wrong product of `a` and `b` fails with. The module splits
- * the product into the narrow factor `x` times the wide factor's limbs and
- * checks the cross term `x * y.hi` itself: a cross term above a limb, or a
- * claimed high limb below it, fails here. The rest is the full product of
- * two limbs, checked in `Uint128`.
+ * the product into the factor that fits a limb times the other factor's
+ * limbs and checks the cross term `limb * value.high` itself: a cross term
+ * above a limb, or a claimed high limb below it, fails here. The rest is the
+ * full product of two limbs, checked in `Uint128`.
  */
 const invalidProduct = (a: bigint, b: bigint, claim: bigint): string => {
-  const [x, y] = a < M128 ? [a, b] : [b, a];
-  const cross = x * (y >> 128n);
+  const [limb, value] = a < M128 ? [a, b] : [b, a];
+  const cross = limb * (value >> 128n);
   return cross >= M128 || claim >> 128n < cross
     ? 'Uint256: invalid product'
     : 'Uint128: invalid product';
@@ -123,7 +159,7 @@ const UNDERFLOWING_DIFFERENCES: readonly (readonly [bigint, bigint])[] = [
   [MAX256 - 1n, MAX256],
 ];
 
-/** `[a, b]` with `a * b` below `2^256`, one factor narrow. */
+/** `[a, b]` with `a * b` below `2^256`, one factor fitting a limb. */
 const PRODUCTS: readonly (readonly [bigint, bigint])[] = [
   [0n, 0n],
   [0n, MAX256],
@@ -197,7 +233,10 @@ describe('Uint256', () => {
   describe('fromUint128', () => {
     for (const x of [0n, 1n, MAX128]) {
       it(`should lift ${x}`, async () => {
-        expect(await uint256.fromUint128(x)).toStrictEqual({ lo: x, hi: 0n });
+        expect(await uint256.fromUint128(x)).toStrictEqual({
+          low: x,
+          high: 0n,
+        });
       });
     }
 
@@ -206,6 +245,48 @@ describe('Uint256', () => {
         uint256.fromUint128(M128),
         `expected value of type Uint<0..${M128}> but received ${M128}n`,
       );
+    });
+  });
+
+  describe('toBytes32', () => {
+    it('should join the pinned limbs into the pinned vector', async () => {
+      expect(await uint256.toBytes32(PINNED_LIMBS)).toStrictEqual(PINNED_BYTES);
+    });
+
+    it('should join zero limbs into all-zero bytes', async () => {
+      expect(await uint256.toBytes32(u(0n))).toStrictEqual(ZERO_BYTES);
+    });
+
+    it('should join two limbs of 2^128 - 1 into all-0xff bytes', async () => {
+      expect(await uint256.toBytes32(u(MAX256))).toStrictEqual(MAX_BYTES);
+    });
+
+    for (const [index, limbs] of SINGLE_BYTES) {
+      it(`should write byte ${index} from its little-endian position`, async () => {
+        expect(await uint256.toBytes32(limbs)).toStrictEqual(singleByte(index));
+      });
+    }
+
+    it('should keep bytes 0 to 15 when only high changes', async () => {
+      expect(
+        await uint256.toBytes32({ low: PINNED_LIMBS.low, high: MAX128 }),
+      ).toStrictEqual(pinnedWithHalfMax(16));
+    });
+
+    it('should keep bytes 16 to 31 when only low changes', async () => {
+      expect(
+        await uint256.toBytes32({ low: MAX128, high: PINNED_LIMBS.high }),
+      ).toStrictEqual(pinnedWithHalfMax(0));
+    });
+
+    it('should reject a low limb of 2^128', async () => {
+      const value = { low: M128, high: 0n };
+      await expectRejection(uint256.toBytes32(value), outOfRange(value));
+    });
+
+    it('should reject a high limb of 2^128', async () => {
+      const value = { low: 0n, high: M128 };
+      await expectRejection(uint256.toBytes32(value), outOfRange(value));
     });
   });
 
@@ -233,7 +314,7 @@ describe('Uint256', () => {
 
     it('should reject a limb of 2^128', async () => {
       const error = await expectRejection(
-        uint256.lt({ lo: M128, hi: 0n }, u(0n)),
+        uint256.lt({ low: M128, high: 0n }, u(0n)),
         LIMB_OUT_OF_RANGE,
       );
       expect(rejectionIncludes(error, `${M128}n`)).toBe(true);
@@ -540,7 +621,7 @@ describe('Uint256', () => {
   });
 
   describe('surface', () => {
-    it('should expose fromUint128(x): Uint256 { lo, hi }', () => {
+    it('should expose fromUint128(x): Uint256 { low, high }', () => {
       const result = readContractInfo(ARTIFACT).circuits.find(
         ({ name }) => name === 'fromUint128',
       )?.['result-type'] as StructTypeInfo | undefined;
@@ -548,16 +629,20 @@ describe('Uint256', () => {
       expect(result?.['type-name']).toBe('Struct');
       expect(result?.name).toBe('Uint256');
       expect(result?.elements.map(({ name }) => name)).toStrictEqual([
-        'lo',
-        'hi',
+        'low',
+        'high',
       ]);
     });
 
+    // `proof` is pinned from the compiler's metadata, not derived from
+    // `pure`: compiler 0.36.0 flags these re-exports provable (each has an
+    // impure wrapper here) while emitting no key for them, and flags the
+    // `UintN` mock's re-exports and a pure circuit declared in a contract
+    // `proof: false`. A change here is a compiler change to decide on.
     it('should re-export every circuit pure and wrap each one provably', () => {
       const names = [
         'add',
         'eq',
-        'fromBytes',
         'fromField',
         'fromUint128',
         'gt',
@@ -569,13 +654,13 @@ describe('Uint256', () => {
         'min',
         'mulChecked',
         'sub',
-        'toBytes',
+        'toBytes32',
         'toField',
         'verifyDivRem',
         'verifyFromField',
         'verifyMulChecked',
         'verifySqrt',
-        'verifyToBytes',
+        'verifyToBytes32',
       ];
 
       expect(circuitSurface(readContractInfo(ARTIFACT))).toStrictEqual([
@@ -598,7 +683,7 @@ describe('Uint256', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Conversions to and from Field and Bytes<32>
+// Conversions to and from Field, and the check of a byte encoding
 // ---------------------------------------------------------------------------
 
 /** `n` as 32 little-endian bytes. */
@@ -698,53 +783,27 @@ describe('Uint256 conversions', () => {
     }
 
     it('should reject swapped limbs', async () => {
-      // 2^192 + 1 has the limbs { lo: 1, hi: 2^64 }.
+      // 2^192 + 1 has the limbs { low: 1, high: 2^64 }.
       await expectRejection(
-        uint256.verifyFromField((1n << 192n) + 1n, { lo: 1n << 64n, hi: 1n }),
+        uint256.verifyFromField((1n << 192n) + 1n, {
+          low: 1n << 64n,
+          high: 1n,
+        }),
         'Uint256: invalid field limbs',
       );
     });
   });
 
-  describe('fromBytes', () => {
-    for (const n of BYTE_VALUES) {
-      it(`should decode ${n}`, async () => {
-        expect(await uint256.fromBytes(le(n))).toStrictEqual(u(n));
-      });
-    }
-
-    it('should read the first byte as the least significant', async () => {
-      const first = new Uint8Array(32);
-      first[0] = 1;
-      const limb = new Uint8Array(32);
-      limb[16] = 1;
-      const last = new Uint8Array(32);
-      last[31] = 1;
-
-      expect(await uint256.fromBytes(first)).toStrictEqual(u(1n));
-      expect(await uint256.fromBytes(limb)).toStrictEqual(u(M128));
-      expect(await uint256.fromBytes(last)).toStrictEqual(u(1n << 248n));
-    });
-  });
-
-  describe('toBytes', () => {
-    for (const n of BYTE_VALUES) {
-      it(`should encode ${n}`, async () => {
-        expect(await uint256.toBytes(u(n))).toEqual(le(n));
-      });
-    }
-  });
-
-  describe('verifyToBytes', () => {
+  describe('verifyToBytes32', () => {
     for (const n of BYTE_VALUES) {
       it(`should accept the encoding of ${n}`, async () => {
-        expect(await uint256.verifyToBytes(u(n), le(n))).toStrictEqual([]);
+        expect(await uint256.verifyToBytes32(u(n), le(n))).toStrictEqual([]);
       });
 
       if (n < MAX256) {
         it(`should reject the encoding of ${n} + 1 for ${n}`, async () => {
           await expectRejection(
-            uint256.verifyToBytes(u(n), le(n + 1n)),
+            uint256.verifyToBytes32(u(n), le(n + 1n)),
             'Uint256: invalid bytes',
           );
         });
@@ -756,7 +815,7 @@ describe('Uint256 conversions', () => {
       const swapped = le((5n << 128n) + 3n);
 
       await expectRejection(
-        uint256.verifyToBytes(u(n), swapped),
+        uint256.verifyToBytes32(u(n), swapped),
         'Uint256: invalid bytes',
       );
     });

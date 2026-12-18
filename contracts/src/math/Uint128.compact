@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint128.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Uint128.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -18,8 +18,8 @@ pragma language_version >= 0.28.0;
  *   the answer off-chain and passes it as a circuit argument or reads it
  *   from a witness it declares.
  *
- * `mul` returns the full product as a `Uint256`, the 256-bit type declared
- * here and re-exported by the `Uint256` module, and cannot overflow.
+ * `mul` returns the full product as a `Uint256`, the two-limb type declared
+ * here and re-exported by `Uint256`, and cannot overflow.
  * `mulChecked` returns a `Uint<128>` and fails on overflow. It is cheap as it
  * is and has no `verify` form. `rem` has no `verify` form either: a remainder
  * is checked through `verifyDivRem`, which needs the quotient too.
@@ -54,7 +54,7 @@ pragma language_version >= 0.28.0;
  * - `mulChecked` fails on overflow: with `Uint128: multiplication overflow`
  *   when both factors are at or above `2^64`, with the compiler's cast error
  *   otherwise.
- * - `toLimbs`, `mul`, `min` and `max` have no failure path.
+ * - `toLimbs`, `mul`, `sqrt`, `min` and `max` have no failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
@@ -96,21 +96,21 @@ module Uint128 {
   }
 
   /**
-   * @description The two 64-bit limbs of a `Uint<128>`: `hi * 2^64 + lo`.
+   * @description The two 64-bit limbs of a `Uint<128>`: `high * 2^64 + low`.
    */
   export struct Limbs {
-    lo: Uint<64>,
-    hi: Uint<64>
+    low: Uint<64>,
+    high: Uint<64>
   }
 
   /**
-   * @description A 256-bit unsigned integer: `hi * 2^128 + lo`. The result
-   * type of `mul`. The `Uint256` module re-exports it and adds its
-   * arithmetic.
+   * @description A 256-bit unsigned integer: `high * 2^128 + low`. The result
+   * type of `mul`, declared here because `Uint256` builds on this module
+   * and re-exports it.
    */
   export struct Uint256 {
-    lo: Uint<128>,
-    hi: Uint<128>
+    low: Uint<128>,
+    high: Uint<128>
   }
 
   /**
@@ -151,7 +151,7 @@ module Uint128 {
    * @constraints k=12, rows=2338
    *
    * @param {Uint<128>} x - The value to split.
-   * @returns {Limbs} `lo` and `hi` with `hi * 2^64 + lo == x`.
+   * @returns {Limbs} `low` and `high` with `high * 2^64 + low == x`.
    */
   export pure circuit toLimbs(x: Uint<128>): Limbs {
     const v = (x as Bytes<16>) as Vector<16, Uint<8>>;
@@ -164,16 +164,20 @@ module Uint128 {
   /**
    * @description Fails unless `limbs` are the two 64-bit limbs of `x`.
    *
-   * @dev `hi * 2^64 + lo == x` with both limbs below `2^64` has exactly one
-   * solution. The sum is a `Uint<130>`, exact.
+   * @dev `high * 2^64 + low == x` with both limbs below `2^64` has exactly
+   * one solution. The sum is a `Uint<130>`, exact.
    *
    * @constraints k=8, rows=125
+   *
+   * Requirements:
+   *
+   * - `limbs.high * 2^64 + limbs.low` equals `x`.
    *
    * @param {Uint<128>} x - The value.
    * @param {Limbs} limbs - The claimed limbs.
    */
   export pure circuit verifyLimbs(x: Uint<128>, limbs: Limbs): [] {
-    assert(limbs.hi * TWO_POW_64() + limbs.lo == x, "Uint128: invalid limbs");
+    assert(limbs.high * TWO_POW_64() + limbs.low == x, "Uint128: invalid limbs");
   }
 
   /**
@@ -204,15 +208,15 @@ module Uint128 {
   export pure circuit mul(a: Uint<128>, b: Uint<128>): Uint256 {
     const aLimbs = toLimbs(a);
     const bLimbs = toLimbs(b);
-    const low = aLimbs.lo * bLimbs.lo
-                  + (aLimbs.lo * bLimbs.hi + aLimbs.hi * bLimbs.lo) * TWO_POW_64();
-    const v = ((low as Uint<200>) as Bytes<25>) as Vector<25, Uint<8>>;
-    const lo = fold(pushByte, 0 as Field,
-                    [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8],
-                     v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<128>;
+    const partial = aLimbs.low * bLimbs.low
+                      + (aLimbs.low * bLimbs.high + aLimbs.high * bLimbs.low) * TWO_POW_64();
+    const v = ((partial as Uint<200>) as Bytes<25>) as Vector<25, Uint<8>>;
+    const low = fold(pushByte, 0 as Field,
+                     [v[15], v[14], v[13], v[12], v[11], v[10], v[9], v[8],
+                      v[7], v[6], v[5], v[4], v[3], v[2], v[1], v[0]]) as Uint<128>;
     const carry = fold(pushByte, 0 as Field,
                        [v[24], v[23], v[22], v[21], v[20], v[19], v[18], v[17], v[16]]) as Uint<72>;
-    return Uint256 { lo, (aLimbs.hi * bLimbs.hi + carry) as Uint<128> };
+    return Uint256 { low, (aLimbs.high * bLimbs.high + carry) as Uint<128> };
   }
 
   /**
@@ -233,11 +237,15 @@ module Uint128 {
    *
    * @dev The `Field` equation holds for `a * b` plus any multiple of `p`.
    * With `aTop` and `bTop` the top two bits of the factors, `a * b` lies in
-   * `[aTop * bTop, (aTop + 1) * (bTop + 1)) * 2^252`, so `product.hi` must
+   * `[aTop * bTop, (aTop + 1) * (bTop + 1)) * 2^252`, so `product.high` must
    * lie in the same range times `2^124`. That range is at most
    * `7 * 2^252 + 2^128` wide, below `p`, which leaves `a * b`.
    *
    * @constraints k=9, rows=325
+   *
+   * Requirements:
+   *
+   * - `product` equals `a * b`.
    *
    * @param {Uint<128>} a - The first factor.
    * @param {Uint<128>} b - The second factor.
@@ -246,8 +254,8 @@ module Uint128 {
   export pure circuit verifyMul(a: Uint<128>, b: Uint<128>, product: Uint256): [] {
     const aTop = topBits2(a);
     const bTop = topBits2(b);
-    assert(aTop * bTop * 0x10000000000000000000000000000000 <= product.hi && product.hi < (aTop + 1) * (bTop + 1) * 0x10000000000000000000000000000000, "Uint128: invalid product");
-    assert((a as Field) * (b as Field) == (product.hi as Field) * 0x100000000000000000000000000000000 + (product.lo as Field), "Uint128: invalid product");
+    assert(aTop * bTop * 0x10000000000000000000000000000000 <= product.high && product.high < (aTop + 1) * (bTop + 1) * 0x10000000000000000000000000000000, "Uint128: invalid product");
+    assert((a as Field) * (b as Field) == (product.high as Field) * 0x100000000000000000000000000000000 + (product.low as Field), "Uint128: invalid product");
   }
 
   /**
@@ -345,6 +353,9 @@ module Uint128 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b`.
+   * - `result.quotient` or `b` is below `2^64`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint<128>} a - The dividend.
    * @param {Uint<128>} b - The divisor.
@@ -390,6 +401,9 @@ module Uint128 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `quotient` or `b` is below `2^64`.
+   * - `quotient * b` is not above `a`.
+   * - `a - quotient * b` is below `b`.
    *
    * @param {Uint<128>} a - The dividend.
    * @param {Uint<128>} b - The divisor.
@@ -456,6 +470,11 @@ module Uint128 {
    * @description Fails unless `root` is the floor of the square root of `n`.
    *
    * @constraints k=9, rows=140
+   *
+   * Requirements:
+   *
+   * - `root * root` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`.
    *
    * @param {Uint<128>} n - The radicand.
    * @param {Uint<64>} root - The claimed root.

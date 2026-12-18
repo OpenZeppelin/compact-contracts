@@ -36,7 +36,7 @@ const castFailed = (value: bigint, max: bigint): string =>
 const OVERFLOW = 'Uint128: multiplication overflow';
 
 /** `x` as a `Uint256`. */
-const u = (x: bigint): Uint256 => ({ lo: x & MAX, hi: x >> 128n });
+const u = (x: bigint): Uint256 => ({ low: x & MAX, high: x >> 128n });
 
 /** `[a, b]`, factors of the full product. */
 const WIDE: readonly (readonly [bigint, bigint])[] = [
@@ -58,7 +58,7 @@ const WIDE: readonly (readonly [bigint, bigint])[] = [
 
 let uint128: Uint128Simulator;
 
-/** `[x, lo, hi]`. */
+/** `[x, low, high]`. */
 const SPLITS: readonly (readonly [bigint, bigint, bigint])[] = [
   [0n, 0n, 0n],
   [1n, 1n, 0n],
@@ -159,15 +159,15 @@ const EXTREMES: readonly (readonly [bigint, bigint, bigint, bigint])[] = [
 
 /** `[x, limbs]`: limbs below `2^64` that do not recombine to `x`. */
 const LIMBS_LIES: readonly (readonly [bigint, Limbs])[] = [
-  [0n, { lo: 1n, hi: 0n }],
-  [0n, { lo: 0n, hi: 1n }],
-  [M64 + 5n, { lo: 6n, hi: 1n }],
-  [M64 + 5n, { lo: 5n, hi: 2n }],
-  [M64 + 5n, { lo: 5n, hi: 0n }],
-  [M64 + 5n, { lo: 1n, hi: 5n }],
-  [M64 + 5n, { lo: 0n, hi: 0n }],
-  [MAX, { lo: MAX64 - 1n, hi: MAX64 }],
-  [MAX, { lo: MAX64, hi: MAX64 - 1n }],
+  [0n, { low: 1n, high: 0n }],
+  [0n, { low: 0n, high: 1n }],
+  [M64 + 5n, { low: 6n, high: 1n }],
+  [M64 + 5n, { low: 5n, high: 2n }],
+  [M64 + 5n, { low: 5n, high: 0n }],
+  [M64 + 5n, { low: 1n, high: 5n }],
+  [M64 + 5n, { low: 0n, high: 0n }],
+  [MAX, { low: MAX64 - 1n, high: MAX64 }],
+  [MAX, { low: MAX64, high: MAX64 - 1n }],
 ];
 
 /** `[a, b, result]`: pairs whose remainder is not below the divisor. */
@@ -247,9 +247,9 @@ beforeAll(async () => {
 
 describe('Uint128', () => {
   describe('toLimbs', () => {
-    for (const [x, lo, hi] of SPLITS) {
-      it(`should split ${x} into ${lo} and ${hi}`, async () => {
-        expect(await uint128.toLimbs(x)).toStrictEqual({ lo, hi });
+    for (const [x, low, high] of SPLITS) {
+      it(`should split ${x} into ${low} and ${high}`, async () => {
+        expect(await uint128.toLimbs(x)).toStrictEqual({ low, high });
       });
     }
 
@@ -259,14 +259,14 @@ describe('Uint128', () => {
   });
 
   describe('verifyLimbs', () => {
-    for (const [x, lo, hi] of SPLITS) {
-      it(`should accept ${lo} and ${hi} for ${x}`, async () => {
-        expect(await uint128.verifyLimbs(x, { lo, hi })).toStrictEqual([]);
+    for (const [x, low, high] of SPLITS) {
+      it(`should accept ${low} and ${high} for ${x}`, async () => {
+        expect(await uint128.verifyLimbs(x, { low, high })).toStrictEqual([]);
       });
     }
 
     for (const [x, limbs] of LIMBS_LIES) {
-      it(`should reject ${limbs.lo} and ${limbs.hi} for ${x}`, async () => {
+      it(`should reject ${limbs.low} and ${limbs.high} for ${x}`, async () => {
         await expectRejection(
           uint128.verifyLimbs(x, limbs),
           'Uint128: invalid limbs',
@@ -274,10 +274,10 @@ describe('Uint128', () => {
       });
     }
 
-    // `lo = x, hi = 0` recombines to `x` but does not fit a `Uint<64>`.
+    // `low = x, high = 0` recombines to `x` but does not fit a `Uint<64>`.
     it('should reject a low limb outside Uint<64>', async () => {
       const error = await expectRejection(
-        uint128.verifyLimbs(M64 + 5n, { lo: M64 + 5n, hi: 0n }),
+        uint128.verifyLimbs(M64 + 5n, { low: M64 + 5n, high: 0n }),
         'expected value of type struct Limbs',
       );
       expect(rejectionIncludes(error, `${M64 + 5n}n`)).toBe(true);
@@ -285,7 +285,7 @@ describe('Uint128', () => {
 
     it('should reject a high limb outside Uint<64>', async () => {
       const error = await expectRejection(
-        uint128.verifyLimbs(M64 + 5n, { lo: 5n, hi: M64 }),
+        uint128.verifyLimbs(M64 + 5n, { low: 5n, high: M64 }),
         'expected value of type struct Limbs',
       );
       expect(rejectionIncludes(error, `${M64}n`)).toBe(true);
@@ -336,7 +336,7 @@ describe('Uint128', () => {
 
     it('should reject a limb outside Uint<128>', async () => {
       const error = await expectRejection(
-        uint128.verifyMul(1n, 1n, { lo: 1n, hi: M }),
+        uint128.verifyMul(1n, 1n, { low: 1n, high: M }),
         'expected value of type struct Uint256',
       );
       expect(rejectionIncludes(error, `${M}n`)).toBe(true);
@@ -615,8 +615,8 @@ describe('Uint128', () => {
       const pure = uint128.circuits.pure;
 
       expect(await pure.Uint128_toLimbs(M64 + 5n)).toStrictEqual({
-        lo: 5n,
-        hi: 1n,
+        low: 5n,
+        high: 1n,
       });
       expect(await pure.Uint128_mulChecked(3n, 5n)).toBe(15n);
       expect(await pure.Uint128_mul(MAX, MAX)).toStrictEqual(u(MAX * MAX));
@@ -635,7 +635,7 @@ describe('Uint128', () => {
       const pure = uint128.circuits.pure;
 
       expect(
-        await pure.Uint128_verifyLimbs(M64 + 5n, { lo: 5n, hi: 1n }),
+        await pure.Uint128_verifyLimbs(M64 + 5n, { low: 5n, high: 1n }),
       ).toStrictEqual([]);
       expect(
         await pure.Uint128_verifyDivRem(7n, 3n, {
@@ -650,7 +650,7 @@ describe('Uint128', () => {
       expect(await pure.Uint128_verifySqrt(10n, 3n)).toStrictEqual([]);
 
       await expectRejection(
-        pure.Uint128_verifyLimbs(M64 + 5n, { lo: 6n, hi: 1n }),
+        pure.Uint128_verifyLimbs(M64 + 5n, { low: 6n, high: 1n }),
         'Uint128: invalid limbs',
       );
       await expectRejection(
@@ -678,25 +678,25 @@ describe('Uint128', () => {
         ({ name }) => name === circuit,
       )?.['result-type'] as StructTypeInfo | undefined;
 
-    it('should expose toLimbs(x): Limbs { lo, hi }', () => {
+    it('should expose toLimbs(x): Limbs { low, high }', () => {
       const limbs = structOf('toLimbs');
 
       expect(limbs?.['type-name']).toBe('Struct');
       expect(limbs?.name).toBe('Limbs');
       expect(limbs?.elements.map(({ name }) => name)).toStrictEqual([
-        'lo',
-        'hi',
+        'low',
+        'high',
       ]);
     });
 
-    it('should expose mul(a, b): Uint256 { lo, hi }', () => {
+    it('should expose mul(a, b): Uint256 { low, high }', () => {
       const product = structOf('mul');
 
       expect(product?.['type-name']).toBe('Struct');
       expect(product?.name).toBe('Uint256');
       expect(product?.elements.map(({ name }) => name)).toStrictEqual([
-        'lo',
-        'hi',
+        'low',
+        'high',
       ]);
     });
 

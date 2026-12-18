@@ -14,11 +14,10 @@ import "../../Uint256" prefix Uint256_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
-  Uint256_fromUint128, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
+  Uint256_fromUint128, Uint256_toBytes32, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
   Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulChecked, Uint256_verifyMulChecked,
-  Uint256_verifyDivRem, Uint256_verifySqrt,
-  Uint256_toField, Uint256_fromField, Uint256_verifyFromField,
-  Uint256_fromBytes, Uint256_toBytes, Uint256_verifyToBytes
+  Uint256_verifyDivRem, Uint256_verifySqrt, Uint256_toField, Uint256_fromField,
+  Uint256_verifyFromField, Uint256_verifyToBytes32
 };
 
 // Keeps every circuit below impure. Without a ledger write the compiler
@@ -29,6 +28,11 @@ ledger _invocations: Counter;
 export circuit fromUint128(x: Uint<128>): Uint256 {
   _invocations.increment(1);
   return Uint256_fromUint128(x);
+}
+
+export circuit toBytes32(value: Uint256): Bytes<32> {
+  _invocations.increment(1);
+  return Uint256_toBytes32(value);
 }
 
 export circuit isZero(x: Uint256): Boolean {
@@ -116,17 +120,7 @@ export circuit verifyFromField(f: Field, x: Uint256): [] {
   Uint256_verifyFromField(f, x);
 }
 
-export circuit fromBytes(bytes: Bytes<32>): Uint256 {
+export circuit verifyToBytes32(value: Uint256, bytes: Bytes<32>): [] {
   _invocations.increment(1);
-  return Uint256_fromBytes(bytes);
-}
-
-export circuit toBytes(x: Uint256): Bytes<32> {
-  _invocations.increment(1);
-  return Uint256_toBytes(x);
-}
-
-export circuit verifyToBytes(x: Uint256, bytes: Bytes<32>): [] {
-  _invocations.increment(1);
-  Uint256_verifyToBytes(x, bytes);
+  Uint256_verifyToBytes32(value, bytes);
 }
