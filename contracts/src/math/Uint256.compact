@@ -6,24 +6,25 @@ pragma language_version >= 0.28.0;
 /**
  * @module Uint256
  * @description A 256-bit unsigned value as two `Uint<128>` limbs, and its
- * conversion to `Bytes<32>`. A packing shape: conversion only, no
- * arithmetic. Every input is valid.
+ * conversion to `Bytes<32>`. The `Uint256` type is declared in `Uint128`,
+ * as the result of its full product, and re-exported here, so a consumer
+ * imports it from either module and gets the same type. A packing shape:
+ * conversion only, no arithmetic. Every input is valid.
  *
  * The value is `high * 2^128 + low`. Its bytes are little-endian: `low`
  * fills bytes 0 to 15 and `high` fills bytes 16 to 31.
+ *
+ * @dev No ledger state. Imports `Uint128` for the type.
  *
  * Supported Operations:
  * - toBytes32(value): `value` as 32 bytes, byte 0 least significant.
  */
 module Uint256 {
-  /**
-   * @description A 256-bit value as two 128-bit limbs:
-   * `high * 2^128 + low`.
-   */
-  export struct Uint256 {
-    low: Uint<128>;
-    high: Uint<128>;
-  }
+  import { Uint256 } from "./Uint128";
+
+  // A 256-bit value as two 128-bit limbs, `high * 2^128 + low`, declared in
+  // `Uint128` as the result of its full product.
+  export { Uint256 };
 
   /**
    * @description Converts `value` to 32 bytes.

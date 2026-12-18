@@ -15,14 +15,14 @@ export const Uint128Witnesses = () => ({});
 
 /** `Uint128.Limbs` as the bindings pass it. */
 export type Limbs = {
-  lo: bigint;
-  hi: bigint;
+  low: bigint;
+  high: bigint;
 };
 
 /** `Uint128.Uint256` as the bindings pass it. */
 export type Uint256 = {
-  lo: bigint;
-  hi: bigint;
+  low: bigint;
+  high: bigint;
 };
 
 /** `Uint128.DivRem` as the bindings pass it. */
