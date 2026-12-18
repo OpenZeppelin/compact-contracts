@@ -9,19 +9,14 @@
 import { readFileSync } from 'node:fs';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
 const SOURCE = readFileSync(
   new URL('../Uint256.compact', import.meta.url),
   'utf8',
 );
 
-/** Source lines that are code, not comments. */
-const CODE_LINES = SOURCE.split('\n')
-  .map((line) => line.trim())
-  .filter(
-    (line) =>
-      !line.startsWith('/*') && !line.startsWith('*') && !line.startsWith('//'),
-  );
+const CODE_LINES = codeLines(SOURCE);
 
 const CODE = CODE_LINES.join('\n');
 
