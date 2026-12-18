@@ -376,7 +376,8 @@ module Uint256 {
    *
    * Requirements:
    *
-   * - `a * b` is below `2^256`.
+   * - `a` or `b` is below `2^128`.
+   * - `product` equals `a * b`.
    *
    * @param {Uint256} a - The first factor.
    * @param {Uint256} b - The second factor.
@@ -403,6 +404,9 @@ module Uint256 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b` and not above `a`.
+   * - `result.quotient` or `b` is below `2^128`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint256} a - The dividend.
    * @param {Uint256} b - The divisor.
@@ -431,6 +435,12 @@ module Uint256 {
    * `n`, so that check is skipped.
    *
    * @constraints k=10, rows=624
+   *
+   * Requirements:
+   *
+   * - `square` equals `root * root`.
+   * - `square` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`, or `root` is `2^128 - 1`.
    *
    * @param {Uint256} n - The radicand.
    * @param {Uint<128>} root - The claimed root.
