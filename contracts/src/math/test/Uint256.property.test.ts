@@ -62,7 +62,7 @@ const divisor = fc.bigInt({ min: 1n, max: MAX256 });
 /** A `Uint<128>`. */
 const limb = fc.bigInt({ min: 0n, max: MAX128 });
 
-/** `[a, b]` with `a * b` below `2^256`, `a` narrow. */
+/** `[a, b]` with `a * b` below `2^256`, `a` fitting a limb. */
 const fittingFactors = limb.chain((a) =>
   fc.tuple(
     fc.constant(a),

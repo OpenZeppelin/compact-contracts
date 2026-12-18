@@ -69,14 +69,14 @@ const outOfRange = ({ low, high }: Uint256): string =>
 
 /**
  * The message a wrong product of `a` and `b` fails with. The module splits
- * the product into the narrow factor `x` times the wide factor's limbs and
- * checks the cross term `x * y.high` itself: a cross term above a limb, or a
- * claimed high limb below it, fails here. The rest is the full product of
- * two limbs, checked in `Uint128`.
+ * the product into the factor that fits a limb times the other factor's
+ * limbs and checks the cross term `limb * value.high` itself: a cross term
+ * above a limb, or a claimed high limb below it, fails here. The rest is the
+ * full product of two limbs, checked in `Uint128`.
  */
 const invalidProduct = (a: bigint, b: bigint, claim: bigint): string => {
-  const [x, y] = a < M128 ? [a, b] : [b, a];
-  const cross = x * (y >> 128n);
+  const [limb, value] = a < M128 ? [a, b] : [b, a];
+  const cross = limb * (value >> 128n);
   return cross >= M128 || claim >> 128n < cross
     ? 'Uint256: invalid product'
     : 'Uint128: invalid product';
@@ -159,7 +159,7 @@ const UNDERFLOWING_DIFFERENCES: readonly (readonly [bigint, bigint])[] = [
   [MAX256 - 1n, MAX256],
 ];
 
-/** `[a, b]` with `a * b` below `2^256`, one factor narrow. */
+/** `[a, b]` with `a * b` below `2^256`, one factor fitting a limb. */
 const PRODUCTS: readonly (readonly [bigint, bigint])[] = [
   [0n, 0n],
   [0n, MAX256],
