@@ -78,7 +78,7 @@ const isqrt = (n: bigint): bigint => {
 const pure = pureCircuits;
 
 /** `x` as a `Uint256`. */
-const u = (x: bigint) => ({ lo: x & MAX, hi: x >> 128n });
+const u = (x: bigint) => ({ low: x & MAX, high: x >> 128n });
 
 /** A 256-bit value. */
 const wide = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n });
@@ -88,7 +88,7 @@ describe('Uint128 property: limbs', () => {
     fc.assert(
       fc.property(operand, (x) => {
         const limbs = pure.Uint128_toLimbs(x);
-        expect(limbs).toStrictEqual({ lo: x & MAX64, hi: x >> 64n });
+        expect(limbs).toStrictEqual({ low: x & MAX64, high: x >> 64n });
         expect(() => pure.Uint128_verifyLimbs(x, limbs)).not.toThrow();
       }),
       { numRuns: PURE_RUNS },
@@ -97,9 +97,9 @@ describe('Uint128 property: limbs', () => {
 
   it('should reject every other split', () => {
     fc.assert(
-      fc.property(operand, limb, limb, (x, lo, hi) => {
-        fc.pre(hi * M64 + lo !== x);
-        expect(() => pure.Uint128_verifyLimbs(x, { lo, hi })).toThrow(
+      fc.property(operand, limb, limb, (x, low, high) => {
+        fc.pre(high * M64 + low !== x);
+        expect(() => pure.Uint128_verifyLimbs(x, { low, high })).toThrow(
           'Uint128: invalid limbs',
         );
       }),

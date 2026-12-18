@@ -2,7 +2,8 @@
  * Privacy claims for math/Uint256, read from its source. The module reads
  * only its arguments, declares no witness, publishes nothing, and fails only
  * through its own asserts and those of the `Uint128` product check it calls,
- * so what a caller adds, multiplies or divides stays with the caller.
+ * so what a caller adds, multiplies, divides or converts stays with the
+ * caller.
  */
 
 import { readFileSync } from 'node:fs';
@@ -88,6 +89,7 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
     expect(names).toStrictEqual([
       'fromUint128',
+      'toBytes32',
       'isZero',
       'eq',
       'lt',

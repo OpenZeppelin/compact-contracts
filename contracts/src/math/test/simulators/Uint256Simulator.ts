@@ -13,10 +13,10 @@ export type Uint256PrivateState = Record<string, never>;
 export const Uint256PrivateState: Uint256PrivateState = {};
 export const Uint256Witnesses = () => ({});
 
-/** `Uint256.Uint256` as the bindings pass it: `hi * 2^128 + lo`. */
+/** `Uint256.Uint256` as the bindings pass it: `high * 2^128 + low`. */
 export type Uint256 = {
-  lo: bigint;
-  hi: bigint;
+  low: bigint;
+  high: bigint;
 };
 
 /** `Uint256.DivRem` as the bindings pass it. */
@@ -67,6 +67,11 @@ export class Uint256Simulator extends Uint256SimulatorBase {
   /** @description `Uint256.fromUint128`. */
   public fromUint128(x: bigint): Promise<Uint256> {
     return this.circuits.impure.fromUint128(x);
+  }
+
+  /** @description `Uint256.toBytes32`. */
+  public toBytes32(value: Uint256): Promise<Uint8Array> {
+    return this.circuits.impure.toBytes32(value);
   }
 
   /** @description `Uint256.isZero`. */

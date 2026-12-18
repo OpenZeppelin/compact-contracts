@@ -36,12 +36,53 @@ export circuit encrypt(
                       value: Uint<248>,
                       e: JubjubScalar,
                       domain: Bytes<32>
-                      ): EcdhMask_Ciphertext {
+                      ): EcdhMask_Ciphertext<1> {
   _invocations.increment(1);
   return EcdhMask_encrypt(recipientPk, value, e, domain);
 }
 
-export circuit decrypt(ciphertext: EcdhMask_Ciphertext, ekScalar: JubjubScalar, domain: Bytes<32>): Field {
+export circuit decrypt(ciphertext: EcdhMask_Ciphertext<1>, ekScalar: JubjubScalar, domain: Bytes<32>): Uint<248> {
   _invocations.increment(1);
   return EcdhMask_decrypt(ciphertext, ekScalar, domain);
+}
+
+// One `encrypt<#n>` and `decrypt<#n>` wrapper per width the library
+// instantiates.
+
+export circuit encrypt2(
+                      recipientPk: JubjubPoint,
+                      values: Vector<2, Uint<248>>,
+                      e: JubjubScalar,
+                      domains: Vector<2, Bytes<32>>
+                      ): EcdhMask_Ciphertext<2> {
+  _invocations.increment(1);
+  return EcdhMask_encrypt<2>(recipientPk, values, e, domains);
+}
+
+export circuit decrypt2(
+                      ciphertext: EcdhMask_Ciphertext<2>,
+                      ekScalar: JubjubScalar,
+                      domains: Vector<2, Bytes<32>>
+                      ): Vector<2, Uint<248>> {
+  _invocations.increment(1);
+  return EcdhMask_decrypt<2>(ciphertext, ekScalar, domains);
+}
+
+export circuit encrypt4(
+                      recipientPk: JubjubPoint,
+                      values: Vector<4, Uint<248>>,
+                      e: JubjubScalar,
+                      domains: Vector<4, Bytes<32>>
+                      ): EcdhMask_Ciphertext<4> {
+  _invocations.increment(1);
+  return EcdhMask_encrypt<4>(recipientPk, values, e, domains);
+}
+
+export circuit decrypt4(
+                      ciphertext: EcdhMask_Ciphertext<4>,
+                      ekScalar: JubjubScalar,
+                      domains: Vector<4, Bytes<32>>
+                      ): Vector<4, Uint<248>> {
+  _invocations.increment(1);
+  return EcdhMask_decrypt<4>(ciphertext, ekScalar, domains);
 }

@@ -105,7 +105,7 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     // Three products of two operands that may each reach 2^128: one factor
     // is bounded below 2^64 first.
     const guards = linesMatching(/< TWO_POW_64\(\) \|\| b < TWO_POW_64\(\)/);
-    const narrow = products.filter((line) => !line.includes('product.hi'));
+    const narrow = products.filter((line) => !line.includes('product.high'));
     expect(guards).toHaveLength(3);
     for (const [index, product] of narrow.entries()) {
       expect(CODE_LINES.indexOf(product)).toBeGreaterThan(
@@ -114,7 +114,7 @@ describe.skipIf(isLiveBackend())('Uint128 privacy: the module surface', () => {
     }
 
     // The full product: the high limb is bounded by the top bits first.
-    const full = products.find((line) => line.includes('product.hi'));
+    const full = products.find((line) => line.includes('product.high'));
     const bound = linesMatching(/aTop \* bTop \*/);
     expect(bound).toHaveLength(1);
     expect(CODE_LINES.indexOf(full ?? '')).toBeGreaterThan(

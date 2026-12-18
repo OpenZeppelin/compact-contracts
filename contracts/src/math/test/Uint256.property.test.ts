@@ -15,7 +15,9 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { pureCircuits as bytes32Circuits } from '../../../artifacts/math/test/mocks/MockBytes32/contract/index.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUint256/contract/index.js';
+import { Bytes32Simulator } from './simulators/Bytes32Simulator.js';
 import {
   type Uint256,
   Uint256Simulator,
@@ -37,10 +39,16 @@ const PROPERTY_RUNS = isLiveBackend() ? 2 : 30;
 const PURE_RUNS = 500;
 
 /** `n` as two limbs. */
-const u = (n: bigint): Uint256 => ({ lo: n & MAX128, hi: n >> 128n });
+const u = (n: bigint): Uint256 => ({ low: n & MAX128, high: n >> 128n });
 
 /** The value of two limbs. */
-const big = (x: Uint256): bigint => (x.hi << 128n) | x.lo;
+const big = (x: Uint256): bigint => (x.high << 128n) | x.low;
+
+/** The reference conversion: `high * 2^128 + low`, little-endian. */
+const referenceBytes = (n: bigint): Uint8Array =>
+  Uint8Array.from({ length: 32 }, (_, i) =>
+    Number((n >> BigInt(8 * i)) & 0xffn),
+  );
 
 /** The message of a wrong product, from this module or from `Uint128`. */
 const INVALID_PRODUCT = /Uint(128|256): invalid product/;
@@ -85,6 +93,28 @@ const isqrt = (n: bigint): bigint => {
 };
 
 const pure = pureCircuits;
+
+describe('Uint256 property: conversion', () => {
+  it('should return the value from toUint256(toBytes32(value))', () => {
+    fc.assert(
+      fc.property(value, (n) => {
+        expect(
+          bytes32Circuits.Bytes32_toUint256(pure.Uint256_toBytes32(u(n))),
+        ).toStrictEqual(u(n));
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should match the reference join', () => {
+    fc.assert(
+      fc.property(value, (n) => {
+        expect(pure.Uint256_toBytes32(u(n))).toStrictEqual(referenceBytes(n));
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+});
 
 describe('Uint256 property: comparisons', () => {
   it('should agree with bigint on every comparison', () => {
@@ -272,9 +302,22 @@ describe('Uint256 property: square root', () => {
 
 describe('Uint256 property: impure wrappers', () => {
   let uint256: Uint256Simulator;
+  let bytes32: Bytes32Simulator;
 
   beforeAll(async () => {
     uint256 = await Uint256Simulator.create();
+    bytes32 = await Bytes32Simulator.create();
+  });
+
+  it('should convert to bytes and back through the wrappers a live run proves', async () => {
+    await fc.assert(
+      fc.asyncProperty(value, async (n) => {
+        const bytes = await uint256.toBytes32(u(n));
+        expect(bytes).toStrictEqual(referenceBytes(n));
+        expect(await bytes32.toUint256(bytes)).toStrictEqual(u(n));
+      }),
+      { numRuns: PROPERTY_RUNS },
+    );
   });
 
   it('should multiply and verify through the wrappers a live run proves', async () => {

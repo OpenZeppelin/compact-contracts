@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (math/Uint256.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Uint256.compact)
 
 pragma language_version >= 0.28.0;
 
 /**
  * @module Uint256
- * @description The 256-bit unsigned integer and its arithmetic. The language
- * caps `Uint` at 248 bits, so the value is two `Uint<128>` limbs,
- * `hi * 2^128 + lo`. `Uint128` declares the type as the result of its full
- * product; this module re-exports it and adds the arithmetic. Every circuit
- * is pure and the module declares no witness.
+ * @description The 256-bit unsigned integer, its arithmetic and its
+ * conversion to `Bytes<32>`. The language caps `Uint` at 248 bits, so the
+ * value is two `Uint<128>` limbs, `high * 2^128 + low`; its bytes are
+ * little-endian, `low` in bytes 0 to 15 and `high` in bytes 16 to 31.
+ * `Uint128` declares the type as the result of its full product; this
+ * module re-exports it and adds the rest. Every circuit is pure and the
+ * module declares no witness.
  *
  * Comparisons, addition and subtraction cost a few hundred rows. The
  * product comes in two forms:
@@ -52,7 +54,8 @@ pragma language_version >= 0.28.0;
  *   fails as an invalid product.
  * - `add`, `sub` and `mulChecked` fail on overflow or underflow with the
  *   module's own message.
- * - The comparisons, `fromUint128`, `min` and `max` have no failure path.
+ * - The comparisons, `fromUint128`, `toBytes32`, `min` and `max` have no
+ *   failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
@@ -66,6 +69,7 @@ pragma language_version >= 0.28.0;
  *
  * Supported Operations:
  * - fromUint128(x): `x` as a `Uint256`.
+ * - toBytes32(value): `value` as 32 bytes, byte 0 least significant.
  * - isZero(x), eq(a, b), lt(a, b), lte(a, b), gt(a, b), gte(a, b): comparisons.
  * - min(a, b), max(a, b): the smaller and the larger operand.
  * - add(a, b), sub(a, b): checked addition and subtraction.
@@ -77,7 +81,7 @@ module Uint256 {
   import { Uint256 } from "./Uint128";
   import "./Uint128" prefix Uint128_;
 
-  // The 256-bit unsigned integer, `hi * 2^128 + lo`, declared in `Uint128`
+  // The 256-bit unsigned integer, `high * 2^128 + low`, declared in `Uint128`
   // as the result of its full product.
   export { Uint256 };
 
@@ -123,10 +127,22 @@ module Uint256 {
    * @constraints k=7, rows=85
    *
    * @param {Uint<128>} x - The value.
-   * @returns {Uint256} `{ lo: x, hi: 0 }`.
+   * @returns {Uint256} `{ low: x, high: 0 }`.
    */
   export pure circuit fromUint128(x: Uint<128>): Uint256 {
     return Uint256 { x, 0 };
+  }
+
+  /**
+   * @description Converts `value` to 32 bytes.
+   *
+   * @constraints k=14, rows=8874
+   *
+   * @param {Uint256} value - The value as `low` and `high`.
+   * @returns {Bytes<32>} The value, byte 0 least significant.
+   */
+  export pure circuit toBytes32(value: Uint256): Bytes<32> {
+    return Bytes[...(value.low as Bytes<16>), ...(value.high as Bytes<16>)];
   }
 
   /**
@@ -138,7 +154,7 @@ module Uint256 {
    * @returns {Boolean} `true` when both limbs are zero.
    */
   export pure circuit isZero(x: Uint256): Boolean {
-    return x.lo == 0 && x.hi == 0;
+    return x.low == 0 && x.high == 0;
   }
 
   /**
@@ -151,7 +167,7 @@ module Uint256 {
    * @returns {Boolean} `true` when both limbs match.
    */
   export pure circuit eq(a: Uint256, b: Uint256): Boolean {
-    return a.lo == b.lo && a.hi == b.hi;
+    return a.low == b.low && a.high == b.high;
   }
 
   /**
@@ -164,7 +180,7 @@ module Uint256 {
    * @returns {Boolean} `true` when `a` is below `b`.
    */
   export pure circuit lt(a: Uint256, b: Uint256): Boolean {
-    return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+    return a.high < b.high || (a.high == b.high && a.low < b.low);
   }
 
   /**
@@ -248,9 +264,9 @@ module Uint256 {
    * @returns {Uint256} The sum.
    */
   export pure circuit add(a: Uint256, b: Uint256): Uint256 {
-    const sum = a.lo + b.lo;
+    const sum = a.low + b.low;
     const carry = sum >= TWO_POW_128();
-    const high = a.hi + b.hi + (carry ? 1 : 0);
+    const high = a.high + b.high + (carry ? 1 : 0);
     assert(high < TWO_POW_128(), "Uint256: addition overflow");
     return Uint256 {
       (carry ? sum - TWO_POW_128() : sum) as Uint<128>,
@@ -261,8 +277,8 @@ module Uint256 {
   /**
    * @description `a - b`, failing when `b` exceeds `a`.
    *
-   * @dev The borrow is `a.lo < b.lo`; the high limbs then need
-   * `a.hi >= b.hi + borrow`.
+   * @dev The borrow is `a.low < b.low`; the high limbs then need
+   * `a.high >= b.high + borrow`.
    *
    * @constraints k=9, rows=354
    *
@@ -275,27 +291,27 @@ module Uint256 {
    * @returns {Uint256} The difference.
    */
   export pure circuit sub(a: Uint256, b: Uint256): Uint256 {
-    const borrow = a.lo < b.lo;
-    assert(a.hi >= b.hi + (borrow ? 1 : 0), "Uint256: subtraction underflow");
+    const borrow = a.low < b.low;
+    assert(a.high >= b.high + (borrow ? 1 : 0), "Uint256: subtraction underflow");
     return Uint256 {
-      borrow ? ((a.lo + TWO_POW_128() - b.lo) as Uint<128>) : ((a.lo - b.lo) as Uint<128>),
-      (a.hi - b.hi - (borrow ? 1 : 0)) as Uint<128>
+      borrow ? ((a.low + TWO_POW_128() - b.low) as Uint<128>) : ((a.low - b.low) as Uint<128>),
+      (a.high - b.high - (borrow ? 1 : 0)) as Uint<128>
     };
   }
 
   /**
-   * @description `x * y.hi`, failing as an invalid product unless it fits a
+   * @description `x * y.high`, failing as an invalid product unless it fits a
    * limb. A product of a narrow factor and a `Uint256` fits `2^256` only
    * when this cross term fits `2^128`.
    *
    * @param {Uint<128>} x - The narrow factor.
    * @param {Uint256} y - The wide factor.
-   * @returns {Uint<128>} `x * y.hi`.
+   * @returns {Uint<128>} `x * y.high`.
    */
   pure circuit crossTerm(x: Uint<128>, y: Uint256): Uint<128> {
     // One factor below 2^64 keeps the Field product below 2^192, exact.
-    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: invalid product");
-    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(x < TWO_POW_64() || y.high < TWO_POW_64(), "Uint256: invalid product");
+    const cross = ((x as Field) * (y.high as Field)) as Uint<192>;
     assert(cross < TWO_POW_128(), "Uint256: invalid product");
     return cross as Uint<128>;
   }
@@ -303,7 +319,7 @@ module Uint256 {
   /**
    * @description Fails unless `product == x * y` for a narrow `x`.
    *
-   * @dev `x * y == x * y.lo + x * y.hi * 2^128`. The cross term is bounded
+   * @dev `x * y == x * y.low + x * y.high * 2^128`. The cross term is bounded
    * exactly, subtracted from the high limb, and the rest is checked by
    * `Uint128`'s `verifyMul`.
    *
@@ -313,8 +329,8 @@ module Uint256 {
    */
   pure circuit verifyNarrowProduct(x: Uint<128>, y: Uint256, product: Uint256): [] {
     const cross = crossTerm(x, y);
-    assert(product.hi >= cross, "Uint256: invalid product");
-    Uint128_verifyMul(x, y.lo, Uint256 { product.lo, (product.hi - cross) as Uint<128> });
+    assert(product.high >= cross, "Uint256: invalid product");
+    Uint128_verifyMul(x, y.low, Uint256 { product.low, (product.high - cross) as Uint<128> });
   }
 
   /**
@@ -322,7 +338,7 @@ module Uint256 {
    *
    * @dev A product below `2^256` has a factor below `2^128`, so one high
    * limb is zero. With `x` the narrow factor and `y` the other,
-   * `x * y == x * y.lo + x * y.hi * 2^128`: the first term is `Uint128`'s
+   * `x * y == x * y.low + x * y.high * 2^128`: the first term is `Uint128`'s
    * full product, the second a cross term that must fit a limb.
    *
    * @constraints k=14, rows=8557
@@ -336,17 +352,17 @@ module Uint256 {
    * @returns {Uint256} The product.
    */
   export pure circuit mulChecked(a: Uint256, b: Uint256): Uint256 {
-    assert(a.hi == 0 || b.hi == 0, "Uint256: multiplication overflow");
-    const narrowIsA = a.hi == 0;
-    const x = narrowIsA ? a.lo : b.lo;
+    assert(a.high == 0 || b.high == 0, "Uint256: multiplication overflow");
+    const narrowIsA = a.high == 0;
+    const x = narrowIsA ? a.low : b.low;
     const y = narrowIsA ? b : a;
-    assert(x < TWO_POW_64() || y.hi < TWO_POW_64(), "Uint256: multiplication overflow");
-    const cross = ((x as Field) * (y.hi as Field)) as Uint<192>;
+    assert(x < TWO_POW_64() || y.high < TWO_POW_64(), "Uint256: multiplication overflow");
+    const cross = ((x as Field) * (y.high as Field)) as Uint<192>;
     assert(cross < TWO_POW_128(), "Uint256: multiplication overflow");
-    const low = Uint128_mul(x, y.lo);
-    const high = low.hi + (cross as Uint<128>);
+    const partial = Uint128_mul(x, y.low);
+    const high = partial.high + (cross as Uint<128>);
     assert(high < TWO_POW_128(), "Uint256: multiplication overflow");
-    return Uint256 { low.lo, high as Uint<128> };
+    return Uint256 { partial.low, high as Uint<128> };
   }
 
   /**
@@ -366,9 +382,9 @@ module Uint256 {
    * @param {Uint256} product - The claimed product.
    */
   export pure circuit verifyMulChecked(a: Uint256, b: Uint256, product: Uint256): [] {
-    assert(a.hi == 0 || b.hi == 0, "Uint256: invalid product");
-    const narrowIsA = a.hi == 0;
-    verifyNarrowProduct(narrowIsA ? a.lo : b.lo, narrowIsA ? b : a, product);
+    assert(a.high == 0 || b.high == 0, "Uint256: invalid product");
+    const narrowIsA = a.high == 0;
+    verifyNarrowProduct(narrowIsA ? a.low : b.low, narrowIsA ? b : a, product);
   }
 
   /**
@@ -396,9 +412,9 @@ module Uint256 {
     assert(lt(result.remainder, b), "Uint256: invalid remainder");
     assert(!lt(a, result.remainder), "Uint256: invalid remainder");
     // quotient * b <= a < 2^256, so one of the two is narrow.
-    assert(result.quotient.hi == 0 || b.hi == 0, "Uint256: invalid quotient");
-    const narrowIsQuotient = result.quotient.hi == 0;
-    verifyNarrowProduct(narrowIsQuotient ? result.quotient.lo : b.lo,
+    assert(result.quotient.high == 0 || b.high == 0, "Uint256: invalid quotient");
+    const narrowIsQuotient = result.quotient.high == 0;
+    verifyNarrowProduct(narrowIsQuotient ? result.quotient.low : b.low,
                         narrowIsQuotient ? b : result.quotient,
                         sub(a, result.remainder));
   }

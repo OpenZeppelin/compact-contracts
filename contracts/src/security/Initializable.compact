@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.2 (security/Initializable.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (security/Initializable.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -34,8 +34,6 @@ module Initializable {
 
   /**
    * @description Initializes the state thus ensuring the calling circuit can only be called once.
-   *
-   * @constraints k=6, rows=48
    *
    * Requirements:
    *
