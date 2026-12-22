@@ -189,14 +189,16 @@ describe('Uint256 property: multiplication', () => {
     fc.assert(
       fc.property(fittingFactors, ([a, b]) => {
         const [x, y] = [toUint256(a), toUint256(b)];
-        const product = uint256Circuits.Uint256_mul(x, y);
+        const product = uint256Circuits.Uint256_strictMul(x, y);
         expect(fromUint256(product)).toBe(a * b);
-        expect(fromUint256(uint256Circuits.Uint256_mul(y, x))).toBe(a * b);
+        expect(fromUint256(uint256Circuits.Uint256_strictMul(y, x))).toBe(
+          a * b,
+        );
         expect(() =>
-          uint256Circuits.Uint256_verifyMul(x, y, product),
+          uint256Circuits.Uint256_verifyStrictMul(x, y, product),
         ).not.toThrow();
         expect(() =>
-          uint256Circuits.Uint256_verifyMul(y, x, product),
+          uint256Circuits.Uint256_verifyStrictMul(y, x, product),
         ).not.toThrow();
       }),
       { numRuns: PURE_RUNS },
@@ -207,11 +209,15 @@ describe('Uint256 property: multiplication', () => {
     fc.assert(
       fc.property(overflowingFactors, ([a, b]) => {
         const [x, y] = [toUint256(a), toUint256(b)];
-        expect(() => uint256Circuits.Uint256_mul(x, y)).toThrow(
+        expect(() => uint256Circuits.Uint256_strictMul(x, y)).toThrow(
           'Uint256: multiplication overflow',
         );
         expect(() =>
-          uint256Circuits.Uint256_verifyMul(x, y, toUint256((a * b) % M256)),
+          uint256Circuits.Uint256_verifyStrictMul(
+            x,
+            y,
+            toUint256((a * b) % M256),
+          ),
         ).toThrow('Uint256: invalid product');
       }),
       { numRuns: PURE_RUNS },
@@ -225,7 +231,7 @@ describe('Uint256 property: multiplication', () => {
       fc.property(fittingFactors, value, ([a, b], claim) => {
         fc.pre(claim !== a * b);
         expect(() =>
-          uint256Circuits.Uint256_verifyMul(
+          uint256Circuits.Uint256_verifyStrictMul(
             toUint256(a),
             toUint256(b),
             toUint256(claim),
@@ -245,7 +251,7 @@ describe('Uint256 property: multiplication', () => {
             continue;
           }
           expect(() =>
-            uint256Circuits.Uint256_verifyMul(
+            uint256Circuits.Uint256_verifyStrictMul(
               toUint256(a),
               toUint256(b),
               toUint256(lie),
@@ -276,11 +282,11 @@ describe('Uint256 property: multiplication', () => {
             [toUint256(x), toUint256(y)],
             [toUint256(y), toUint256(x)],
           ]) {
-            expect(() => uint256Circuits.Uint256_mul(a, b)).toThrow(
+            expect(() => uint256Circuits.Uint256_strictMul(a, b)).toThrow(
               'Uint256: multiplication overflow',
             );
             expect(() =>
-              uint256Circuits.Uint256_verifyMul(a, b, toUint256(claim)),
+              uint256Circuits.Uint256_verifyStrictMul(a, b, toUint256(claim)),
             ).toThrow('Uint256: invalid product');
             expect(() =>
               uint256Circuits.Uint256_verifyDivRem(
@@ -303,11 +309,11 @@ describe('Uint256 property: multiplication', () => {
           [toUint256(x), toUint256(y)],
           [toUint256(y), toUint256(x)],
         ]) {
-          expect(() => uint256Circuits.Uint256_mul(a, b)).toThrow(
+          expect(() => uint256Circuits.Uint256_strictMul(a, b)).toThrow(
             'Uint256: multiplication overflow',
           );
           expect(() =>
-            uint256Circuits.Uint256_verifyMul(a, b, toUint256(claim)),
+            uint256Circuits.Uint256_verifyStrictMul(a, b, toUint256(claim)),
           ).toThrow('Uint256: invalid product');
         }
       }),
@@ -583,10 +589,17 @@ describe('Uint256 property: impure wrappers', () => {
   it('should multiply and verify through the wrappers a live run proves', async () => {
     await fc.assert(
       fc.asyncProperty(fittingFactors, async ([a, b]) => {
-        const product = await uint256Simulator.mul(toUint256(a), toUint256(b));
+        const product = await uint256Simulator.strictMul(
+          toUint256(a),
+          toUint256(b),
+        );
         expect(fromUint256(product)).toBe(a * b);
         expect(
-          await uint256Simulator.verifyMul(toUint256(a), toUint256(b), product),
+          await uint256Simulator.verifyStrictMul(
+            toUint256(a),
+            toUint256(b),
+            product,
+          ),
         ).toStrictEqual([]);
       }),
       { numRuns: PROPERTY_RUNS },

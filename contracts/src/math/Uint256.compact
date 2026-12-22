@@ -15,10 +15,10 @@ pragma language_version >= 0.28.0;
  * product, the square root, `into` on a `Field`, `toLeBytes32` and
  * `toBeBytes32` come in two forms:
  *
- * - `mul`, `sqrt`, `into(f)`, `toLeBytes32`, `toBeBytes32`: the circuit
- *   works the answer out. No extra argument, 6 to 28 times the rows of the
- *   matching check.
- * - `verifyMul`, `verifyDivRem`, `verifySqrt`, `verifyFromField`,
+ * - `strictMul`, `sqrt`, `into(f)`, `toLeBytes32`, `toBeBytes32`: the
+ *   circuit works the answer out. No extra argument, 6 to 28 times the rows
+ *   of the matching check.
+ * - `verifyStrictMul`, `verifyDivRem`, `verifySqrt`, `verifyFromField`,
  *   `verifyLeBytes32`, `verifyBeBytes32`: the caller passes the answer and the
  *   circuit checks it. The caller computes the answer off-chain and passes it
  *   as a circuit argument or reads it from a witness it declares.
@@ -78,7 +78,7 @@ pragma language_version >= 0.28.0;
  *   fails as an invalid product, or as an invalid quotient when it and the
  *   divisor are both at or above `2^128`; a wrong square in `verifySqrt`
  *   fails as an invalid product.
- * - `add`, `sub` and `mul` fail on overflow or underflow with the
+ * - `add`, `sub` and `strictMul` fail on overflow or underflow with the
  *   module's own message.
  * - `toField` fails at or above the field modulus; `sqrt`, `into`,
  *   `toLeBytes32`, `toBeBytes32`, `fromLeBytes32` and `fromBeBytes32` cannot
@@ -105,7 +105,7 @@ pragma language_version >= 0.28.0;
  * - lt(a, b), lte(a, b), gt(a, b), gte(a, b): comparisons.
  * - min(a, b), max(a, b): the smaller and the larger operand.
  * - add(a, b), sub(a, b): checked addition and subtraction.
- * - mul(a, b), verifyMul(a, b, product): the product of two `Uint256`, failing above `2^256 - 1`.
+ * - strictMul(a, b), verifyStrictMul(a, b, product): the product of two `Uint256`, failing above `2^256 - 1`.
  * - verifyDivRem(a, b, result): the quotient and remainder of `a / b`.
  * - sqrt(n), verifySqrt(n, root, square): the floor of the square root of `n`.
  * - into(x): a `Uint` of up to 128 bits as a `Uint256`.
@@ -305,7 +305,7 @@ module Uint256 {
    * @param {Uint256} b - The second factor.
    * @returns {Uint256} The product.
    */
-  export pure circuit mul(a: Uint256, b: Uint256): Uint256 {
+  export pure circuit strictMul(a: Uint256, b: Uint256): Uint256 {
     assert(a.high == 0 || b.high == 0, "Uint256: multiplication overflow");
     const aIsLimb = a.high == 0;
     const limb = aIsLimb ? a.low : b.low;
@@ -321,7 +321,7 @@ module Uint256 {
   /**
    * @description Fails unless `product == a * b`.
    *
-   * @dev Same split as `mul`: one factor must fit a limb, and the
+   * @dev Same split as `strictMul`: one factor must fit a limb, and the
    * product is checked as a cross term plus `Uint128`'s `verifyMul`.
    *
    * @constraints k=10, rows=555
@@ -335,7 +335,7 @@ module Uint256 {
    * @param {Uint256} b - The second factor.
    * @param {Uint256} product - The claimed product.
    */
-  export pure circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
+  export pure circuit verifyStrictMul(a: Uint256, b: Uint256, product: Uint256): [] {
     assert(a.high == 0 || b.high == 0, "Uint256: invalid product");
     const aIsLimb = a.high == 0;
     verifyMulLimb(aIsLimb ? a.low : b.low, aIsLimb ? b : a, product);
@@ -366,7 +366,7 @@ module Uint256 {
    *
    * @dev `remainder < b` and `remainder <= a` bound the remainder, and
    * `quotient * b == a - remainder` then fixes the quotient. The product is
-   * checked as in `verifyMul`, so a wrong quotient fails as an invalid
+   * checked as in `verifyStrictMul`, so a wrong quotient fails as an invalid
    * product, or as an invalid quotient when it and `b` are both at or
    * above `2^128`.
    *
