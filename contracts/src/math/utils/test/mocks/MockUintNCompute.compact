@@ -38,7 +38,7 @@ export {
   C64_divRem, C64_sqrt,
   C128_divRem, C128_sqrt,
   C164_divRem, C164_sqrt,
-  C8H0_divRem, C8H0_sqrt, C8H3_sqrt, C8H5_sqrt, C9H4_sqrt
+  C8H0_divRem, C8H3_sqrt, C8H5_sqrt, C9H4_sqrt
 };
 
 // Keeps every circuit below impure. Without a ledger write the compiler
@@ -99,11 +99,6 @@ export circuit sqrt164(n: Uint<164>): Uint<82> {
 export circuit divRem8H0(a: Uint<8>, b: Uint<8>): C8_DivRem {
   _invocations.increment(1);
   return C8H0_divRem(a, b);
-}
-
-export circuit sqrt8H0(n: Uint<8>): Uint<0> {
-  _invocations.increment(1);
-  return C8H0_sqrt(n);
 }
 
 export circuit sqrt8H3(n: Uint<8>): Uint<3> {

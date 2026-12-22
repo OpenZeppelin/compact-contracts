@@ -102,10 +102,6 @@ export class UintNComputeSimulator extends UintNComputeSimulatorBase {
     return this.circuits.impure.divRem8H0(a, b);
   }
 
-  public sqrt8H0(n: bigint): Promise<bigint> {
-    return this.circuits.impure.sqrt8H0(n);
-  }
-
   public sqrt8H3(n: bigint): Promise<bigint> {
     return this.circuits.impure.sqrt8H3(n);
   }

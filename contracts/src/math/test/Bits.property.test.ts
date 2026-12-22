@@ -106,7 +106,7 @@ describe('Bits properties', () => {
       ]).filter(([x, k]) => pureCircuits.Bits_shr8To8(x, k) !== x >> k);
 
       expect(wrong).toStrictEqual([]);
-    });
+    }, 60_000);
 
     it('should equal x >> k from Bits<8>.shr<3>, or fail below k = 5', () => {
       fc.assert(

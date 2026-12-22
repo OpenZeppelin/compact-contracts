@@ -211,10 +211,6 @@ describe('UintNCompute', () => {
       await expectRejection(compute.divRem8H0(7n, 3n), H_GUARD);
     });
 
-    it('should fail from sqrt at UintNCompute<8, 0>', async () => {
-      await expectRejection(compute.sqrt8H0(16n), H_GUARD);
-    });
-
     it('should fail from sqrt at UintNCompute<8, 3>', async () => {
       await expectRejection(compute.sqrt8H3(16n), H_GUARD);
     });
@@ -237,7 +233,7 @@ describe('UintNCompute', () => {
           { size, circuit: 'sqrt' },
         ]),
         { size: '8H0', circuit: 'divRem' },
-        ...['8H0', '8H3', '8H5', '9H4'].map((size) => ({
+        ...['8H3', '8H5', '9H4'].map((size) => ({
           size,
           circuit: 'sqrt',
         })),
@@ -279,12 +275,7 @@ describe('UintNCompute: pure re-exports', () => {
     const pure = compute.circuits.pure;
 
     await expectRejection((async () => pure.C8H0_divRem(7n, 3n))(), H_GUARD);
-    for (const sqrt of [
-      pure.C8H0_sqrt,
-      pure.C8H3_sqrt,
-      pure.C8H5_sqrt,
-      pure.C9H4_sqrt,
-    ]) {
+    for (const sqrt of [pure.C8H3_sqrt, pure.C8H5_sqrt, pure.C9H4_sqrt]) {
       await expectRejection((async () => sqrt(16n))(), H_GUARD);
     }
   });

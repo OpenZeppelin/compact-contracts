@@ -25,13 +25,15 @@ import "../../UintN"<247> prefix U247_;
 import "../../UintN"<248> prefix U248_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
-export { U0_MODULUS, U0_MAX, U0_wrappingAdd, U0_wrappingSub, U0_min, U0_max };
 export { U1_MODULUS, U1_MAX, U1_wrappingAdd, U1_wrappingSub, U1_min, U1_max };
 export { U7_MODULUS, U7_MAX, U7_wrappingAdd, U7_wrappingSub, U7_min, U7_max };
 export { U8_MODULUS, U8_MAX, U8_wrappingAdd, U8_wrappingSub, U8_min, U8_max };
 export { U64_MODULUS, U64_MAX, U64_wrappingAdd, U64_wrappingSub, U64_min, U64_max };
 export { U247_MODULUS, U247_MAX, U247_wrappingAdd, U247_wrappingSub, U247_min, U247_max };
 export { U248_MODULUS, U248_MAX, U248_wrappingAdd, U248_wrappingSub, U248_min, U248_max };
+// Last: coverage reports the copy exported first, and `Uint<0>` cannot take
+// both arms of `min` or `max`.
+export { U0_MODULUS, U0_MAX, U0_wrappingAdd, U0_wrappingSub, U0_min, U0_max };
 
 // `pow` is generic in W, so each specialization gets its own wrapper.
 // `U<N>_pow_<e>_<W>` fixes the exponent, `U<N>_powTo<W>` takes it at run time.

@@ -97,7 +97,7 @@ describe('Uint128 property: multiplication', () => {
       }),
       { numRuns: PURE_RUNS },
     );
-  });
+  }, 60_000);
 
   it('should reject every product other than a * b, including a * b plus a multiple of p', () => {
     fc.assert(

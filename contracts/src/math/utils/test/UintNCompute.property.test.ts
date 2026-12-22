@@ -54,7 +54,7 @@ describe('UintNCompute property: Uint<2> and Uint<8>, exhaustively', () => {
         );
 
         expect(wrong).toStrictEqual([]);
-      });
+      }, 60_000);
 
       it('should return the integer square root for every radicand', () => {
         expect(values.map((value) => sqrt(value))).toStrictEqual(

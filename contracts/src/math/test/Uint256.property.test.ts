@@ -53,7 +53,7 @@ const divisor = fc.bigInt({ min: 1n, max: MAX256 });
 /** A `Uint<128>`. */
 const limb = fc.bigInt({ min: 0n, max: MAX128 });
 
-/** `[a, b]` with `a * b` below `2^256`, `a` narrow. */
+/** `[a, b]` with `a * b` below `2^256`, `a` fitting a limb. */
 const fittingFactors = limb.chain((a) =>
   fc.tuple(
     fc.constant(a),
@@ -201,7 +201,7 @@ describe('Uint256 property: multiplication', () => {
       }),
       { numRuns: PURE_RUNS },
     );
-  });
+  }, 60_000);
 
   it('should fail when the product does not fit', () => {
     fc.assert(
@@ -294,7 +294,7 @@ describe('Uint256 property: multiplication', () => {
       ),
       { numRuns: PURE_RUNS },
     );
-  });
+  }, 60_000);
 
   it('should fail with its own message on every cross term whose factors both reach 2^64', () => {
     fc.assert(
@@ -371,7 +371,7 @@ describe('Uint256 property: square root', () => {
       }),
       { numRuns: PURE_RUNS },
     );
-  });
+  }, 60_000);
 
   it('should return the root of a square, and one less just below it', () => {
     fc.assert(

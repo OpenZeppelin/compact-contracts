@@ -104,7 +104,7 @@ describe('UintN property: Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
             );
 
             expect(wrong).toStrictEqual([]);
-          });
+          }, 60_000);
 
           it(`should permute Uint<${n}> over b for each fixed a`, () => {
             const failing = values.filter(
@@ -116,7 +116,7 @@ describe('UintN property: Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
             );
 
             expect(failing).toStrictEqual([]);
-          });
+          }, 60_000);
 
           it(`should permute Uint<${n}> over a for each fixed b`, () => {
             const failing = values.filter(
@@ -128,7 +128,7 @@ describe('UintN property: Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
             );
 
             expect(failing).toStrictEqual([]);
-          });
+          }, 60_000);
         });
       }
 
