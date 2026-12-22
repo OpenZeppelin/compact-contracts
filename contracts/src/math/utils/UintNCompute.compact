@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/utils/UintNCompute.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module UintNCompute
+ * @description Division, remainder and square root on `Uint<N>`, worked out
+ * in the circuit. An internal helper that `Uint64` and `Uint128` share;
+ * contracts call those modules. Instantiate with the width and its half, e.g.
+ * `UintNCompute<64, 32>`. Every circuit is pure and the module declares no
+ * witness.
+ *
+ * @notice Caller duties:
+ * - The divisor is not zero. This module does not check it.
+ * - `H` is `N / 2`. Any other `H` does not compile, or fails on every call.
+ * - `N` is even and at most 164. A larger `N` does not compile.
+ *
+ * @dev No ledger state. Imports `Bits` for the powers of two.
+ *
+ * Supported Operations:
+ * - divRem(a, b): the quotient and remainder.
+ * - sqrt(n): the floor of the square root of `n`.
+ */
+module UintNCompute<#N, #H> {
+  import "../Bits"<N> prefix Bits_;
+
+  /**
+   * @description The quotient and remainder of a division:
+   * `quotient * divisor + remainder == dividend` with `remainder < divisor`.
+   */
+  export struct DivRem {
+    quotient: Uint<N>,
+    remainder: Uint<N>
+  }
+
+  /**
+   * @description The running state of a long division. `quotient` is a
+   * `Field` to skip a range check per bit.
+   */
+  struct DivState {
+    remainder: Uint<N>,
+    weight: Field,
+    quotient: Field
+  }
+
+  /**
+   * @description The running state of a square root.
+   */
+  struct SqrtState {
+    root: Uint<H>,
+    weight: Field
+  }
+
+  /**
+   * @description The quotient and remainder of `a / b`, one quotient bit at a
+   * time, most significant first. `b` must not be zero.
+   *
+   * @dev Each step subtracts `b * 2^i` when it fits. The top half of the
+   * quotient is zero unless `b` is below `2^H`, so one factor of `b * 2^i` is
+   * always below `2^H` and the product fits a `Uint<N + H>`.
+   *
+   * @constraints depends on N, measured through `Uint64` and `Uint128`:
+   * - UintNCompute<64, 32>: k=11, rows=1614
+   * - UintNCompute<128, 64>: k=12, rows=3911
+   *
+   * Requirements:
+   *
+   * - `H` is `N / 2`.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  export pure circuit divRem(a: Uint<N>, b: Uint<N>): DivRem {
+    assert(H + H == N, "UintNCompute: H must be N / 2");
+    const narrow = b <= ((Bits_exp2(H) - 1) as Uint<H>);
+    const start = DivState {
+      remainder: a,
+      weight: Bits_exp2(N) * Bits_HALF(),
+      quotient: 0 as Field
+    };
+    const top = divHalf<H, N>((narrow ? b : 0) as Uint<H>, start, narrow);
+    const end = divHalf<N, H>(b, top, true);
+    return DivRem { end.quotient as Uint<N>, end.remainder };
+  }
+
+  /**
+   * @description The next `H` bits of the quotient, all zero when `enabled`
+   * is false.
+   *
+   * @param {Uint<D>} b - The divisor.
+   * @param {DivState} state - The state before the bits. `state.weight` fits
+   * `Uint<W>`.
+   * @param {Boolean} enabled - Whether the bits may be set.
+   * @returns {DivState} The state after the bits.
+   */
+  pure circuit divHalf<#D, #W>(b: Uint<D>, state: DivState, enabled: Boolean): DivState {
+    return fold((step: DivState, _bit: Boolean): DivState => divStep<D, W>(b, step, enabled),
+                state,
+                default<Vector<H, Boolean>>);
+  }
+
+  /**
+   * @description One bit of the quotient: set when `b * weight` still fits
+   * in the remainder.
+   *
+   * @param {Uint<D>} b - The divisor.
+   * @param {DivState} state - The state before the bit.
+   * @param {Boolean} enabled - Whether the bit may be set.
+   * @returns {DivState} The state after the bit.
+   */
+  pure circuit divStep<#D, #W>(b: Uint<D>, state: DivState, enabled: Boolean): DivState {
+    const part = b * (state.weight as Uint<W>);
+    const fits = enabled && state.remainder >= part;
+    return DivState {
+      remainder: (fits ? state.remainder - part : state.remainder) as Uint<N>,
+      weight: state.weight * Bits_HALF(),
+      quotient: state.quotient * 2 + (fits ? 1 : 0) as Field
+    };
+  }
+
+  /**
+   * @description The floor of the square root of `n`, one bit at a time,
+   * most significant first.
+   *
+   * @constraints depends on N, measured through `Uint64` and `Uint128`:
+   * - UintNCompute<64, 32>: k=10, rows=861
+   * - UintNCompute<128, 64>: k=11, rows=1806
+   *
+   * Requirements:
+   *
+   * - `H` is `N / 2`.
+   *
+   * @param {Uint<N>} n - The radicand.
+   * @returns {Uint<H>} The largest `root` with `root * root <= n`.
+   */
+  export pure circuit sqrt(n: Uint<N>): Uint<H> {
+    assert(H + H == N, "UintNCompute: H must be N / 2");
+    return fold((state: SqrtState, _bit: Boolean): SqrtState => sqrtStep(n, state),
+                SqrtState { root: 0, weight: Bits_exp2(H) * Bits_HALF() },
+                default<Vector<H, Boolean>>).root;
+  }
+
+  /**
+   * @description One bit of the root: kept when the square still fits
+   * under `n`.
+   *
+   * @param {Uint<N>} n - The radicand.
+   * @param {SqrtState} state - The state before the bit.
+   * @returns {SqrtState} The state after the bit.
+   */
+  pure circuit sqrtStep(n: Uint<N>, state: SqrtState): SqrtState {
+    const candidate = state.root + (state.weight as Uint<H>);
+    return SqrtState {
+      root: candidate * candidate <= n ? (candidate as Uint<H>) : state.root,
+      weight: state.weight * Bits_HALF()
+    };
+  }
+}

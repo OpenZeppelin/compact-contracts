@@ -91,14 +91,4 @@ export class Uint64Simulator extends Uint64SimulatorBase {
   public verifySqrt(n: bigint, root: bigint): Promise<[]> {
     return this.circuits.impure.verifySqrt(n, root);
   }
-
-  /** @description `Uint64.min`. */
-  public min(a: bigint, b: bigint): Promise<bigint> {
-    return this.circuits.impure.min(a, b);
-  }
-
-  /** @description `Uint64.max`. */
-  public max(a: bigint, b: bigint): Promise<bigint> {
-    return this.circuits.impure.max(a, b);
-  }
 }

@@ -25,13 +25,87 @@ import "../../UintN"<247> prefix U247_;
 import "../../UintN"<248> prefix U248_;
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
-export { U0_MODULUS, U0_wrappingAdd, U0_wrappingSub };
-export { U1_MODULUS, U1_wrappingAdd, U1_wrappingSub };
-export { U7_MODULUS, U7_wrappingAdd, U7_wrappingSub };
-export { U8_MODULUS, U8_wrappingAdd, U8_wrappingSub };
-export { U64_MODULUS, U64_wrappingAdd, U64_wrappingSub };
-export { U247_MODULUS, U247_wrappingAdd, U247_wrappingSub };
-export { U248_MODULUS, U248_wrappingAdd, U248_wrappingSub };
+export { U0_MODULUS, U0_MAX, U0_wrappingAdd, U0_wrappingSub, U0_min, U0_max };
+export { U1_MODULUS, U1_MAX, U1_wrappingAdd, U1_wrappingSub, U1_min, U1_max };
+export { U7_MODULUS, U7_MAX, U7_wrappingAdd, U7_wrappingSub, U7_min, U7_max };
+export { U8_MODULUS, U8_MAX, U8_wrappingAdd, U8_wrappingSub, U8_min, U8_max };
+export { U64_MODULUS, U64_MAX, U64_wrappingAdd, U64_wrappingSub, U64_min, U64_max };
+export { U247_MODULUS, U247_MAX, U247_wrappingAdd, U247_wrappingSub, U247_min, U247_max };
+export { U248_MODULUS, U248_MAX, U248_wrappingAdd, U248_wrappingSub, U248_min, U248_max };
+
+// `pow` is generic in W, so each specialization gets its own wrapper.
+// `U<N>_pow_<e>_<W>` fixes the exponent, `U<N>_powTo<W>` takes it at run time.
+export pure circuit U0_pow_3_0(base: Uint<0>): Uint<0> {
+  return U0_pow<0>(base, 3);
+}
+
+export pure circuit U0_pow_0_1(base: Uint<0>): Uint<1> {
+  return U0_pow<1>(base, 0);
+}
+
+export pure circuit U1_pow_254_248(base: Uint<1>): Uint<248> {
+  return U1_pow<248>(base, 254);
+}
+
+export pure circuit U1_pow_255_248(base: Uint<1>): Uint<248> {
+  return U1_pow<248>(base, 255);
+}
+
+export pure circuit U7_pow_36_248(base: Uint<7>): Uint<248> {
+  return U7_pow<248>(base, 36);
+}
+
+export pure circuit U8_pow_0_8(base: Uint<8>): Uint<8> {
+  return U8_pow<8>(base, 0);
+}
+
+export pure circuit U8_pow_1_8(base: Uint<8>): Uint<8> {
+  return U8_pow<8>(base, 1);
+}
+
+export pure circuit U8_pow_2_16(base: Uint<8>): Uint<16> {
+  return U8_pow<16>(base, 2);
+}
+
+export pure circuit U8_pow_2_8(base: Uint<8>): Uint<8> {
+  return U8_pow<8>(base, 2);
+}
+
+export pure circuit U8_pow_31_248(base: Uint<8>): Uint<248> {
+  return U8_pow<248>(base, 31);
+}
+
+export pure circuit U8_pow_32_248(base: Uint<8>): Uint<248> {
+  return U8_pow<248>(base, 32);
+}
+
+export pure circuit U8_powTo248(base: Uint<8>, exponent: Uint<8>): Uint<248> {
+  return U8_pow<248>(base, exponent);
+}
+
+export pure circuit U64_pow_2_128(base: Uint<64>): Uint<128> {
+  return U64_pow<128>(base, 2);
+}
+
+export pure circuit U64_pow_3_192(base: Uint<64>): Uint<192> {
+  return U64_pow<192>(base, 3);
+}
+
+export pure circuit U64_pow_3_100(base: Uint<64>): Uint<100> {
+  return U64_pow<100>(base, 3);
+}
+
+export pure circuit U64_pow_4_248(base: Uint<64>): Uint<248> {
+  return U64_pow<248>(base, 4);
+}
+
+export pure circuit U64_powTo128(base: Uint<64>, exponent: Uint<8>): Uint<128> {
+  return U64_pow<128>(base, exponent);
+}
+
+export pure circuit U248_pow_1_248(base: Uint<248>): Uint<248> {
+  return U248_pow<248>(base, 1);
+}
 
 // Keeps every circuit below impure. Without a ledger write the compiler
 // promotes them to pure, and the artifact ships without ZKIR or proving keys,
@@ -47,6 +121,11 @@ export circuit MODULUS0(): Field {
   return U0_MODULUS();
 }
 
+export circuit MAX_0(): Uint<0> {
+  _invocations.increment(1);
+  return U0_MAX();
+}
+
 export circuit wrappingAdd0(a: Uint<0>, b: Uint<0>): Uint<0> {
   _invocations.increment(1);
   return U0_wrappingAdd(a, b);
@@ -57,6 +136,26 @@ export circuit wrappingSub0(a: Uint<0>, b: Uint<0>): Uint<0> {
   return U0_wrappingSub(a, b);
 }
 
+export circuit min0(a: Uint<0>, b: Uint<0>): Uint<0> {
+  _invocations.increment(1);
+  return U0_min(a, b);
+}
+
+export circuit max0(a: Uint<0>, b: Uint<0>): Uint<0> {
+  _invocations.increment(1);
+  return U0_max(a, b);
+}
+
+export circuit pow0_3_0(base: Uint<0>): Uint<0> {
+  _invocations.increment(1);
+  return U0_pow<0>(base, 3);
+}
+
+export circuit pow0_0_1(base: Uint<0>): Uint<1> {
+  _invocations.increment(1);
+  return U0_pow<1>(base, 0);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 1
 ////////////////////////////////////////////////////////////////
@@ -64,6 +163,11 @@ export circuit wrappingSub0(a: Uint<0>, b: Uint<0>): Uint<0> {
 export circuit MODULUS1(): Field {
   _invocations.increment(1);
   return U1_MODULUS();
+}
+
+export circuit MAX_1(): Uint<1> {
+  _invocations.increment(1);
+  return U1_MAX();
 }
 
 export circuit wrappingAdd1(a: Uint<1>, b: Uint<1>): Uint<1> {
@@ -76,6 +180,26 @@ export circuit wrappingSub1(a: Uint<1>, b: Uint<1>): Uint<1> {
   return U1_wrappingSub(a, b);
 }
 
+export circuit min1(a: Uint<1>, b: Uint<1>): Uint<1> {
+  _invocations.increment(1);
+  return U1_min(a, b);
+}
+
+export circuit max1(a: Uint<1>, b: Uint<1>): Uint<1> {
+  _invocations.increment(1);
+  return U1_max(a, b);
+}
+
+export circuit pow1_254_248(base: Uint<1>): Uint<248> {
+  _invocations.increment(1);
+  return U1_pow<248>(base, 254);
+}
+
+export circuit pow1_255_248(base: Uint<1>): Uint<248> {
+  _invocations.increment(1);
+  return U1_pow<248>(base, 255);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 7
 ////////////////////////////////////////////////////////////////
@@ -83,6 +207,11 @@ export circuit wrappingSub1(a: Uint<1>, b: Uint<1>): Uint<1> {
 export circuit MODULUS7(): Field {
   _invocations.increment(1);
   return U7_MODULUS();
+}
+
+export circuit MAX_7(): Uint<7> {
+  _invocations.increment(1);
+  return U7_MAX();
 }
 
 export circuit wrappingAdd7(a: Uint<7>, b: Uint<7>): Uint<7> {
@@ -95,6 +224,21 @@ export circuit wrappingSub7(a: Uint<7>, b: Uint<7>): Uint<7> {
   return U7_wrappingSub(a, b);
 }
 
+export circuit min7(a: Uint<7>, b: Uint<7>): Uint<7> {
+  _invocations.increment(1);
+  return U7_min(a, b);
+}
+
+export circuit max7(a: Uint<7>, b: Uint<7>): Uint<7> {
+  _invocations.increment(1);
+  return U7_max(a, b);
+}
+
+export circuit pow7_36_248(base: Uint<7>): Uint<248> {
+  _invocations.increment(1);
+  return U7_pow<248>(base, 36);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 8
 ////////////////////////////////////////////////////////////////
@@ -102,6 +246,11 @@ export circuit wrappingSub7(a: Uint<7>, b: Uint<7>): Uint<7> {
 export circuit MODULUS8(): Field {
   _invocations.increment(1);
   return U8_MODULUS();
+}
+
+export circuit MAX_8(): Uint<8> {
+  _invocations.increment(1);
+  return U8_MAX();
 }
 
 export circuit wrappingAdd8(a: Uint<8>, b: Uint<8>): Uint<8> {
@@ -114,6 +263,51 @@ export circuit wrappingSub8(a: Uint<8>, b: Uint<8>): Uint<8> {
   return U8_wrappingSub(a, b);
 }
 
+export circuit min8(a: Uint<8>, b: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_min(a, b);
+}
+
+export circuit max8(a: Uint<8>, b: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_max(a, b);
+}
+
+export circuit pow8_0_8(base: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_pow<8>(base, 0);
+}
+
+export circuit pow8_1_8(base: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_pow<8>(base, 1);
+}
+
+export circuit pow8_2_16(base: Uint<8>): Uint<16> {
+  _invocations.increment(1);
+  return U8_pow<16>(base, 2);
+}
+
+export circuit pow8_2_8(base: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_pow<8>(base, 2);
+}
+
+export circuit pow8_31_248(base: Uint<8>): Uint<248> {
+  _invocations.increment(1);
+  return U8_pow<248>(base, 31);
+}
+
+export circuit pow8_32_248(base: Uint<8>): Uint<248> {
+  _invocations.increment(1);
+  return U8_pow<248>(base, 32);
+}
+
+export circuit pow8To248(base: Uint<8>, exponent: Uint<8>): Uint<248> {
+  _invocations.increment(1);
+  return U8_pow<248>(base, exponent);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 64
 ////////////////////////////////////////////////////////////////
@@ -121,6 +315,11 @@ export circuit wrappingSub8(a: Uint<8>, b: Uint<8>): Uint<8> {
 export circuit MODULUS64(): Field {
   _invocations.increment(1);
   return U64_MODULUS();
+}
+
+export circuit MAX_64(): Uint<64> {
+  _invocations.increment(1);
+  return U64_MAX();
 }
 
 export circuit wrappingAdd64(a: Uint<64>, b: Uint<64>): Uint<64> {
@@ -133,6 +332,41 @@ export circuit wrappingSub64(a: Uint<64>, b: Uint<64>): Uint<64> {
   return U64_wrappingSub(a, b);
 }
 
+export circuit min64(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return U64_min(a, b);
+}
+
+export circuit max64(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return U64_max(a, b);
+}
+
+export circuit pow64_2_128(base: Uint<64>): Uint<128> {
+  _invocations.increment(1);
+  return U64_pow<128>(base, 2);
+}
+
+export circuit pow64_3_192(base: Uint<64>): Uint<192> {
+  _invocations.increment(1);
+  return U64_pow<192>(base, 3);
+}
+
+export circuit pow64_3_100(base: Uint<64>): Uint<100> {
+  _invocations.increment(1);
+  return U64_pow<100>(base, 3);
+}
+
+export circuit pow64_4_248(base: Uint<64>): Uint<248> {
+  _invocations.increment(1);
+  return U64_pow<248>(base, 4);
+}
+
+export circuit pow64To128(base: Uint<64>, exponent: Uint<8>): Uint<128> {
+  _invocations.increment(1);
+  return U64_pow<128>(base, exponent);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 247
 ////////////////////////////////////////////////////////////////
@@ -140,6 +374,11 @@ export circuit wrappingSub64(a: Uint<64>, b: Uint<64>): Uint<64> {
 export circuit MODULUS247(): Field {
   _invocations.increment(1);
   return U247_MODULUS();
+}
+
+export circuit MAX_247(): Uint<247> {
+  _invocations.increment(1);
+  return U247_MAX();
 }
 
 export circuit wrappingAdd247(a: Uint<247>, b: Uint<247>): Uint<247> {
@@ -152,6 +391,16 @@ export circuit wrappingSub247(a: Uint<247>, b: Uint<247>): Uint<247> {
   return U247_wrappingSub(a, b);
 }
 
+export circuit min247(a: Uint<247>, b: Uint<247>): Uint<247> {
+  _invocations.increment(1);
+  return U247_min(a, b);
+}
+
+export circuit max247(a: Uint<247>, b: Uint<247>): Uint<247> {
+  _invocations.increment(1);
+  return U247_max(a, b);
+}
+
 ////////////////////////////////////////////////////////////////
 // N = 248
 ////////////////////////////////////////////////////////////////
@@ -159,6 +408,11 @@ export circuit wrappingSub247(a: Uint<247>, b: Uint<247>): Uint<247> {
 export circuit MODULUS248(): Field {
   _invocations.increment(1);
   return U248_MODULUS();
+}
+
+export circuit MAX_248(): Uint<248> {
+  _invocations.increment(1);
+  return U248_MAX();
 }
 
 export circuit wrappingAdd248(a: Uint<248>, b: Uint<248>): Uint<248> {
@@ -169,4 +423,19 @@ export circuit wrappingAdd248(a: Uint<248>, b: Uint<248>): Uint<248> {
 export circuit wrappingSub248(a: Uint<248>, b: Uint<248>): Uint<248> {
   _invocations.increment(1);
   return U248_wrappingSub(a, b);
+}
+
+export circuit min248(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_min(a, b);
+}
+
+export circuit max248(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_max(a, b);
+}
+
+export circuit pow248_1_248(base: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_pow<248>(base, 1);
 }

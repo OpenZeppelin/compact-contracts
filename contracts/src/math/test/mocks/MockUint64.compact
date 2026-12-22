@@ -15,7 +15,7 @@ import "../../Uint64" prefix Uint64_;
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
   Uint64_divRem, Uint64_verifyDivRem, Uint64_div, Uint64_verifyDiv, Uint64_rem,
-  Uint64_sqrt, Uint64_verifySqrt, Uint64_min, Uint64_max
+  Uint64_sqrt, Uint64_verifySqrt
 };
 
 // Keeps every circuit below impure. Without a ledger write the compiler
@@ -56,14 +56,4 @@ export circuit sqrt(n: Uint<64>): Uint<32> {
 export circuit verifySqrt(n: Uint<64>, root: Uint<32>): [] {
   _invocations.increment(1);
   Uint64_verifySqrt(n, root);
-}
-
-export circuit min(a: Uint<64>, b: Uint<64>): Uint<64> {
-  _invocations.increment(1);
-  return Uint64_min(a, b);
-}
-
-export circuit max(a: Uint<64>, b: Uint<64>): Uint<64> {
-  _invocations.increment(1);
-  return Uint64_max(a, b);
 }

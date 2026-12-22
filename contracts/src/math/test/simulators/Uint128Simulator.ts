@@ -4,8 +4,12 @@ import {
 } from '@openzeppelin/compact-simulator';
 import {
   ledger,
+  type Maybe,
   Contract as MockUint128,
+  type PureCircuits,
 } from '../../../../artifacts/math/test/mocks/MockUint128/contract/index.js';
+
+export type { Maybe };
 
 // The Uint128 module is stateless and declares no witnesses, so the private
 // state and witness set are both empty.
@@ -15,15 +19,12 @@ export const Uint128Witnesses = () => ({});
 
 /** `Uint128.Limbs` as the bindings pass it. */
 export type Limbs = {
-  lo: bigint;
-  hi: bigint;
+  low: bigint;
+  high: bigint;
 };
 
-/** `Uint128.Uint256` as the bindings pass it. */
-export type Uint256 = {
-  lo: bigint;
-  hi: bigint;
-};
+/** `Uint128.Uint256` as the bindings pass it: `high * 2^128 + low`. */
+export type Uint256 = ReturnType<PureCircuits['Uint128_mul']>;
 
 /** `Uint128.DivRem` as the bindings pass it. */
 export type DivRem = {
@@ -70,16 +71,6 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return super.create([], options) as Promise<Uint128Simulator>;
   }
 
-  /** @description `Uint128.toLimbs`. */
-  public toLimbs(x: bigint): Promise<Limbs> {
-    return this.circuits.impure.toLimbs(x);
-  }
-
-  /** @description `Uint128.verifyLimbs`. */
-  public verifyLimbs(x: bigint, limbs: Limbs): Promise<[]> {
-    return this.circuits.impure.verifyLimbs(x, limbs);
-  }
-
   /** @description `Uint128.mul`. */
   public mul(a: bigint, b: bigint): Promise<Uint256> {
     return this.circuits.impure.mul(a, b);
@@ -90,9 +81,14 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return this.circuits.impure.verifyMul(a, b, product);
   }
 
-  /** @description `Uint128.mulChecked`. */
-  public mulChecked(a: bigint, b: bigint): Promise<bigint> {
-    return this.circuits.impure.mulChecked(a, b);
+  /** @description `Uint128.strictMul`. */
+  public strictMul(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.strictMul(a, b);
+  }
+
+  /** @description `Uint128.tryMul`. */
+  public tryMul(a: bigint, b: bigint): Promise<Maybe<bigint>> {
+    return this.circuits.impure.tryMul(a, b);
   }
 
   /** @description `Uint128.divRem`. */
@@ -130,13 +126,13 @@ export class Uint128Simulator extends Uint128SimulatorBase {
     return this.circuits.impure.verifySqrt(n, root);
   }
 
-  /** @description `Uint128.min`. */
-  public min(a: bigint, b: bigint): Promise<bigint> {
-    return this.circuits.impure.min(a, b);
+  /** @description `Uint128.toLimbs`. */
+  public toLimbs(x: bigint): Promise<Limbs> {
+    return this.circuits.impure.toLimbs(x);
   }
 
-  /** @description `Uint128.max`. */
-  public max(a: bigint, b: bigint): Promise<bigint> {
-    return this.circuits.impure.max(a, b);
+  /** @description `Uint128.verifyLimbs`. */
+  public verifyLimbs(x: bigint, limbs: Limbs): Promise<[]> {
+    return this.circuits.impure.verifyLimbs(x, limbs);
   }
 }

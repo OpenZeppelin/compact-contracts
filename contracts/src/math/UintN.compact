@@ -5,9 +5,9 @@ pragma language_version >= 0.28.0;
 
 /**
  * @module UintN
- * @description Wrapping arithmetic on `Uint<N>` for any width `N`: results
- * are reduced modulo `2^N`, and no input fails. Instantiate with a width, e.g.
- * `UintN<64>`, `UintN<248>`.
+ * @description Wrapping arithmetic, `min`, `max` and `pow` on `Uint<N>` for
+ * any width `N`. Wrapping results are reduced modulo `2^N`, and only `pow`
+ * can fail. Instantiate with a width, e.g. `UintN<64>`, `UintN<248>`.
  *
  * @dev Names and semantics follow Rust's `wrapping_add` and `wrapping_sub`.
  * The `Field` shape follows Noir's `WrappingAdd` and `WrappingSub`, with
@@ -19,12 +19,24 @@ pragma language_version >= 0.28.0;
  * @dev The `Field` arithmetic is exact while `a + b` stays below the field
  * modulus, which holds for `N <= 253` and so for every width `Uint<N>` admits.
  *
+ * @dev Every circuit must compile and hold at every width from 0 to 248: the
+ * compiler checks the whole module at each width it is imported with.
+ * Operations valid only below some width (fixed-width products, division,
+ * square root) belong in the per-width modules such as `Uint64`.
+ *
+ * @dev Imports `Bits` for `exp2`.
+ *
  * Supported Operations:
  * - MODULUS(): `2^N` as a `Field`.
+ * - MAX(): `2^N - 1`, the largest `Uint<N>`.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
  * - wrappingAdd(a, b): `(a + b) mod 2^N`.
  * - wrappingSub(a, b): `(a - b) mod 2^N`.
+ * - pow<W>(base, exponent): `base^exponent` as a `Uint<W>`.
  */
 module UintN<#N> {
+  import "./Bits"<N> prefix Bits_;
+
   /**
    * @description `2^N` as a `Field`: the modulus of every circuit in this
    * module.
@@ -34,9 +46,50 @@ module UintN<#N> {
    * @returns {Field} `2^N`.
    */
   export pure circuit MODULUS(): Field {
-    return fold((acc: Field, _bit: Boolean): Field => acc * 2,
-                1 as Field,
-                default<Vector<N, Boolean>>);
+    return Bits_exp2(N);
+  }
+
+  /**
+   * @description The largest `Uint<N>`.
+   *
+   * @constraints k=6, rows=31 (any N)
+   *
+   * @returns {Uint<N>} `2^N - 1`.
+   */
+  export pure circuit MAX(): Uint<N> {
+    return (MODULUS() - 1) as Uint<N>;
+  }
+
+  /**
+   * @description The smaller of `a` and `b`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=9, rows=68
+   * - UintN<64>: k=9, rows=99
+   * - UintN<248>: k=9, rows=209
+   *
+   * @param {Uint<N>} a - The first operand.
+   * @param {Uint<N>} b - The second operand.
+   * @returns {Uint<N>} `a` when `a < b`, else `b`.
+   */
+  export pure circuit min(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return a < b ? a : b;
+  }
+
+  /**
+   * @description The larger of `a` and `b`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=9, rows=68
+   * - UintN<64>: k=9, rows=99
+   * - UintN<248>: k=9, rows=209
+   *
+   * @param {Uint<N>} a - The first operand.
+   * @param {Uint<N>} b - The second operand.
+   * @returns {Uint<N>} `b` when `a < b`, else `a`.
+   */
+  export pure circuit max(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return a < b ? b : a;
   }
 
   /**
@@ -77,5 +130,36 @@ module UintN<#N> {
   export pure circuit wrappingSub(a: Uint<N>, b: Uint<N>): Uint<N> {
     const diff = (a as Field) - (b as Field);
     return (a < b ? diff + MODULUS() : diff) as Uint<N>;
+  }
+
+  /**
+   * @description `base` raised to `exponent`, as a `Uint<W>`. Fails when the
+   * result exceeds `Uint<W>`, so a `W` below `exponent * N` makes it a checked
+   * power. Fails on every call when `exponent * N > 254`.
+   *
+   * @dev Pass `exponent` as a literal: the unused steps then cost no rows. The
+   * product is taken in `Field`, which is exact only while
+   * `exponent * N <= 254`. Chained `*` costs fewer rows for a small exponent.
+   *
+   * @constraints depends on N, W and the exponent:
+   * - UintN<8>, pow<16>(base, 2): k=7, rows=60
+   * - UintN<64>, pow<192>(base, 3): k=7, rows=119
+   * - UintN<8>, pow<248>(base, 31): k=8, rows=147
+   * - UintN<8>, pow<248>(base, exponent), `exponent` at run time: k=12, rows=2415
+   *
+   * Requirements:
+   *
+   * - `exponent * N` is at most 254.
+   *
+   * @param {Uint<N>} base - The base.
+   * @param {Uint<8>} exponent - The exponent.
+   * @returns {Uint<W>} `base^exponent`.
+   */
+  export pure circuit pow<#W>(base: Uint<N>, exponent: Uint<8>): Uint<W> {
+    assert(N * exponent <= 254, "UintN: exponent * N must be at most 254");
+    return fold((acc: [Field, Uint<8>], _slot: Boolean): [Field, Uint<8>] =>
+                  [acc[1] < exponent ? acc[0] * (base as Field) : acc[0], (acc[1] + 1) as Uint<8>],
+                [1 as Field, 0],
+                default<Vector<254, Boolean>>)[0] as Uint<W>;
   }
 }

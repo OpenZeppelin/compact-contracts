@@ -12,34 +12,30 @@ import { DivRem, Uint256 } from "../../Uint256";
 
 import "../../Uint256" prefix Uint256_;
 
+export { Uint256 };
+
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
-  Uint256_fromUint128, Uint256_isZero, Uint256_eq, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte,
-  Uint256_min, Uint256_max, Uint256_add, Uint256_sub, Uint256_mulChecked, Uint256_verifyMulChecked,
-  Uint256_verifyDivRem, Uint256_verifySqrt,
-  Uint256_toField, Uint256_fromField, Uint256_verifyFromField,
-  Uint256_fromBytes, Uint256_toBytes, Uint256_verifyToBytes
+  Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte, Uint256_min, Uint256_max, Uint256_add,
+  Uint256_sub, Uint256_mul, Uint256_verifyMul, Uint256_verifyDivRem, Uint256_sqrt,
+  Uint256_verifySqrt, Uint256_verifyFromField, Uint256_toField, Uint256_toLeBytes32,
+  Uint256_verifyLeBytes32, Uint256_toBeBytes32, Uint256_verifyBeBytes32,
+  Uint256_fromLeBytes32, Uint256_fromBeBytes32
 };
+
+// `into` is overloaded, and an overloaded name cannot be exported to TypeScript.
+export pure circuit Uint256_intoFromUint128(x: Uint<128>): Uint256 {
+  return Uint256_into(x);
+}
+
+export pure circuit Uint256_intoFromField(f: Field): Uint256 {
+  return Uint256_into(f);
+}
 
 // Keeps every circuit below impure. Without a ledger write the compiler
 // promotes them to pure, and the artifact ships without ZKIR or proving keys,
 // leaving the circuits evaluated but never proven.
 ledger _invocations: Counter;
-
-export circuit fromUint128(x: Uint<128>): Uint256 {
-  _invocations.increment(1);
-  return Uint256_fromUint128(x);
-}
-
-export circuit isZero(x: Uint256): Boolean {
-  _invocations.increment(1);
-  return Uint256_isZero(x);
-}
-
-export circuit eq(a: Uint256, b: Uint256): Boolean {
-  _invocations.increment(1);
-  return Uint256_eq(a, b);
-}
 
 export circuit lt(a: Uint256, b: Uint256): Boolean {
   _invocations.increment(1);
@@ -81,14 +77,14 @@ export circuit sub(a: Uint256, b: Uint256): Uint256 {
   return Uint256_sub(a, b);
 }
 
-export circuit mulChecked(a: Uint256, b: Uint256): Uint256 {
+export circuit mul(a: Uint256, b: Uint256): Uint256 {
   _invocations.increment(1);
-  return Uint256_mulChecked(a, b);
+  return Uint256_mul(a, b);
 }
 
-export circuit verifyMulChecked(a: Uint256, b: Uint256, product: Uint256): [] {
+export circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
   _invocations.increment(1);
-  Uint256_verifyMulChecked(a, b, product);
+  Uint256_verifyMul(a, b, product);
 }
 
 export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
@@ -96,19 +92,24 @@ export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {
   Uint256_verifyDivRem(a, b, result);
 }
 
+export circuit sqrt(n: Uint256): Uint<128> {
+  _invocations.increment(1);
+  return Uint256_sqrt(n);
+}
+
 export circuit verifySqrt(n: Uint256, root: Uint<128>, square: Uint256): [] {
   _invocations.increment(1);
   Uint256_verifySqrt(n, root, square);
 }
 
-export circuit toField(x: Uint256): Field {
+export circuit intoFromUint128(x: Uint<128>): Uint256 {
   _invocations.increment(1);
-  return Uint256_toField(x);
+  return Uint256_into(x);
 }
 
-export circuit fromField(f: Field): Uint256 {
+export circuit intoFromField(f: Field): Uint256 {
   _invocations.increment(1);
-  return Uint256_fromField(f);
+  return Uint256_into(f);
 }
 
 export circuit verifyFromField(f: Field, x: Uint256): [] {
@@ -116,17 +117,37 @@ export circuit verifyFromField(f: Field, x: Uint256): [] {
   Uint256_verifyFromField(f, x);
 }
 
-export circuit fromBytes(bytes: Bytes<32>): Uint256 {
+export circuit toField(x: Uint256): Field {
   _invocations.increment(1);
-  return Uint256_fromBytes(bytes);
+  return Uint256_toField(x);
 }
 
-export circuit toBytes(x: Uint256): Bytes<32> {
+export circuit toLeBytes32(value: Uint256): Bytes<32> {
   _invocations.increment(1);
-  return Uint256_toBytes(x);
+  return Uint256_toLeBytes32(value);
 }
 
-export circuit verifyToBytes(x: Uint256, bytes: Bytes<32>): [] {
+export circuit verifyLeBytes32(x: Uint256, bytes: Bytes<32>): [] {
   _invocations.increment(1);
-  Uint256_verifyToBytes(x, bytes);
+  Uint256_verifyLeBytes32(x, bytes);
+}
+
+export circuit toBeBytes32(value: Uint256): Bytes<32> {
+  _invocations.increment(1);
+  return Uint256_toBeBytes32(value);
+}
+
+export circuit verifyBeBytes32(x: Uint256, bytes: Vector<32, Uint<8>>): [] {
+  _invocations.increment(1);
+  Uint256_verifyBeBytes32(x, bytes);
+}
+
+export circuit fromLeBytes32(bytes: Bytes<32>): Uint256 {
+  _invocations.increment(1);
+  return Uint256_fromLeBytes32(bytes);
+}
+
+export circuit fromBeBytes32(bytes: Bytes<32>): Uint256 {
+  _invocations.increment(1);
+  return Uint256_fromBeBytes32(bytes);
 }
