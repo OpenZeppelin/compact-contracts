@@ -25,14 +25,13 @@ import { configDefaults, defineConfig } from 'vitest/config';
  */
 
 const NODE = { globals: true, environment: 'node' as const };
-const ARCHIVE_EXCLUDE = [...configDefaults.exclude, 'src/archive/**'];
 
 // `unit-live` additionally drops the `test/witnesses/**` specs: they build a
 // fabricated `WitnessContext` and assert on the private-state / `wit_*`
 // helpers directly — no simulator, no deploy, no backend surface — so
 // `MIDNIGHT_BACKEND=live` changes nothing about them. Running them on the node
 // would only burn a worker slot; the dry `unit` project still covers them.
-const LIVE_EXCLUDE = [...ARCHIVE_EXCLUDE, 'src/**/test/witnesses/**'];
+const LIVE_EXCLUDE = [...configDefaults.exclude, 'src/**/test/witnesses/**'];
 
 // Generous timeouts every live project shares (real proofs + on-chain finality
 // are slow). Split out from the sequential/parallel knobs below.
@@ -87,7 +86,6 @@ export default defineConfig({
       include: ['artifacts/**/contract/index.js', 'src/**/*.compact'],
       exclude: [
         ...(configDefaults.coverage?.exclude ?? []),
-        'src/archive/**',
         // Mocks, simulators and witnesses.
         'src/**/test/**',
       ],
@@ -131,7 +129,6 @@ export default defineConfig({
           ...NODE,
           name: 'unit',
           include: ['src/**/*.test.ts'],
-          exclude: ARCHIVE_EXCLUDE,
         },
       },
       {

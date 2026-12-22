@@ -37,9 +37,8 @@ covers each domain's internal layout and the mocks warning. Dependencies are the
 | `contracts/test/integration` | Contracts composed from several modules, for cross-module behaviour.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 The published package holds only the `.compact` sources, `package.json` and the README, without
-`archive/` or `Mock*` contracts (the `build` script in
-[`contracts/package.json`](contracts/package.json)). Consumers compile it with the compiler pinned
-in [`README.md`](README.md).
+`Mock*` contracts (the `build` script in [`contracts/package.json`](contracts/package.json)).
+Consumers compile it with the compiler pinned in [`README.md`](README.md).
 
 ## Core design principles
 
@@ -168,5 +167,4 @@ Test commands are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Runtime subgroup guarantee.** The Jubjub modules trust the runtime to keep points in the
   prime-order subgroup; `contracts/src/crypto/test/CurveRuntimeInvariants.test.ts` pins that.
 - **Not provided.** Production witnesses and seed generation (wallet duties); auditor keys, freeze
-  and seize for `ConfidentialFungibleToken`; multisig signer rotation; multi-owner `ZOwnablePK`;
-  `archive/ShieldedToken` (archived, not for use).
+  and seize for `ConfidentialFungibleToken`; multisig signer rotation; multi-owner `ZOwnablePK`.

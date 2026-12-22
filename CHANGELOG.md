@@ -11,18 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `math/Uint64`: `divRem`, `div`, `rem` and `sqrt` compute on `Uint<64>` in-circuit, and `verifyDivRem`, `verifyDiv` and `verifySqrt` check a result the caller computes off-chain, for fewer rows. (#1313)
 - Add `math/Uint128`: `toLimbs`, `mul`, `strictMul`, `tryMul`, `divRem`, `div`, `rem` and `sqrt` compute on `Uint<128>` in-circuit, `mul` returning the full product as a `Uint256`, `strictMul` failing above `Uint<128>` and `tryMul` returning `none` there; `verifyLimbs`, `verifyMul`, `verifyDivRem`, `verifyDiv` and `verifySqrt` check a result the caller supplies. (#1314)
-- Add arithmetic and `Field` conversions to `math/Uint256`: comparisons, `min`, `max`, checked `add`, `sub` and `mul`, `sqrt`, `toField`, `into`, which takes a `Uint<128>` or a `Field`, and `verifyMul`, `verifyDivRem`, `verifySqrt`, `verifyFromField`, `verifyLeBytes32` and `verifyBeBytes32`, which check a result the caller supplies. `fromLeBytes32` and `fromBeBytes32` read 32 bytes in either byte order, and `toBeBytes32` writes them big-endian. Division has no in-circuit form at this width. `math/Uint128` now declares the `Uint256` type and `math/Uint256` re-exports it, so existing imports compile unchanged. (#1323, #1324)
+- Add arithmetic and `Field` conversions to `math/Uint256`: comparisons, `min`, `max`, checked `add`, `sub` and `mul`, `sqrt`, `toField`, `into`, which takes a `Uint<128>` or a `Field`, and `verifyMul`, `verifyDivRem`, `verifySqrt`, `verifyFromField`, `verifyLeBytes32` and `verifyBeBytes32`, which check a result the caller supplies. `fromLeBytes32` and `fromBeBytes32` read 32 bytes in either byte order, and `toBeBytes32` writes them big-endian. Division has no in-circuit form at this width. (#1323, #1324)
 - Add `MAX`, `min` and `max` to `math/UintN<N>`: the largest `Uint<N>`, and the smaller and the larger of two `Uint<N>`, at any width.
 - Add `pow<W>(base, exponent)` to `math/UintN<N>`: `base^exponent` as a `Uint<W>`. It fails when the result exceeds `Uint<W>`, and on every call when `exponent * N > 254`.
 - Add `math/Bits<N>`: the pure `shr<R>(x, k)` is the logical right shift `x >> k` of a `Uint<N>`, returned as a `Uint<R>`, and fails on every call when `R` is below `N - k`. `exp2(k)` is `2^k` and `HALF()` is `1 / 2`, both as a `Field`.
+- Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
+- Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 
 ### Changed (breaking)
 
+- `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
+- `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
+- `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
 - Rename `toBytes32` in `math/Uint256` to `toLeBytes32`: the same circuit and result.
+
+### Changed
+
+- `math/Uint256` re-exports its `Uint256` type from `math/Uint128`, which declares it as the result of the full product, so the two modules share one type. A consumer imports it from either module as before. (#1314)
 
 ### Removed
 
+- The archived `ShieldedToken` module, its tests and the `compile:archive` script. It no longer compiled on Compact 0.36.0 (#1360)
 - **Breaking:** Remove `math/Bytes32`. Call `fromLeBytes32(bytes)` from `math/Uint256` instead: it returns the same result as `Bytes32.toUint256(bytes)`.
+
+### Fixed
+
+- `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
+- The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
+- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
