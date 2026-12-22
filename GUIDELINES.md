@@ -27,6 +27,21 @@ In some cases unit tests may be insufficient and complementary techniques should
 
 TypeScript code should be written in a consistent format enforced by the project's chosen formatting tool, [biomejs](https://biomejs.dev/).
 
+### Order inside a math module
+
+Declare the contents of a module under `contracts/src/math` in this order:
+
+1. Types: structs and re-exports.
+2. Constants, public or private: `MAX`, `FIELD_MODULUS`.
+3. Comparisons: `lt`, `lte`, `gt`, `gte`, `min`, `max`.
+4. Arithmetic: `add`, `sub`, `mul`, `divRem`, `div`, `rem`, `pow`, `sqrt`.
+5. Bit operations: `shr`, `exp2`.
+6. Conversions: `into`, `to...` and `from...`.
+
+Place a `verify...` circuit right after the circuit whose result it checks.
+Place a private helper right after the first circuit that calls it.
+List the "Supported Operations" of the module doc in the same order.
+
 ## Hashing and domain tags
 
 Hash preimages are fixed-width:

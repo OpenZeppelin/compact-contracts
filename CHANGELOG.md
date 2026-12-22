@@ -7,13 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add `math/Uint64`: `divRem`, `div`, `rem` and `sqrt` compute on `Uint<64>` in-circuit, and `verifyDivRem`, `verifyDiv` and `verifySqrt` check a result the caller computes off-chain, for fewer rows. (#1313)
+- Add `math/Uint128`: `toLimbs`, `mul`, `strictMul`, `tryMul`, `divRem`, `div`, `rem` and `sqrt` compute on `Uint<128>` in-circuit, `mul` returning the full product as a `Uint256`, `strictMul` failing above `Uint<128>` and `tryMul` returning `none` there; `verifyLimbs`, `verifyMul`, `verifyDivRem`, `verifyDiv` and `verifySqrt` check a result the caller supplies. (#1314)
+- Add arithmetic and `Field` conversions to `math/Uint256`: comparisons, `min`, `max`, checked `add`, `sub` and `mul`, `sqrt`, `toField`, `into`, which takes a `Uint<128>` or a `Field`, and `verifyMul`, `verifyDivRem`, `verifySqrt`, `verifyFromField`, `verifyLeBytes32` and `verifyBeBytes32`, which check a result the caller supplies. `fromLeBytes32` and `fromBeBytes32` read 32 bytes in either byte order, and `toBeBytes32` writes them big-endian. Division has no in-circuit form at this width. `math/Uint128` now declares the `Uint256` type and `math/Uint256` re-exports it, so existing imports compile unchanged. (#1323, #1324)
+- Add `MAX`, `min` and `max` to `math/UintN<N>`: the largest `Uint<N>`, and the smaller and the larger of two `Uint<N>`, at any width.
+- Add `pow<W>(base, exponent)` to `math/UintN<N>`: `base^exponent` as a `Uint<W>`. It fails when the result exceeds `Uint<W>`, and on every call when `exponent * N > 254`.
+- Add `math/Bits<N>`: the pure `shr<R>(x, k)` is the logical right shift `x >> k` of a `Uint<N>`, returned as a `Uint<R>`, and fails on every call when `R` is below `N - k`. `exp2(k)` is `2^k` and `HALF()` is `1 / 2`, both as a `Field`.
+
+### Changed (breaking)
+
+- Rename `toBytes32` in `math/Uint256` to `toLeBytes32`: the same circuit and result.
+
+### Removed
+
+- **Breaking:** Remove `math/Bytes32`. Call `fromLeBytes32(bytes)` from `math/Uint256` instead: it returns the same result as `Bytes32.toUint256(bytes)`.
+
 ## 0.5.0-alpha.3 (2026-12-07)
 
 ### Added
 
-- Add `math/Uint64`: every circuit is pure and the module declares no witness. `divRem`, `div`, `rem` and `sqrt` compute their result in-circuit; `verifyDivRem`, `verifyDiv` and `verifySqrt` take the result as an argument and check it (`Uint64: division by zero`, `Uint64: invalid remainder`, `Uint64: invalid quotient`, `Uint64: sqrt overestimate`, `Uint64: sqrt underestimate`); `min` and `max` select an operand. (#1313)
-- Add `math/Uint256`: the 256-bit unsigned integer as two `Uint<128>` limbs, re-exporting the `Uint256` type that `math/Uint128` declares, with every circuit pure and no witness. `fromUint128`, `isZero`, `eq`, `lt`, `lte`, `gt`, `gte`, `min` and `max`; checked `add`, `sub` and `mulChecked` (`Uint256: addition overflow`, `Uint256: subtraction underflow`, `Uint256: multiplication overflow`); `verifyMulChecked`, `verifyDivRem` and `verifySqrt` take the result as an argument and check it (`Uint256: invalid product`, `Uint256: division by zero`, `Uint256: invalid remainder`, `Uint256: invalid quotient`, `Uint256: sqrt overestimate`, `Uint256: sqrt underestimate`, or `Uint128: invalid product` when the full product of two limbs is wrong). Division and square root have no in-circuit form at this width. Conversions: `toField` (`Uint256: value exceeds field modulus`), `fromField` and `verifyFromField` (`Uint256: field limbs exceed modulus`, `Uint256: invalid field limbs`), and the little-endian `fromBytes`, `toBytes` and `verifyToBytes` (`Uint256: invalid bytes`). (#1323)
-- Add `math/Uint128`: every circuit is pure and the module declares no witness. `toLimbs`, `mul`, `divRem`, `div`, `rem` and `sqrt` compute their result in-circuit, `mul` returning the full product as a `Uint256`, the 256-bit type the module declares; `verifyLimbs`, `verifyMul`, `verifyDivRem`, `verifyDiv` and `verifySqrt` take the result as an argument and check it (`Uint128: invalid limbs`, `Uint128: invalid product`, `Uint128: division by zero`, `Uint128: invalid remainder`, `Uint128: invalid quotient`, `Uint128: sqrt overestimate`, `Uint128: sqrt underestimate`); `mulChecked` multiplies and fails on overflow (`Uint128: multiplication overflow`, or the compiler's cast error when one factor is below `2^64`); `min` and `max` select an operand. (#1314)
 - Add `identifier/Identifier`: the `Identifier` type (`Either<Bytes<32>, ContractAddress>`) and the `Caller` struct an authenticator produces, with the pure accessor `unpack`, which returns an identifier's kind (`IdentifierKind`) and the 32 bytes of its active arm as an `UnpackedIdentifier`. (#1243)
 - Add the `crypto/prf` modules: `Prf.evaluate<T, K>(input, key)` hashes an input under a secret key, and `PrfPseudonym.derivePseudonym<S>(domain, salt, secretKey)` derives a 32-byte pseudonym from a secret under a purpose tag and a salt. (#1243)
 - Add `crypto/authentication/AuthPrfPseudonym`. `authenticate(salt, secretKey)` authenticates by knowledge of a secret key and returns a `Caller`. A pure `deriveIdentifier(salt, secretKey)` computes the same account off-chain. The module declares no witness: the contract takes the key as a circuit argument or reads it from a witness it declares. (#1243, #1244)
