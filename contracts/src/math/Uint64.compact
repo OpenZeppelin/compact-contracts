@@ -100,6 +100,8 @@ module Uint64 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
@@ -142,6 +144,8 @@ module Uint64 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `quotient * b` is not above `a`.
+   * - `a - quotient * b` is below `b`.
    *
    * @param {Uint<64>} a - The dividend.
    * @param {Uint<64>} b - The divisor.
@@ -187,6 +191,11 @@ module Uint64 {
    * @description Fails unless `root` is the floor of the square root of `n`.
    *
    * @constraints k=9, rows=106
+   *
+   * Requirements:
+   *
+   * - `root * root` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`.
    *
    * @param {Uint<64>} n - The radicand.
    * @param {Uint<32>} root - The claimed root.

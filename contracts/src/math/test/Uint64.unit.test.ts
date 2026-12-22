@@ -356,6 +356,8 @@ describe('Uint64', () => {
       ]);
     });
 
+    // `proof` is pinned from the compiler's metadata, which marks these pure
+    // re-exports provable while emitting no ZKIR for them.
     it('should re-export every circuit pure and wrap each one provably', () => {
       const names = [
         'div',

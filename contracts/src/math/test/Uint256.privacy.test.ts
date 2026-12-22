@@ -220,11 +220,11 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
     expect(calls).toStrictEqual([
       [
-        'const cross = Uint128_tryMul(x, y.high);',
+        'const cross = Uint128_tryMul(limb, value.high);',
         'assert(cross.is_some, "Uint256: multiplication overflow");',
       ],
       [
-        'const cross = Uint128_tryMul(x, y.high);',
+        'const cross = Uint128_tryMul(limb, value.high);',
         'assert(cross.is_some, "Uint256: invalid product");',
       ],
     ]);
@@ -232,8 +232,8 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
   it('should leave every other product of two limbs to Uint128', () => {
     expect(linesMatching(/\bUint128_(mul|verifyMul|sqrt)\(/)).toStrictEqual([
-      'const lowProduct = Uint128_mul(x, y.low);',
-      'Uint128_verifyMul(x, y.low,',
+      'const lowProduct = Uint128_mul(limb, value.low);',
+      'Uint128_verifyMul(limb, value.low,',
       'const high = Uint128_sqrt(n.high);',
       'Uint128_verifyMul(root, root, square);',
     ]);

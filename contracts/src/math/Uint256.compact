@@ -290,9 +290,10 @@ module Uint256 {
    * @description `a * b`, failing when the product exceeds `2^256 - 1`.
    *
    * @dev A product below `2^256` has a factor below `2^128`, so one high
-   * limb is zero. With `x` the narrow factor and `y` the other,
-   * `x * y == x * y.low + x * y.high * 2^128`: the first term is `Uint128`'s
-   * full product, the second a cross term that must fit a limb.
+   * limb is zero. With `limb` that factor and `value` the other,
+   * `limb * value == limb * value.low + limb * value.high * 2^128`: the
+   * first term is `Uint128`'s full product, the second a cross term that
+   * must fit a limb.
    *
    * @constraints k=13, rows=4634
    *
@@ -306,12 +307,12 @@ module Uint256 {
    */
   export pure circuit mul(a: Uint256, b: Uint256): Uint256 {
     assert(a.high == 0 || b.high == 0, "Uint256: multiplication overflow");
-    const narrowIsA = a.high == 0;
-    const x = narrowIsA ? a.low : b.low;
-    const y = narrowIsA ? b : a;
-    const cross = Uint128_tryMul(x, y.high);
+    const aIsLimb = a.high == 0;
+    const limb = aIsLimb ? a.low : b.low;
+    const value = aIsLimb ? b : a;
+    const cross = Uint128_tryMul(limb, value.high);
     assert(cross.is_some, "Uint256: multiplication overflow");
-    const lowProduct = Uint128_mul(x, y.low);
+    const lowProduct = Uint128_mul(limb, value.low);
     const high = lowProduct.high + cross.value;
     assert(high < (U128_MAX() + 1), "Uint256: multiplication overflow");
     return Uint256 { lowProduct.low, high as Uint<128> };
@@ -320,14 +321,15 @@ module Uint256 {
   /**
    * @description Fails unless `product == a * b`.
    *
-   * @dev Same split as `mul`: one factor must be narrow, and the
+   * @dev Same split as `mul`: one factor must fit a limb, and the
    * product is checked as a cross term plus `Uint128`'s `verifyMul`.
    *
    * @constraints k=10, rows=555
    *
    * Requirements:
    *
-   * - `a * b` is below `2^256`.
+   * - `a` or `b` is below `2^128`.
+   * - `product` equals `a * b`.
    *
    * @param {Uint256} a - The first factor.
    * @param {Uint256} b - The second factor.
@@ -335,26 +337,26 @@ module Uint256 {
    */
   export pure circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
     assert(a.high == 0 || b.high == 0, "Uint256: invalid product");
-    const narrowIsA = a.high == 0;
-    verifyNarrowProduct(narrowIsA ? a.low : b.low, narrowIsA ? b : a, product);
+    const aIsLimb = a.high == 0;
+    verifyMulLimb(aIsLimb ? a.low : b.low, aIsLimb ? b : a, product);
   }
 
   /**
-   * @description Fails unless `product == x * y` for a narrow `x`.
+   * @description Fails unless `product == limb * value`.
    *
-   * @dev `x * y == x * y.low + x * y.high * 2^128`. The cross term is
-   * bounded exactly, subtracted from the high limb, and the rest is checked
-   * by `Uint128`'s `verifyMul`.
+   * @dev `limb * value == limb * value.low + limb * value.high * 2^128`. The
+   * cross term is bounded exactly, subtracted from the high limb, and the
+   * rest is checked by `Uint128`'s `verifyMul`.
    *
-   * @param {Uint<128>} x - The narrow factor.
-   * @param {Uint256} y - The wide factor.
+   * @param {Uint<128>} limb - The factor that fits one limb.
+   * @param {Uint256} value - The other factor.
    * @param {Uint256} product - The claimed product.
    */
-  pure circuit verifyNarrowProduct(x: Uint<128>, y: Uint256, product: Uint256): [] {
-    const cross = Uint128_tryMul(x, y.high);
+  pure circuit verifyMulLimb(limb: Uint<128>, value: Uint256, product: Uint256): [] {
+    const cross = Uint128_tryMul(limb, value.high);
     assert(cross.is_some, "Uint256: invalid product");
     assert(product.high >= cross.value, "Uint256: invalid product");
-    Uint128_verifyMul(x, y.low,
+    Uint128_verifyMul(limb, value.low,
                       Uint256 { product.low, (product.high - cross.value) as Uint<128> });
   }
 
@@ -373,6 +375,9 @@ module Uint256 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b` and not above `a`.
+   * - `result.quotient` or `b` is below `2^128`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint256} a - The dividend.
    * @param {Uint256} b - The divisor.
@@ -382,12 +387,12 @@ module Uint256 {
     assert(b != default<Uint256>, "Uint256: division by zero");
     assert(lt(result.remainder, b), "Uint256: invalid remainder");
     assert(!lt(a, result.remainder), "Uint256: invalid remainder");
-    // quotient * b <= a < 2^256, so one of the two is narrow.
+    // quotient * b <= a < 2^256, so one of the two fits a limb.
     assert(result.quotient.high == 0 || b.high == 0, "Uint256: invalid quotient");
-    const narrowIsQuotient = result.quotient.high == 0;
-    verifyNarrowProduct(narrowIsQuotient ? result.quotient.low : b.low,
-                        narrowIsQuotient ? b : result.quotient,
-                        sub(a, result.remainder));
+    const quotientIsLimb = result.quotient.high == 0;
+    verifyMulLimb(quotientIsLimb ? result.quotient.low : b.low,
+                  quotientIsLimb ? b : result.quotient,
+                  sub(a, result.remainder));
   }
 
   /**
@@ -442,6 +447,12 @@ module Uint256 {
    *
    * @constraints k=10, rows=626
    *
+   * Requirements:
+   *
+   * - `square` equals `root * root`.
+   * - `square` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`, or `root` is `2^128 - 1`.
+   *
    * @param {Uint256} n - The radicand.
    * @param {Uint<128>} root - The claimed root.
    * @param {Uint256} square - `root * root`, supplied by the caller.
@@ -490,6 +501,11 @@ module Uint256 {
    * they fit; `x < p` rules both out, which leaves the limbs of `f`.
    *
    * @constraints k=9, rows=164
+   *
+   * Requirements:
+   *
+   * - `x` is below the field modulus.
+   * - `x.high * 2^128 + x.low` equals `f`.
    *
    * @param {Field} f - The field element.
    * @param {Uint256} x - The claimed limbs.
@@ -541,6 +557,10 @@ module Uint256 {
    *
    * @constraints k=10, rows=544
    *
+   * Requirements:
+   *
+   * - `bytes` is the little-endian encoding of `x`.
+   *
    * @param {Uint256} x - The value.
    * @param {Bytes<32>} bytes - The claimed encoding.
    */
@@ -584,6 +604,10 @@ module Uint256 {
    * number: reading it big-endian splits off every byte.
    *
    * @constraints k=10, rows=632
+   *
+   * Requirements:
+   *
+   * - `bytes` is the big-endian encoding of `x`.
    *
    * @param {Uint256} x - The value.
    * @param {Vector<32, Uint<8>>} bytes - The claimed encoding, byte 0 most

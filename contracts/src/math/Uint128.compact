@@ -145,6 +145,10 @@ module Uint128 {
    *
    * @constraints k=9, rows=329
    *
+   * Requirements:
+   *
+   * - `product` equals `a * b`.
+   *
    * @param {Uint<128>} a - The first factor.
    * @param {Uint<128>} b - The second factor.
    * @param {Uint256} product - The claimed product.
@@ -239,6 +243,9 @@ module Uint128 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `result.remainder` is below `b`.
+   * - `result.quotient` or `b` is below `2^64`.
+   * - `result.quotient * b + result.remainder` equals `a`.
    *
    * @param {Uint<128>} a - The dividend.
    * @param {Uint<128>} b - The divisor.
@@ -286,6 +293,9 @@ module Uint128 {
    * Requirements:
    *
    * - `b` is not zero.
+   * - `quotient` or `b` is below `2^64`.
+   * - `quotient * b` is not above `a`.
+   * - `a - quotient * b` is below `b`.
    *
    * @param {Uint<128>} a - The dividend.
    * @param {Uint<128>} b - The divisor.
@@ -333,6 +343,11 @@ module Uint128 {
    *
    * @constraints k=9, rows=140
    *
+   * Requirements:
+   *
+   * - `root * root` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`.
+   *
    * @param {Uint<128>} n - The radicand.
    * @param {Uint<64>} root - The claimed root.
    */
@@ -361,6 +376,10 @@ module Uint128 {
    * solution. The sum is a `Uint<130>`, exact.
    *
    * @constraints k=8, rows=125
+   *
+   * Requirements:
+   *
+   * - `limbs.high * 2^64 + limbs.low` equals `x`.
    *
    * @param {Uint<128>} x - The value.
    * @param {Limbs} limbs - The claimed limbs.
