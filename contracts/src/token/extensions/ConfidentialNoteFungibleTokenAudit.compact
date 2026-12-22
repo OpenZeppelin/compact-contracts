@@ -148,7 +148,7 @@ pragma language_version >= 0.28.0;
  *   2. `r = read(record, auditScalar)`.
  *   3. Drop the record unless `r.value`, `r.ownerLo` and `r.ownerHi` are all
  *      below `2^128`.
- *   4. `bytes = Uint256.toBytes32(l)` with
+ *   4. `bytes = Uint256.toLeBytes32(l)` with
  *      `l = Uint256 { low: r.ownerLo, high: r.ownerHi }` from `math/Uint256`,
  *      and `note = { value: r.value, nonce: r.nonce }`.
  *   5. Try `owner = left<Bytes<32>, ContractAddress>(bytes)`, then
@@ -179,7 +179,7 @@ module ConfidentialNoteFungibleTokenAudit {
   import "../../identifier/Identifier" prefix Identifier_;
   import "../../utils/Utils" prefix Utils_;
 
-  import "../../math/Bytes32" prefix Bytes32_;
+  import "../../math/Uint256" prefix Uint256_;
   import "../../crypto/prf/PrfExpand" prefix PrfExpand_;
 
   /**
@@ -328,7 +328,7 @@ module ConfidentialNoteFungibleTokenAudit {
     const id = Identifier_unpack(owner);
     assert(owner == Utils_canonicalize<Bytes<32>, ContractAddress>(owner),
            "ConfidentialNoteFungibleTokenAudit: non-canonical owner");
-    const limbs = Bytes32_toUint256(id.bytes);
+    const limbs = Uint256_fromLeBytes32(id.bytes);
     assert(secretSeed != default<Bytes<32>>,
            "ConfidentialNoteFungibleTokenAudit: zero seed");
     // The tag keeps `e` apart from a core nonce expanded from the same seed.
