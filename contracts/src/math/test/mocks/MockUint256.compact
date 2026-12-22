@@ -16,11 +16,11 @@ export { Uint256 };
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
-  Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte, Uint256_min, Uint256_max, Uint256_add,
-  Uint256_sub, Uint256_strictMul, Uint256_verifyStrictMul, Uint256_verifyDivRem, Uint256_sqrt,
+  Uint256_MAX, Uint256_lt, Uint256_lte, Uint256_gt, Uint256_gte, Uint256_min, Uint256_max,
+  Uint256_add, Uint256_sub, Uint256_mul, Uint256_verifyMul, Uint256_verifyDivRem, Uint256_sqrt,
   Uint256_verifySqrt, Uint256_verifyFromField, Uint256_toField, Uint256_toLeBytes32,
-  Uint256_verifyLeBytes32, Uint256_toBeBytes32, Uint256_verifyBeBytes32,
-  Uint256_fromLeBytes32, Uint256_fromBeBytes32
+  Uint256_verifyLeBytes32, Uint256_toBeBytes32, Uint256_verifyBeBytes32, Uint256_fromLeBytes32,
+  Uint256_fromBeBytes32
 };
 
 // `into` is overloaded, and an overloaded name cannot be exported to TypeScript.
@@ -36,6 +36,12 @@ export pure circuit Uint256_intoFromField(f: Field): Uint256 {
 // promotes them to pure, and the artifact ships without ZKIR or proving keys,
 // leaving the circuits evaluated but never proven.
 ledger _invocations: Counter;
+
+// Not `MAX`: two contract circuits cannot differ by case alone.
+export circuit maxValue(): Uint256 {
+  _invocations.increment(1);
+  return Uint256_MAX();
+}
 
 export circuit lt(a: Uint256, b: Uint256): Boolean {
   _invocations.increment(1);
@@ -77,14 +83,14 @@ export circuit sub(a: Uint256, b: Uint256): Uint256 {
   return Uint256_sub(a, b);
 }
 
-export circuit strictMul(a: Uint256, b: Uint256): Uint256 {
+export circuit mul(a: Uint256, b: Uint256): Uint256 {
   _invocations.increment(1);
-  return Uint256_strictMul(a, b);
+  return Uint256_mul(a, b);
 }
 
-export circuit verifyStrictMul(a: Uint256, b: Uint256, product: Uint256): [] {
+export circuit verifyMul(a: Uint256, b: Uint256, product: Uint256): [] {
   _invocations.increment(1);
-  Uint256_verifyStrictMul(a, b, product);
+  Uint256_verifyMul(a, b, product);
 }
 
 export circuit verifyDivRem(a: Uint256, b: Uint256, result: DivRem): [] {

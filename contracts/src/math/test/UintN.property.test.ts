@@ -1,6 +1,7 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { isqrt } from '#test-utils/fixtures/math.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUintN/contract/index.js';
 import { UintNSimulator } from './simulators/UintNSimulator.js';
 
@@ -35,6 +36,10 @@ const WIDTHS = [
     max: (a: bigint, b: bigint) => uintNSimulator.max248(a, b),
   },
 ];
+
+const CAST = 'cast from Field or Uint value to smaller Uint value failed';
+
+const UNDERFLOW = 'UintN: subtraction underflow';
 
 /** Every `Uint<n>` for `M = 2^n`, ascending. */
 const domain = (M: bigint): bigint[] =>
@@ -159,10 +164,326 @@ describe('UintN property: Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
   }
 });
 
+/** Whether `call` throws an error that names one of `reasons`. */
+const throwsOneOf = (call: () => unknown, reasons: string[]): boolean => {
+  try {
+    call();
+    return false;
+  } catch (error) {
+    return reasons.some((reason) => String(error).includes(reason));
+  }
+};
+
+/** Whether `call` returns `[]`, a `verify` circuit's result. */
+const accepts = (call: () => unknown): boolean => {
+  const result = call();
+  return Array.isArray(result) && result.length === 0;
+};
+
+type Product = (a: bigint, b: bigint) => bigint;
+type TryProduct = (a: bigint, b: bigint) => { is_some: boolean; value: bigint };
+
+describe('UintN property: checked sums, products, divisions and roots at Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
+  const NARROW = [
+    {
+      n: 1n,
+      add: pureCircuits.U1_add,
+      sub: pureCircuits.U1_sub,
+      wideningMul: pureCircuits.U1_wideningMul,
+      verifyWideningMul: pureCircuits.U1_verifyWideningMul,
+      divRem: pureCircuits.U1_divRem,
+      verifyDivRem: pureCircuits.U1_verifyDivRem,
+      div: pureCircuits.U1_div,
+      verifyDiv: pureCircuits.U1_verifyDiv,
+      rem: pureCircuits.U1_rem,
+      products: [
+        [1n, pureCircuits.U1_mul_1, pureCircuits.U1_tryMul_1],
+        [2n, pureCircuits.U1_mul_2, pureCircuits.U1_tryMul_2],
+      ] as [bigint, Product, TryProduct][],
+      r: 1n,
+      sqrt: pureCircuits.U1_sqrt_1,
+      verifySqrt: pureCircuits.U1_verifySqrt_1,
+    },
+    {
+      n: 7n,
+      add: pureCircuits.U7_add,
+      sub: pureCircuits.U7_sub,
+      wideningMul: pureCircuits.U7_wideningMul,
+      verifyWideningMul: pureCircuits.U7_verifyWideningMul,
+      divRem: pureCircuits.U7_divRem,
+      verifyDivRem: pureCircuits.U7_verifyDivRem,
+      div: pureCircuits.U7_div,
+      verifyDiv: pureCircuits.U7_verifyDiv,
+      rem: pureCircuits.U7_rem,
+      products: [
+        [7n, pureCircuits.U7_mul_7, pureCircuits.U7_tryMul_7],
+        [5n, pureCircuits.U7_mul_5, pureCircuits.U7_tryMul_5],
+      ] as [bigint, Product, TryProduct][],
+      r: 4n,
+      sqrt: pureCircuits.U7_sqrt_4,
+      verifySqrt: pureCircuits.U7_verifySqrt_4,
+    },
+    {
+      n: 8n,
+      add: pureCircuits.U8_add,
+      sub: pureCircuits.U8_sub,
+      wideningMul: pureCircuits.U8_wideningMul,
+      verifyWideningMul: pureCircuits.U8_verifyWideningMul,
+      divRem: pureCircuits.U8_divRem,
+      verifyDivRem: pureCircuits.U8_verifyDivRem,
+      div: pureCircuits.U8_div,
+      verifyDiv: pureCircuits.U8_verifyDiv,
+      rem: pureCircuits.U8_rem,
+      products: [
+        [4n, pureCircuits.U8_mul_4, pureCircuits.U8_tryMul_4],
+        [8n, pureCircuits.U8_mul_8, pureCircuits.U8_tryMul_8],
+        [16n, pureCircuits.U8_mul_16, pureCircuits.U8_tryMul_16],
+      ] as [bigint, Product, TryProduct][],
+      r: 4n,
+      sqrt: pureCircuits.U8_sqrt_4,
+      verifySqrt: pureCircuits.U8_verifySqrt_4,
+    },
+  ];
+
+  for (const { n, r, products, ...uint } of NARROW) {
+    const M = 1n << n;
+    const values = domain(M);
+
+    // `Uint<8>` leaves the wrong answers out, to keep the suite fast.
+    const sweepLies = n < 8n;
+    const andNoOther = sweepLies ? ', and accept no neighbour' : '';
+
+    /** Every pair of `Uint<n>` for which `holds` is false. */
+    const failingPairs = (holds: (a: bigint, b: bigint) => boolean): string[] =>
+      values.flatMap((a) =>
+        values.filter((b) => !holds(a, b)).map((b) => `${a}, ${b}`),
+      );
+
+    describe(`Uint<${n}>`, () => {
+      it('should return a + b from add and a - b from sub, or fail outside the type', () => {
+        const failing = failingPairs(
+          (a, b) =>
+            (a + b < M
+              ? uint.add(a, b) === a + b
+              : throwsOneOf(() => uint.add(a, b), [CAST])) &&
+            (a >= b
+              ? uint.sub(a, b) === a - b
+              : throwsOneOf(() => uint.sub(a, b), [UNDERFLOW])),
+        );
+
+        expect(failing).toStrictEqual([]);
+      }, 60_000);
+
+      for (const [size, mul, tryMul] of products) {
+        it(`should return the product from mul<${size}> and tryMul<${size}>, or fail and return none`, () => {
+          const failing = failingPairs((a, b) => {
+            const { is_some, value } = tryMul(a, b);
+            return a * b < 1n << size
+              ? mul(a, b) === a * b && is_some && value === a * b
+              : throwsOneOf(
+                  () => mul(a, b),
+                  ['UintN: multiplication overflow', CAST],
+                ) &&
+                  !is_some &&
+                  value === 0n;
+          });
+
+          expect(failing).toStrictEqual([]);
+        }, 60_000);
+      }
+
+      it(`should return and accept the full product${andNoOther}`, () => {
+        const wide = (x: bigint) => ({ low: x % M, high: x / M });
+        const failing = failingPairs((a, b) => {
+          const product = uint.wideningMul(a, b);
+          return (
+            product.high * M + product.low === a * b &&
+            accepts(() => uint.verifyWideningMul(a, b, product)) &&
+            [a * b - 1n, a * b + 1n, a * b + M, a * b - M]
+              .filter((lie) => sweepLies && lie >= 0n && lie < M * M)
+              .every((lie) =>
+                throwsOneOf(
+                  () => uint.verifyWideningMul(a, b, wide(lie)),
+                  ['UintN: invalid product'],
+                ),
+              )
+          );
+        });
+
+        expect(failing).toStrictEqual([]);
+      }, 60_000);
+
+      it(`should return and accept the quotient and remainder${andNoOther}`, () => {
+        const failing = failingPairs((a, b) => {
+          if (b === 0n) {
+            return throwsOneOf(
+              () => uint.divRem(a, b),
+              ['UintN: division by zero'],
+            );
+          }
+          const quotient = a / b;
+          const remainder = a % b;
+          const result = uint.divRem(a, b);
+          return (
+            result.quotient === quotient &&
+            result.remainder === remainder &&
+            uint.div(a, b) === quotient &&
+            uint.rem(a, b) === remainder &&
+            accepts(() => uint.verifyDivRem(a, b, result)) &&
+            accepts(() => uint.verifyDiv(a, b, quotient)) &&
+            [quotient - 1n, quotient + 1n, M - 1n]
+              .filter(
+                (lie) => sweepLies && lie >= 0n && lie < M && lie !== quotient,
+              )
+              .every(
+                (lie) =>
+                  throwsOneOf(
+                    () => uint.verifyDivRem(a, b, { quotient: lie, remainder }),
+                    ['UintN: invalid quotient'],
+                  ) &&
+                  throwsOneOf(
+                    () => uint.verifyDiv(a, b, lie),
+                    ['UintN: invalid quotient', CAST],
+                  ),
+              )
+          );
+        });
+
+        expect(failing).toStrictEqual([]);
+      }, 60_000);
+
+      it(`should return the integer square root, the only Uint<${r}> verifySqrt accepts`, () => {
+        const wrong = values.flatMap((value) => {
+          const root = isqrt(value);
+          const rejected = domain(1n << r).filter(
+            (lie) =>
+              lie !== root &&
+              !throwsOneOf(
+                () => uint.verifySqrt(value, lie),
+                [`UintN: sqrt ${lie > root ? 'over' : 'under'}estimate`],
+              ),
+          );
+          return uint.sqrt(value) === root &&
+            accepts(() => uint.verifySqrt(value, root)) &&
+            rejected.length === 0
+            ? []
+            : [value];
+        });
+
+        expect(wrong).toStrictEqual([]);
+      }, 60_000);
+    });
+  }
+
+  it('should root and verify a Uint<8> as a Uint<124>', () => {
+    expect(
+      domain(256n).map((value) => pureCircuits.U8_sqrt_124(value)),
+    ).toStrictEqual(domain(256n).map((value) => isqrt(value)));
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 0n, max: 255n }),
+        fc.bigInt({ min: 0n, max: (1n << 124n) - 1n }),
+        (value, root) => {
+          fc.pre(root !== isqrt(value));
+          expect(
+            pureCircuits.U8_verifySqrt_124(value, isqrt(value)),
+          ).toStrictEqual([]);
+          expect(() => pureCircuits.U8_verifySqrt_124(value, root)).toThrow(
+            root > isqrt(value)
+              ? 'UintN: sqrt overestimate'
+              : 'UintN: sqrt underestimate',
+          );
+        },
+      ),
+      { numRuns: PURE_RUNS },
+    );
+  });
+});
+
+describe('UintN property: products, divisions and roots at Uint<129>', () => {
+  const M = 1n << 129n;
+
+  /** A `Uint<129>` of any bit length. */
+  const operand = fc
+    .tuple(
+      fc.bigInt({ min: 0n, max: M - 1n }),
+      fc.bigInt({ min: 0n, max: 129n }),
+    )
+    .map(([value, drop]) => value >> drop);
+
+  it('should return the full product', () => {
+    fc.assert(
+      fc.property(operand, operand, (a, b) => {
+        expect(pureCircuits.U129_wideningMul(a, b)).toStrictEqual({
+          low: (a * b) % M,
+          high: (a * b) / M,
+        });
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  }, 60_000);
+
+  for (const [size, mul, tryMul] of [
+    [129n, pureCircuits.U129_mul_129, pureCircuits.U129_tryMul_129],
+    [248n, pureCircuits.U129_mul_248, pureCircuits.U129_tryMul_248],
+  ] as [bigint, Product, TryProduct][]) {
+    it(`should return the product from mul<${size}> and tryMul<${size}>, or fail and return none`, () => {
+      fc.assert(
+        fc.property(operand, operand, (a, b) => {
+          if (a * b < 1n << size) {
+            expect(mul(a, b)).toBe(a * b);
+            expect(tryMul(a, b)).toStrictEqual({ is_some: true, value: a * b });
+          } else {
+            expect(
+              throwsOneOf(
+                () => mul(a, b),
+                ['UintN: multiplication overflow', CAST],
+              ),
+            ).toBe(true);
+            expect(tryMul(a, b)).toStrictEqual({ is_some: false, value: 0n });
+          }
+        }),
+        { numRuns: PURE_RUNS },
+      );
+    }, 60_000);
+  }
+
+  it('should return the quotient and remainder and accept them', () => {
+    fc.assert(
+      fc.property(operand, operand, (a, b) => {
+        fc.pre(b !== 0n);
+        const result = { quotient: a / b, remainder: a % b };
+        expect(pureCircuits.U129_divRem(a, b)).toStrictEqual(result);
+        expect(pureCircuits.U129_div(a, b)).toBe(result.quotient);
+        expect(pureCircuits.U129_rem(a, b)).toBe(result.remainder);
+        expect(pureCircuits.U129_verifyDivRem(a, b, result)).toStrictEqual([]);
+        expect(
+          pureCircuits.U129_verifyDiv(a, b, result.quotient),
+        ).toStrictEqual([]);
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  }, 60_000);
+
+  it('should return the integer square root and accept it', () => {
+    fc.assert(
+      fc.property(operand, (value) => {
+        expect(pureCircuits.U129_sqrt_65(value)).toBe(isqrt(value));
+        expect(
+          pureCircuits.U129_verifySqrt_65(value, isqrt(value)),
+        ).toStrictEqual([]);
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  }, 60_000);
+});
+
 describe('UintN property: Uint<64>, Uint<247> and Uint<248>, pure circuits', () => {
   const PURE_WIDTHS = [
     {
       n: 64n,
+      checkedAdd: pureCircuits.U64_add,
+      checkedSub: pureCircuits.U64_sub,
       add: pureCircuits.U64_wrappingAdd,
       sub: pureCircuits.U64_wrappingSub,
       min: pureCircuits.U64_min,
@@ -170,6 +491,8 @@ describe('UintN property: Uint<64>, Uint<247> and Uint<248>, pure circuits', () 
     },
     {
       n: 247n,
+      checkedAdd: pureCircuits.U247_add,
+      checkedSub: pureCircuits.U247_sub,
       add: pureCircuits.U247_wrappingAdd,
       sub: pureCircuits.U247_wrappingSub,
       min: pureCircuits.U247_min,
@@ -177,6 +500,8 @@ describe('UintN property: Uint<64>, Uint<247> and Uint<248>, pure circuits', () 
     },
     {
       n: 248n,
+      checkedAdd: pureCircuits.U248_add,
+      checkedSub: pureCircuits.U248_sub,
       add: pureCircuits.U248_wrappingAdd,
       sub: pureCircuits.U248_wrappingSub,
       min: pureCircuits.U248_min,
@@ -184,7 +509,7 @@ describe('UintN property: Uint<64>, Uint<247> and Uint<248>, pure circuits', () 
     },
   ];
 
-  for (const { n, add, sub, min, max } of PURE_WIDTHS) {
+  for (const { n, checkedAdd, checkedSub, add, sub, min, max } of PURE_WIDTHS) {
     const M = 1n << n;
     const operand = fc.bigInt({ min: 0n, max: M - 1n });
 
@@ -202,6 +527,34 @@ describe('UintN property: Uint<64>, Uint<247> and Uint<248>, pure circuits', () 
         fc.assert(
           fc.property(operand, operand, (a, b) => {
             expect(sub(a, b)).toBe((a - b + M) % M);
+          }),
+          { numRuns: PURE_RUNS },
+        );
+      });
+
+      it(`should return a + b from add, or fail at 2^${n}`, () => {
+        fc.assert(
+          fc.property(operand, operand, (a, b) => {
+            if (a + b < M) {
+              expect(checkedAdd(a, b)).toBe(a + b);
+            } else {
+              expect(() => checkedAdd(a, b)).toThrow(
+                `${CAST}: ${a + b} is greater than ${M - 1n}`,
+              );
+            }
+          }),
+          { numRuns: PURE_RUNS },
+        );
+      });
+
+      it('should return a - b from sub, or fail below 0', () => {
+        fc.assert(
+          fc.property(operand, operand, (a, b) => {
+            const [smaller, larger] = ordered(a, b);
+            expect(checkedSub(larger, smaller)).toBe(larger - smaller);
+            if (smaller < larger) {
+              expect(() => checkedSub(smaller, larger)).toThrow(UNDERFLOW);
+            }
           }),
           { numRuns: PURE_RUNS },
         );
@@ -423,9 +776,6 @@ const largestFittingBase = (n: bigint, e: bigint, w: bigint): bigint => {
   return low;
 };
 
-const POW_CAST_FAILURE =
-  'cast from Field or Uint value to smaller Uint value failed';
-
 describe('UintN property: pow', () => {
   const POW_CASES = [
     { n: 7n, e: 36n, w: 248n, pow: pureCircuits.U7_pow_36_248 },
@@ -451,7 +801,7 @@ describe('UintN property: pow', () => {
           if (power < 1n << w) {
             expect(pow(b)).toBe(power);
           } else {
-            expect(() => pow(b)).toThrow(POW_CAST_FAILURE);
+            expect(() => pow(b)).toThrow(CAST);
           }
         }),
         { numRuns: PURE_RUNS },
@@ -508,7 +858,7 @@ describe('UintN property: pow, exponent at run time', () => {
         } else if (b ** exponent < 1n << 128n) {
           expect(pow()).toBe(b ** exponent);
         } else {
-          expect(pow).toThrow(POW_CAST_FAILURE);
+          expect(pow).toThrow(CAST);
         }
       }),
       { numRuns: PURE_RUNS },

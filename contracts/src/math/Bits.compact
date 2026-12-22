@@ -30,16 +30,6 @@ pragma language_version >= 0.28.0;
  */
 module Bits<#N> {
   /**
-   * @description The running state of `shr`.
-   */
-  struct ShrState {
-    rest: Uint<N>,
-    weight: Field,
-    bits: Field,
-    index: Uint<8>
-  }
-
-  /**
    * @description `1 / 2` in the scalar field: halves a `Field` power of two.
    *
    * @constraints k=6, rows=31
@@ -73,29 +63,33 @@ module Bits<#N> {
    */
   export pure circuit shr<#R>(x: Uint<N>, k: Uint<8>): Uint<R> {
     assert(R + k >= N, "Bits: R must be at least N - k");
-    return fold((state: ShrState, _bit: Boolean): ShrState => shrStep(state, k),
-                ShrState { rest: x, weight: exp2(N) * HALF(), bits: 0 as Field, index: 0 },
-                default<Vector<N, Boolean>>).bits as Uint<R>;
+    return fold((state: [Uint<N>, Field, Field, Uint<8>],
+                 _bit: Boolean): [Uint<N>, Field, Field, Uint<8>] => shrStep(state, k),
+                [x, exp2(N) * HALF(), 0 as Field, 0],
+                default<Vector<N, Boolean>>)[2] as Uint<R>;
   }
 
   /**
    * @description One bit of `shr`, most significant first: set when `rest`
    * reaches `weight`. The last `k` bits are skipped.
    *
-   * @param {ShrState} state - The state before the bit.
+   * @param {[Uint<N>, Field, Field, Uint<8>]} state - `[rest, weight, bits, index]`
+   * before the bit.
    * @param {Uint<8>} k - The number of bits to drop.
-   * @returns {ShrState} The state after the bit.
+   * @returns {[Uint<N>, Field, Field, Uint<8>]} The state after the bit.
    */
-  pure circuit shrStep(state: ShrState, k: Uint<8>): ShrState {
-    const weight = state.weight as Uint<N>;
-    const kept = state.index + k < N;
-    const bit = kept && state.rest >= weight;
-    return ShrState {
-      rest: bit ? state.rest - weight : state.rest,
-      weight: state.weight * HALF(),
-      bits: kept ? state.bits * 2 + (bit ? 1 : 0) as Field : state.bits,
-      index: (state.index + 1) as Uint<8>
-    };
+  pure circuit shrStep(state: [Uint<N>, Field, Field, Uint<8>],
+                       k: Uint<8>): [Uint<N>, Field, Field, Uint<8>] {
+    const [rest, weight, bits, index] = state;
+    const step = weight as Uint<N>;
+    const kept = index + k < N;
+    const bit = kept && rest >= step;
+    return [
+      bit ? rest - step : rest,
+      weight * HALF(),
+      kept ? bits * 2 + (bit ? 1 : 0) as Field : bits,
+      (index + 1) as Uint<8>
+    ];
   }
 
   /**

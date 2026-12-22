@@ -1,7 +1,7 @@
 /**
  * Privacy claims for math/Uint256, read from its source. The module reads
  * only its arguments, declares no witness, publishes nothing, and fails only
- * through its own asserts and those of the `Uint128` product check it calls,
+ * through its own asserts and those of the `UintN` product check it calls,
  * so what a caller adds, multiplies or divides stays with the caller.
  */
 
@@ -39,21 +39,19 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/\bwitness\b/)).toStrictEqual([]);
   });
 
-  it('should import degradeToTransient, Uint128, Bits and UintN, and nothing else', () => {
+  it('should import degradeToTransient, Bits and UintN, and nothing else', () => {
     expect(linesMatching(/^import\b/)).toStrictEqual([
       'import { degradeToTransient } from CompactStandardLibrary;',
-      'import { Uint256 } from "./Uint128";',
-      'import "./Uint128" prefix Uint128_;',
+      'import { WideUint as Uint256 } from "./UintN"<128>;',
       'import "./Bits"<128> prefix Bits128_;',
       'import "./UintN"<128> prefix U128_;',
     ]);
   });
 
-  it('should re-export the Uint256 type and export no struct but DivRem', () => {
+  it('should re-export the Uint256 type and declare no struct but DivRem', () => {
     expect(linesMatching(/^export \{/)).toStrictEqual(['export { Uint256 };']);
     expect(linesMatching(/\bstruct\b/)).toStrictEqual([
       'export struct DivRem {',
-      'struct SqrtState {',
     ]);
   });
 
@@ -99,6 +97,7 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     );
 
     expect(names).toStrictEqual([
+      'MAX',
       'lt',
       'lte',
       'gt',
@@ -107,8 +106,8 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'max',
       'add',
       'sub',
-      'strictMul',
-      'verifyStrictMul',
+      'mul',
+      'verifyMul',
       'verifyDivRem',
       'sqrt',
       'verifySqrt',
@@ -215,27 +214,29 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
 
   it('should assert that every cross term fits before using it', () => {
     const calls = CODE_LINES.flatMap((line, index) =>
-      /\bUint128_tryMul\(/.test(line) ? [[line, CODE_LINES[index + 1]]] : [],
+      /\bU128_tryMul</.test(line) ? [[line, CODE_LINES[index + 1]]] : [],
     );
 
     expect(calls).toStrictEqual([
       [
-        'const cross = Uint128_tryMul(limb, value.high);',
+        'const cross = U128_tryMul<128>(limb, value.high);',
         'assert(cross.is_some, "Uint256: multiplication overflow");',
       ],
       [
-        'const cross = Uint128_tryMul(limb, value.high);',
+        'const cross = U128_tryMul<128>(limb, value.high);',
         'assert(cross.is_some, "Uint256: invalid product");',
       ],
     ]);
   });
 
-  it('should leave every other product of two limbs to Uint128', () => {
-    expect(linesMatching(/\bUint128_(mul|verifyMul|sqrt)\(/)).toStrictEqual([
-      'const lowProduct = Uint128_mul(limb, value.low);',
-      'Uint128_verifyMul(limb, value.low,',
-      'const high = Uint128_sqrt(n.high);',
-      'Uint128_verifyMul(root, root, square);',
+  it('should leave every other product of two limbs to UintN', () => {
+    expect(
+      linesMatching(/\bU128_(mul|wideningMul|verifyWideningMul|sqrt)\b/),
+    ).toStrictEqual([
+      'const lowProduct = U128_wideningMul(limb, value.low);',
+      'U128_verifyWideningMul(limb, value.low,',
+      'const high = U128_sqrt<64>(n.high);',
+      'U128_verifyWideningMul(root, root, square);',
     ]);
   });
 

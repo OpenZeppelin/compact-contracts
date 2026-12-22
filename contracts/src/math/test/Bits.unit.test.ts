@@ -184,7 +184,7 @@ describe('Bits', () => {
 
     describeRunTimeShr(RUN_TIME);
 
-    // The specialization `Uint128.verifyMul` bounds its product with.
+    // The specialization `UintN.verifyWideningMul` bounds its product with.
     describe('Bits<128>.shr<2>(x, 126) at the quarter boundaries', () => {
       for (const q of [1n, 2n, 3n]) {
         it(`should return ${q - 1n} for ${q} * 2^126 - 1 and ${q} for ${q} * 2^126`, async () => {

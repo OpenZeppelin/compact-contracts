@@ -61,6 +61,11 @@ export class Uint256Simulator extends Uint256SimulatorBase {
     return super.create([], options) as Promise<Uint256Simulator>;
   }
 
+  /** @description `Uint256.MAX`. */
+  public maxValue(): Promise<Uint256> {
+    return this.circuits.impure.maxValue();
+  }
+
   /** @description `Uint256.lt`. */
   public lt(a: Uint256, b: Uint256): Promise<boolean> {
     return this.circuits.impure.lt(a, b);
@@ -101,18 +106,14 @@ export class Uint256Simulator extends Uint256SimulatorBase {
     return this.circuits.impure.sub(a, b);
   }
 
-  /** @description `Uint256.strictMul`. */
-  public strictMul(a: Uint256, b: Uint256): Promise<Uint256> {
-    return this.circuits.impure.strictMul(a, b);
+  /** @description `Uint256.mul`. */
+  public mul(a: Uint256, b: Uint256): Promise<Uint256> {
+    return this.circuits.impure.mul(a, b);
   }
 
-  /** @description `Uint256.verifyStrictMul`. */
-  public verifyStrictMul(
-    a: Uint256,
-    b: Uint256,
-    product: Uint256,
-  ): Promise<[]> {
-    return this.circuits.impure.verifyStrictMul(a, b, product);
+  /** @description `Uint256.verifyMul`. */
+  public verifyMul(a: Uint256, b: Uint256, product: Uint256): Promise<[]> {
+    return this.circuits.impure.verifyMul(a, b, product);
   }
 
   /** @description `Uint256.verifyDivRem`. */

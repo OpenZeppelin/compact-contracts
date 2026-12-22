@@ -44,10 +44,8 @@ describe.skipIf(isLiveBackend())('Bits privacy: the module surface', () => {
     expect(linesMatching(/^import\b/)).toStrictEqual([]);
   });
 
-  it('should declare the state of shr alone and export no type', () => {
-    expect(linesMatching(/\b(struct|enum)\b/)).toStrictEqual([
-      'struct ShrState {',
-    ]);
+  it('should declare and export no type', () => {
+    expect(linesMatching(/\b(struct|enum)\b/)).toStrictEqual([]);
     expect(linesMatching(/^export \{/)).toStrictEqual([]);
   });
 
@@ -55,7 +53,7 @@ describe.skipIf(isLiveBackend())('Bits privacy: the module surface', () => {
     expect(linesMatching(/\bcircuit\b/)).toStrictEqual([
       'export pure circuit HALF(): Field {',
       'export pure circuit shr<#R>(x: Uint<N>, k: Uint<8>): Uint<R> {',
-      'pure circuit shrStep(state: ShrState, k: Uint<8>): ShrState {',
+      'pure circuit shrStep(state: [Uint<N>, Field, Field, Uint<8>],',
       'export pure circuit exp2(k: Uint<8>): Field {',
     ]);
   });

@@ -34,13 +34,16 @@ const UintNSimulatorBase = createSimulator<
 });
 
 /**
- * @description A simulator implementation for testing UintN wrapping
- * arithmetic, `MAX`, `min`, `max` and `pow` (N = 0, 1, 7, 8, 64, 247, 248).
+ * @description A simulator implementation for testing UintN's sums, `MAX`,
+ * `min`, `max` and `pow` (N = 0, 1, 7, 8, 64, 247, 248). The simulators in
+ * `UintNFixedWidthSimulators.ts` cover the rest of the module.
  *
  * Each method calls the mock's impure wrapper, the circuit a live run proves.
  * `pow<N>_<e>_<W>` fixes the exponent, `pow<N>To<W>` takes it at run time.
- * The pure re-exports (`U8_wrappingAdd`, ...) and `pow` wrappers
- * (`U8_pow_2_16`, ...) are called through the artifact's `pureCircuits`.
+ * The pure re-exports (`U8_wrappingAdd`, ...) and the wrappers of the generic
+ * circuits (`U8_mul_16`, `U8_pow_2_16`, ...) are called through the artifact's
+ * `pureCircuits`, which also hold the products, divisions and roots at the
+ * narrow widths and at 129 bits.
  */
 export class UintNSimulator extends UintNSimulatorBase {
   static async create(
@@ -63,6 +66,14 @@ export class UintNSimulator extends UintNSimulatorBase {
 
   public MAX_0(): Promise<bigint> {
     return this.circuits.impure.MAX_0();
+  }
+
+  public add0(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add0(a, b);
+  }
+
+  public sub0(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub0(a, b);
   }
 
   public wrappingAdd0(a: bigint, b: bigint): Promise<bigint> {
@@ -101,6 +112,14 @@ export class UintNSimulator extends UintNSimulatorBase {
     return this.circuits.impure.MAX_1();
   }
 
+  public add1(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add1(a, b);
+  }
+
+  public sub1(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub1(a, b);
+  }
+
   public wrappingAdd1(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd1(a, b);
   }
@@ -137,6 +156,14 @@ export class UintNSimulator extends UintNSimulatorBase {
     return this.circuits.impure.MAX_7();
   }
 
+  public add7(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add7(a, b);
+  }
+
+  public sub7(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub7(a, b);
+  }
+
   public wrappingAdd7(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd7(a, b);
   }
@@ -167,6 +194,14 @@ export class UintNSimulator extends UintNSimulatorBase {
 
   public MAX_8(): Promise<bigint> {
     return this.circuits.impure.MAX_8();
+  }
+
+  public add8(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add8(a, b);
+  }
+
+  public sub8(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub8(a, b);
   }
 
   public wrappingAdd8(a: bigint, b: bigint): Promise<bigint> {
@@ -225,6 +260,14 @@ export class UintNSimulator extends UintNSimulatorBase {
     return this.circuits.impure.MAX_64();
   }
 
+  public add64(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add64(a, b);
+  }
+
+  public sub64(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub64(a, b);
+  }
+
   public wrappingAdd64(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd64(a, b);
   }
@@ -273,6 +316,14 @@ export class UintNSimulator extends UintNSimulatorBase {
     return this.circuits.impure.MAX_247();
   }
 
+  public add247(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add247(a, b);
+  }
+
+  public sub247(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub247(a, b);
+  }
+
   public wrappingAdd247(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd247(a, b);
   }
@@ -299,6 +350,14 @@ export class UintNSimulator extends UintNSimulatorBase {
 
   public MAX_248(): Promise<bigint> {
     return this.circuits.impure.MAX_248();
+  }
+
+  public add248(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.add248(a, b);
+  }
+
+  public sub248(a: bigint, b: bigint): Promise<bigint> {
+    return this.circuits.impure.sub248(a, b);
   }
 
   public wrappingAdd248(a: bigint, b: bigint): Promise<bigint> {
