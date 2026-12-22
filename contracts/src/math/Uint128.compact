@@ -55,7 +55,7 @@ pragma language_version >= 0.28.0;
  * - `strictMul` fails on overflow: with `Uint128: multiplication overflow`
  *   when both factors are at or above `2^64`, with the compiler's cast error
  *   otherwise.
- * - `toLimbs`, `tryMul` and `mul` have no failure path.
+ * - `mul`, `tryMul`, `sqrt` and `toLimbs` have no failure path.
  *
  * @notice Caller duties:
  * - A `verify...` argument is unverified until the call returns. Use it
