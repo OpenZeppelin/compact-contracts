@@ -14,6 +14,7 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { isqrt } from '#test-utils/fixtures/math.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUint64/contract/index.js';
 import { Uint64Simulator } from './simulators/Uint64Simulator.js';
 
@@ -34,21 +35,6 @@ const divisor = fc.bigInt({ min: 1n, max: MAX });
 
 /** A `Uint<32>`. */
 const root = fc.bigInt({ min: 0n, max: ROOT_MAX });
-
-/** The floor of the square root of `n`. */
-const isqrt = (n: bigint): bigint => {
-  if (n < 2n) {
-    return n;
-  }
-  let x = 1n << BigInt((n.toString(2).length + 1) >> 1);
-  for (;;) {
-    const y = (x + n / x) >> 1n;
-    if (y >= x) {
-      return x;
-    }
-    x = y;
-  }
-};
 
 const pure = pureCircuits;
 
@@ -137,23 +123,6 @@ describe('Uint64 property: square root', () => {
             ? 'Uint64: sqrt overestimate'
             : 'Uint64: sqrt underestimate',
         );
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-});
-
-describe('Uint64 property: min and max', () => {
-  it('should select an operand, commute and split the sum', () => {
-    fc.assert(
-      fc.property(operand, operand, (a, b) => {
-        const min = pure.Uint64_min(a, b);
-        const max = pure.Uint64_max(a, b);
-        expect(min <= a && min <= b && (min === a || min === b)).toBe(true);
-        expect(max >= a && max >= b && (max === a || max === b)).toBe(true);
-        expect(pure.Uint64_min(b, a)).toBe(min);
-        expect(pure.Uint64_max(b, a)).toBe(max);
-        expect(min + max).toBe(a + b);
       }),
       { numRuns: PURE_RUNS },
     );

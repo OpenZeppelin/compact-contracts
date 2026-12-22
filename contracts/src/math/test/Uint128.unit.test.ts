@@ -8,21 +8,18 @@ import {
   readContractInfo,
   type StructTypeInfo,
 } from '#test-utils/compiler/contractInfo.js';
+import { FIELD_MODULUS, isqrt, toUint256 } from '#test-utils/fixtures/math.js';
 import {
   type DivRem,
   type Limbs,
+  type Maybe,
   Uint128Simulator,
-  type Uint256,
 } from './simulators/Uint128Simulator.js';
 
 const M = 1n << 128n;
 const MAX = M - 1n;
 const M64 = 1n << 64n;
 const MAX64 = M64 - 1n;
-
-/** The field modulus: the `Field` sums in the division checks wrap at this value. */
-const P =
-  52435875175126190479447740508185965837690552500527637822603658699938581184513n;
 
 const ARTIFACT = 'math/test/mocks/MockUint128';
 
@@ -34,9 +31,6 @@ const castFailed = (value: bigint, max: bigint): string =>
   `cast from Field or Uint value to smaller Uint value failed: ${value} is greater than ${max}`;
 
 const OVERFLOW = 'Uint128: multiplication overflow';
-
-/** `x` as a `Uint256`. */
-const u = (x: bigint): Uint256 => ({ lo: x & MAX, hi: x >> 128n });
 
 /** `[a, b]`, factors of the full product. */
 const WIDE: readonly (readonly [bigint, bigint])[] = [
@@ -58,7 +52,7 @@ const WIDE: readonly (readonly [bigint, bigint])[] = [
 
 let uint128: Uint128Simulator;
 
-/** `[x, lo, hi]`. */
+/** `[x, low, high]`. */
 const SPLITS: readonly (readonly [bigint, bigint, bigint])[] = [
   [0n, 0n, 0n],
   [1n, 1n, 0n],
@@ -98,6 +92,12 @@ const OVERFLOWS: readonly (readonly [bigint, bigint, string])[] = [
   [1n << 96n, 1n << 32n, castFailed(M, MAX)],
   [MAX64, (1n << 65n) - 1n, castFailed(MAX64 * ((1n << 65n) - 1n), MAX)],
 ];
+
+/** The smallest operand whose square exceeds the field modulus. */
+const WRAPPING_FACTOR = isqrt(FIELD_MODULUS) + 1n;
+
+/** `tryMul`'s result for a product that does not fit. */
+const NONE: Maybe<bigint> = { is_some: false, value: 0n };
 
 /** `[a, b, quotient, remainder]`. */
 const DIVISIONS: readonly (readonly [bigint, bigint, bigint, bigint])[] = [
@@ -142,32 +142,17 @@ const ROOTS: readonly (readonly [bigint, bigint])[] = [
   [MAX, MAX64],
 ];
 
-/** `[a, b, min, max]`. */
-const EXTREMES: readonly (readonly [bigint, bigint, bigint, bigint])[] = [
-  [0n, 0n, 0n, 0n],
-  [0n, 1n, 0n, 1n],
-  [1n, 0n, 0n, 1n],
-  [7n, 7n, 7n, 7n],
-  [3n, 7n, 3n, 7n],
-  [7n, 3n, 3n, 7n],
-  [MAX64, M64, MAX64, M64],
-  [0n, MAX, 0n, MAX],
-  [MAX, 0n, 0n, MAX],
-  [MAX - 1n, MAX, MAX - 1n, MAX],
-  [MAX, MAX, MAX, MAX],
-];
-
 /** `[x, limbs]`: limbs below `2^64` that do not recombine to `x`. */
 const LIMBS_LIES: readonly (readonly [bigint, Limbs])[] = [
-  [0n, { lo: 1n, hi: 0n }],
-  [0n, { lo: 0n, hi: 1n }],
-  [M64 + 5n, { lo: 6n, hi: 1n }],
-  [M64 + 5n, { lo: 5n, hi: 2n }],
-  [M64 + 5n, { lo: 5n, hi: 0n }],
-  [M64 + 5n, { lo: 1n, hi: 5n }],
-  [M64 + 5n, { lo: 0n, hi: 0n }],
-  [MAX, { lo: MAX64 - 1n, hi: MAX64 }],
-  [MAX, { lo: MAX64, hi: MAX64 - 1n }],
+  [0n, { low: 1n, high: 0n }],
+  [0n, { low: 0n, high: 1n }],
+  [M64 + 5n, { low: 6n, high: 1n }],
+  [M64 + 5n, { low: 5n, high: 2n }],
+  [M64 + 5n, { low: 5n, high: 0n }],
+  [M64 + 5n, { low: 1n, high: 5n }],
+  [M64 + 5n, { low: 0n, high: 0n }],
+  [MAX, { low: MAX64 - 1n, high: MAX64 }],
+  [MAX, { low: MAX64, high: MAX64 - 1n }],
 ];
 
 /** `[a, b, result]`: pairs whose remainder is not below the divisor. */
@@ -205,8 +190,8 @@ const QUOTIENT_LIES: readonly (readonly [bigint, bigint, DivRem])[] = [
  * `Uint<128>`, for every divisor from about `0.9 * 2^127` upwards.
  */
 const wrappedPair = (a: bigint, b: bigint): DivRem => {
-  const remainder = (a + P) % b;
-  return { quotient: (a + P - remainder) / b, remainder };
+  const remainder = (a + FIELD_MODULUS) % b;
+  return { quotient: (a + FIELD_MODULUS - remainder) / b, remainder };
 };
 
 /** `[a, b]` with a wrapped pair that fits the argument type. */
@@ -247,9 +232,9 @@ beforeAll(async () => {
 
 describe('Uint128', () => {
   describe('toLimbs', () => {
-    for (const [x, lo, hi] of SPLITS) {
-      it(`should split ${x} into ${lo} and ${hi}`, async () => {
-        expect(await uint128.toLimbs(x)).toStrictEqual({ lo, hi });
+    for (const [x, low, high] of SPLITS) {
+      it(`should split ${x} into ${low} and ${high}`, async () => {
+        expect(await uint128.toLimbs(x)).toStrictEqual({ low, high });
       });
     }
 
@@ -259,14 +244,14 @@ describe('Uint128', () => {
   });
 
   describe('verifyLimbs', () => {
-    for (const [x, lo, hi] of SPLITS) {
-      it(`should accept ${lo} and ${hi} for ${x}`, async () => {
-        expect(await uint128.verifyLimbs(x, { lo, hi })).toStrictEqual([]);
+    for (const [x, low, high] of SPLITS) {
+      it(`should accept ${low} and ${high} for ${x}`, async () => {
+        expect(await uint128.verifyLimbs(x, { low, high })).toStrictEqual([]);
       });
     }
 
     for (const [x, limbs] of LIMBS_LIES) {
-      it(`should reject ${limbs.lo} and ${limbs.hi} for ${x}`, async () => {
+      it(`should reject ${limbs.low} and ${limbs.high} for ${x}`, async () => {
         await expectRejection(
           uint128.verifyLimbs(x, limbs),
           'Uint128: invalid limbs',
@@ -274,10 +259,10 @@ describe('Uint128', () => {
       });
     }
 
-    // `lo = x, hi = 0` recombines to `x` but does not fit a `Uint<64>`.
+    // `low = x, high = 0` recombines to `x` but does not fit a `Uint<64>`.
     it('should reject a low limb outside Uint<64>', async () => {
       const error = await expectRejection(
-        uint128.verifyLimbs(M64 + 5n, { lo: M64 + 5n, hi: 0n }),
+        uint128.verifyLimbs(M64 + 5n, { low: M64 + 5n, high: 0n }),
         'expected value of type struct Limbs',
       );
       expect(rejectionIncludes(error, `${M64 + 5n}n`)).toBe(true);
@@ -285,7 +270,7 @@ describe('Uint128', () => {
 
     it('should reject a high limb outside Uint<64>', async () => {
       const error = await expectRejection(
-        uint128.verifyLimbs(M64 + 5n, { lo: 5n, hi: M64 }),
+        uint128.verifyLimbs(M64 + 5n, { low: 5n, high: M64 }),
         'expected value of type struct Limbs',
       );
       expect(rejectionIncludes(error, `${M64}n`)).toBe(true);
@@ -295,7 +280,7 @@ describe('Uint128', () => {
   describe('mul', () => {
     for (const [a, b] of WIDE) {
       it(`should return the full product of ${a} and ${b}`, async () => {
-        expect(await uint128.mul(a, b)).toStrictEqual(u(a * b));
+        expect(await uint128.mul(a, b)).toStrictEqual(toUint256(a * b));
       });
     }
 
@@ -308,7 +293,9 @@ describe('Uint128', () => {
   describe('verifyMul', () => {
     for (const [a, b] of WIDE) {
       it(`should accept the full product of ${a} and ${b}`, async () => {
-        expect(await uint128.verifyMul(a, b, u(a * b))).toStrictEqual([]);
+        expect(await uint128.verifyMul(a, b, toUint256(a * b))).toStrictEqual(
+          [],
+        );
       });
     }
 
@@ -319,15 +306,15 @@ describe('Uint128', () => {
       const lies = [
         product + 1n,
         product - 1n,
-        product + P,
-        product - P,
-        product + 2n * P,
+        product + FIELD_MODULUS,
+        product - FIELD_MODULUS,
+        product + 2n * FIELD_MODULUS,
       ].filter((lie) => lie >= 0n && lie < 1n << 256n && lie !== product);
 
       for (const lie of lies) {
         it(`should reject ${lie} as the product of ${a} and ${b}`, async () => {
           await expectRejection(
-            uint128.verifyMul(a, b, u(lie)),
+            uint128.verifyMul(a, b, toUint256(lie)),
             'Uint128: invalid product',
           );
         });
@@ -336,29 +323,66 @@ describe('Uint128', () => {
 
     it('should reject a limb outside Uint<128>', async () => {
       const error = await expectRejection(
-        uint128.verifyMul(1n, 1n, { lo: 1n, hi: M }),
+        uint128.verifyMul(1n, 1n, { low: 1n, high: M }),
         'expected value of type struct Uint256',
       );
       expect(rejectionIncludes(error, `${M}n`)).toBe(true);
     });
   });
 
-  describe('mulChecked', () => {
+  describe('strictMul', () => {
     for (const [a, b, product] of PRODUCTS) {
       it(`should return ${product} for ${a} * ${b}`, async () => {
-        expect(await uint128.mulChecked(a, b)).toBe(product);
+        expect(await uint128.strictMul(a, b)).toBe(product);
       });
     }
 
     for (const [a, b, message] of OVERFLOWS) {
       it(`should fail on ${a} * ${b}`, async () => {
-        await expectRejection(uint128.mulChecked(a, b), message);
+        await expectRejection(uint128.strictMul(a, b), message);
       });
     }
 
+    it('should fail on a product that fits only after wrapping the field', async () => {
+      expect(WRAPPING_FACTOR ** 2n - FIELD_MODULUS < M).toBe(true);
+
+      await expectRejection(
+        uint128.strictMul(WRAPPING_FACTOR, WRAPPING_FACTOR),
+        OVERFLOW,
+      );
+    });
+
     it('should reject 2^128 as an operand', async () => {
-      await expectRejection(uint128.mulChecked(M, 1n), OUT_OF_RANGE);
-      await expectRejection(uint128.mulChecked(1n, M), OUT_OF_RANGE);
+      await expectRejection(uint128.strictMul(M, 1n), OUT_OF_RANGE);
+      await expectRejection(uint128.strictMul(1n, M), OUT_OF_RANGE);
+    });
+  });
+
+  describe('tryMul', () => {
+    for (const [a, b, product] of PRODUCTS) {
+      it(`should return some ${product} for ${a} * ${b}`, async () => {
+        expect(await uint128.tryMul(a, b)).toStrictEqual({
+          is_some: true,
+          value: product,
+        });
+      });
+    }
+
+    for (const [a, b] of OVERFLOWS) {
+      it(`should return none for ${a} * ${b}`, async () => {
+        expect(await uint128.tryMul(a, b)).toStrictEqual(NONE);
+      });
+    }
+
+    it('should return none for a product that fits only after wrapping the field', async () => {
+      expect(
+        await uint128.tryMul(WRAPPING_FACTOR, WRAPPING_FACTOR),
+      ).toStrictEqual(NONE);
+    });
+
+    it('should reject 2^128 as an operand', async () => {
+      await expectRejection(uint128.tryMul(M, 1n), OUT_OF_RANGE);
+      await expectRejection(uint128.tryMul(1n, M), OUT_OF_RANGE);
     });
   });
 
@@ -422,7 +446,9 @@ describe('Uint128', () => {
         // its sum equals `a` modulo the field. Only the `2^64` bound rejects it.
         expect(result.quotient < M).toBe(true);
         expect(result.remainder < b).toBe(true);
-        expect((result.quotient * b + result.remainder) % P).toBe(a % P);
+        expect((result.quotient * b + result.remainder) % FIELD_MODULUS).toBe(
+          a % FIELD_MODULUS,
+        );
         expect(result).not.toStrictEqual({ quotient: a / b, remainder: a % b });
 
         await expectRejection(
@@ -584,42 +610,23 @@ describe('Uint128', () => {
     });
   });
 
-  describe('min', () => {
-    for (const [a, b, min] of EXTREMES) {
-      it(`should return ${min} for ${a} and ${b}`, async () => {
-        expect(await uint128.min(a, b)).toBe(min);
-      });
-    }
-
-    it('should reject 2^128 as an operand', async () => {
-      await expectRejection(uint128.min(M, 0n), OUT_OF_RANGE);
-      await expectRejection(uint128.min(0n, M), OUT_OF_RANGE);
-    });
-  });
-
-  describe('max', () => {
-    for (const [a, b, , max] of EXTREMES) {
-      it(`should return ${max} for ${a} and ${b}`, async () => {
-        expect(await uint128.max(a, b)).toBe(max);
-      });
-    }
-
-    it('should reject 2^128 as an operand', async () => {
-      await expectRejection(uint128.max(M, 0n), OUT_OF_RANGE);
-      await expectRejection(uint128.max(0n, M), OUT_OF_RANGE);
-    });
-  });
-
   describe('pure re-exports', () => {
     it('should compute through the pure circuits', async () => {
       const pure = uint128.circuits.pure;
 
       expect(await pure.Uint128_toLimbs(M64 + 5n)).toStrictEqual({
-        lo: 5n,
-        hi: 1n,
+        low: 5n,
+        high: 1n,
       });
-      expect(await pure.Uint128_mulChecked(3n, 5n)).toBe(15n);
-      expect(await pure.Uint128_mul(MAX, MAX)).toStrictEqual(u(MAX * MAX));
+      expect(await pure.Uint128_strictMul(3n, 5n)).toBe(15n);
+      expect(await pure.Uint128_tryMul(3n, 5n)).toStrictEqual({
+        is_some: true,
+        value: 15n,
+      });
+      expect(await pure.Uint128_tryMul(MAX, 2n)).toStrictEqual(NONE);
+      expect(await pure.Uint128_mul(MAX, MAX)).toStrictEqual(
+        toUint256(MAX * MAX),
+      );
       expect(await pure.Uint128_divRem(7n, 3n)).toStrictEqual({
         quotient: 2n,
         remainder: 1n,
@@ -627,15 +634,13 @@ describe('Uint128', () => {
       expect(await pure.Uint128_div(7n, 3n)).toBe(2n);
       expect(await pure.Uint128_rem(7n, 3n)).toBe(1n);
       expect(await pure.Uint128_sqrt(10n)).toBe(3n);
-      expect(await pure.Uint128_min(3n, 7n)).toBe(3n);
-      expect(await pure.Uint128_max(3n, 7n)).toBe(7n);
     });
 
     it('should accept the right answers and reject the wrong ones', async () => {
       const pure = uint128.circuits.pure;
 
       expect(
-        await pure.Uint128_verifyLimbs(M64 + 5n, { lo: 5n, hi: 1n }),
+        await pure.Uint128_verifyLimbs(M64 + 5n, { low: 5n, high: 1n }),
       ).toStrictEqual([]);
       expect(
         await pure.Uint128_verifyDivRem(7n, 3n, {
@@ -645,12 +650,12 @@ describe('Uint128', () => {
       ).toStrictEqual([]);
       expect(await pure.Uint128_verifyDiv(7n, 3n, 2n)).toStrictEqual([]);
       expect(
-        await pure.Uint128_verifyMul(MAX, MAX, u(MAX * MAX)),
+        await pure.Uint128_verifyMul(MAX, MAX, toUint256(MAX * MAX)),
       ).toStrictEqual([]);
       expect(await pure.Uint128_verifySqrt(10n, 3n)).toStrictEqual([]);
 
       await expectRejection(
-        pure.Uint128_verifyLimbs(M64 + 5n, { lo: 6n, hi: 1n }),
+        pure.Uint128_verifyLimbs(M64 + 5n, { low: 6n, high: 1n }),
         'Uint128: invalid limbs',
       );
       await expectRejection(
@@ -661,8 +666,9 @@ describe('Uint128', () => {
         pure.Uint128_verifyDiv(7n, 3n, 1n),
         'Uint128: invalid quotient',
       );
+      await expectRejection(pure.Uint128_strictMul(M64, M64), OVERFLOW);
       await expectRejection(
-        pure.Uint128_verifyMul(MAX, MAX, u(MAX * MAX - P)),
+        pure.Uint128_verifyMul(MAX, MAX, toUint256(MAX * MAX - FIELD_MODULUS)),
         'Uint128: invalid product',
       );
       await expectRejection(
@@ -678,25 +684,36 @@ describe('Uint128', () => {
         ({ name }) => name === circuit,
       )?.['result-type'] as StructTypeInfo | undefined;
 
-    it('should expose toLimbs(x): Limbs { lo, hi }', () => {
+    it('should expose toLimbs(x): Limbs { low, high }', () => {
       const limbs = structOf('toLimbs');
 
       expect(limbs?.['type-name']).toBe('Struct');
       expect(limbs?.name).toBe('Limbs');
       expect(limbs?.elements.map(({ name }) => name)).toStrictEqual([
-        'lo',
-        'hi',
+        'low',
+        'high',
       ]);
     });
 
-    it('should expose mul(a, b): Uint256 { lo, hi }', () => {
+    it('should expose mul(a, b): Uint256 { low, high }', () => {
       const product = structOf('mul');
 
       expect(product?.['type-name']).toBe('Struct');
       expect(product?.name).toBe('Uint256');
       expect(product?.elements.map(({ name }) => name)).toStrictEqual([
-        'lo',
-        'hi',
+        'low',
+        'high',
+      ]);
+    });
+
+    it('should expose tryMul(a, b): Maybe { is_some, value }', () => {
+      const product = structOf('tryMul');
+
+      expect(product?.['type-name']).toBe('Struct');
+      expect(product?.name).toBe('Maybe');
+      expect(product?.elements.map(({ name }) => name)).toStrictEqual([
+        'is_some',
+        'value',
       ]);
     });
 
@@ -720,27 +737,29 @@ describe('Uint128', () => {
       const names = [
         'div',
         'divRem',
-        'max',
-        'min',
         'mul',
-        'mulChecked',
         'rem',
         'sqrt',
+        'strictMul',
         'toLimbs',
+        'tryMul',
         'verifyDiv',
         'verifyDivRem',
         'verifyLimbs',
         'verifyMul',
         'verifySqrt',
       ];
+      const wrapper = (name: string) => ({ name, pure: false, proof: true });
+      const reExport = (name: string) => ({
+        name: `Uint128_${name}`,
+        pure: true,
+        proof: true,
+      });
 
+      // Code-unit order: `Uint128_` sorts before the lower-case wrappers.
       expect(circuitSurface(readContractInfo(ARTIFACT))).toStrictEqual([
-        ...names.map((name) => ({
-          name: `Uint128_${name}`,
-          pure: true,
-          proof: true,
-        })),
-        ...names.map((name) => ({ name, pure: false, proof: true })),
+        ...names.map(reExport),
+        ...names.map(wrapper),
       ]);
     });
 

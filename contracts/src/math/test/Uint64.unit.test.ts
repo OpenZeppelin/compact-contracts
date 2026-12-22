@@ -65,20 +65,6 @@ const ROOTS: readonly (readonly [bigint, bigint])[] = [
   [MAX, ROOT_MAX],
 ];
 
-/** `[a, b, min, max]`. */
-const EXTREMES: readonly (readonly [bigint, bigint, bigint, bigint])[] = [
-  [0n, 0n, 0n, 0n],
-  [0n, 1n, 0n, 1n],
-  [1n, 0n, 0n, 1n],
-  [7n, 7n, 7n, 7n],
-  [3n, 7n, 3n, 7n],
-  [7n, 3n, 3n, 7n],
-  [0n, MAX, 0n, MAX],
-  [MAX, 0n, 0n, MAX],
-  [MAX - 1n, MAX, MAX - 1n, MAX],
-  [MAX, MAX, MAX, MAX],
-];
-
 /** `[a, b, result]`: pairs whose remainder is not below the divisor. */
 const REMAINDER_LIES: readonly (readonly [bigint, bigint, DivRem])[] = [
   [7n, 3n, { quotient: 2n, remainder: 3n }],
@@ -319,32 +305,6 @@ describe('Uint64', () => {
     });
   });
 
-  describe('min', () => {
-    for (const [a, b, min] of EXTREMES) {
-      it(`should return ${min} for ${a} and ${b}`, async () => {
-        expect(await uint64.min(a, b)).toBe(min);
-      });
-    }
-
-    it('should reject 2^64 as an operand', async () => {
-      await expectRejection(uint64.min(M, 0n), OUT_OF_RANGE);
-      await expectRejection(uint64.min(0n, M), OUT_OF_RANGE);
-    });
-  });
-
-  describe('max', () => {
-    for (const [a, b, , max] of EXTREMES) {
-      it(`should return ${max} for ${a} and ${b}`, async () => {
-        expect(await uint64.max(a, b)).toBe(max);
-      });
-    }
-
-    it('should reject 2^64 as an operand', async () => {
-      await expectRejection(uint64.max(M, 0n), OUT_OF_RANGE);
-      await expectRejection(uint64.max(0n, M), OUT_OF_RANGE);
-    });
-  });
-
   describe('pure re-exports', () => {
     it('should compute through the pure circuits', async () => {
       const pure = uint64.circuits.pure;
@@ -356,8 +316,6 @@ describe('Uint64', () => {
       expect(await pure.Uint64_div(7n, 3n)).toBe(2n);
       expect(await pure.Uint64_rem(7n, 3n)).toBe(1n);
       expect(await pure.Uint64_sqrt(10n)).toBe(3n);
-      expect(await pure.Uint64_min(3n, 7n)).toBe(3n);
-      expect(await pure.Uint64_max(3n, 7n)).toBe(7n);
     });
 
     it('should accept the right answers and reject the wrong ones', async () => {
@@ -402,8 +360,6 @@ describe('Uint64', () => {
       const names = [
         'div',
         'divRem',
-        'max',
-        'min',
         'rem',
         'sqrt',
         'verifyDiv',

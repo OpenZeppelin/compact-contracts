@@ -15,6 +15,7 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { FIELD_MODULUS, isqrt, toUint256 } from '#test-utils/fixtures/math.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUint128/contract/index.js';
 import { Uint128Simulator } from './simulators/Uint128Simulator.js';
 
@@ -22,10 +23,6 @@ const M = 1n << 128n;
 const MAX = M - 1n;
 const M64 = 1n << 64n;
 const MAX64 = M64 - 1n;
-
-/** The field modulus: the `Field` sums in the division checks wrap at this value. */
-const P =
-  52435875175126190479447740508185965837690552500527637822603658699938581184513n;
 
 // Every run is a transaction on the live backend.
 const PROPERTY_RUNS = isLiveBackend() ? 2 : 50;
@@ -60,25 +57,7 @@ const overflowingFactors = fc
     fc.tuple(fc.constant(a), fc.bigInt({ min: MAX / a + 1n, max: MAX })),
   );
 
-/** The floor of the square root of `n`. */
-const isqrt = (n: bigint): bigint => {
-  if (n < 2n) {
-    return n;
-  }
-  let x = 1n << BigInt((n.toString(2).length + 1) >> 1);
-  for (;;) {
-    const y = (x + n / x) >> 1n;
-    if (y >= x) {
-      return x;
-    }
-    x = y;
-  }
-};
-
 const pure = pureCircuits;
-
-/** `x` as a `Uint256`. */
-const u = (x: bigint) => ({ lo: x & MAX, hi: x >> 128n });
 
 /** A 256-bit value. */
 const wide = fc.bigInt({ min: 0n, max: (1n << 256n) - 1n });
@@ -88,7 +67,7 @@ describe('Uint128 property: limbs', () => {
     fc.assert(
       fc.property(operand, (x) => {
         const limbs = pure.Uint128_toLimbs(x);
-        expect(limbs).toStrictEqual({ lo: x & MAX64, hi: x >> 64n });
+        expect(limbs).toStrictEqual({ low: x & MAX64, high: x >> 64n });
         expect(() => pure.Uint128_verifyLimbs(x, limbs)).not.toThrow();
       }),
       { numRuns: PURE_RUNS },
@@ -97,9 +76,9 @@ describe('Uint128 property: limbs', () => {
 
   it('should reject every other split', () => {
     fc.assert(
-      fc.property(operand, limb, limb, (x, lo, hi) => {
-        fc.pre(hi * M64 + lo !== x);
-        expect(() => pure.Uint128_verifyLimbs(x, { lo, hi })).toThrow(
+      fc.property(operand, limb, limb, (x, low, high) => {
+        fc.pre(high * M64 + low !== x);
+        expect(() => pure.Uint128_verifyLimbs(x, { low, high })).toThrow(
           'Uint128: invalid limbs',
         );
       }),
@@ -113,7 +92,7 @@ describe('Uint128 property: multiplication', () => {
     fc.assert(
       fc.property(operand, operand, (a, b) => {
         const product = pure.Uint128_mul(a, b);
-        expect(product).toStrictEqual(u(a * b));
+        expect(product).toStrictEqual(toUint256(a * b));
         expect(() => pure.Uint128_verifyMul(a, b, product)).not.toThrow();
       }),
       { numRuns: PURE_RUNS },
@@ -124,11 +103,14 @@ describe('Uint128 property: multiplication', () => {
     fc.assert(
       fc.property(operand, operand, wide, (a, b, w) => {
         const product = a * b;
-        const lies = [w, product + P, product - P, product + 2n * P].filter(
-          (lie) => lie >= 0n && lie < 1n << 256n && lie !== product,
-        );
+        const lies = [
+          w,
+          product + FIELD_MODULUS,
+          product - FIELD_MODULUS,
+          product + 2n * FIELD_MODULUS,
+        ].filter((lie) => lie >= 0n && lie < 1n << 256n && lie !== product);
         for (const lie of lies) {
-          expect(() => pure.Uint128_verifyMul(a, b, u(lie))).toThrow(
+          expect(() => pure.Uint128_verifyMul(a, b, toUint256(lie))).toThrow(
             'Uint128: invalid product',
           );
         }
@@ -140,21 +122,34 @@ describe('Uint128 property: multiplication', () => {
   it('should return the bigint product when it fits, either way round', () => {
     fc.assert(
       fc.property(fittingFactors, ([a, b]) => {
-        expect(pure.Uint128_mulChecked(a, b)).toBe(a * b);
-        expect(pure.Uint128_mulChecked(b, a)).toBe(a * b);
+        expect(pure.Uint128_strictMul(a, b)).toBe(a * b);
+        expect(pure.Uint128_strictMul(b, a)).toBe(a * b);
+        for (const [x, y] of [
+          [a, b],
+          [b, a],
+        ]) {
+          expect(pure.Uint128_tryMul(x, y)).toStrictEqual({
+            is_some: true,
+            value: a * b,
+          });
+        }
       }),
       { numRuns: PURE_RUNS },
     );
   });
 
-  it('should fail when the product does not fit', () => {
+  it('should fail from strictMul and return none from tryMul when the product does not fit', () => {
     fc.assert(
       fc.property(overflowingFactors, ([a, b]) => {
-        expect(() => pure.Uint128_mulChecked(a, b)).toThrow(
+        expect(() => pure.Uint128_strictMul(a, b)).toThrow(
           a >= M64 && b >= M64
             ? 'Uint128: multiplication overflow'
             : 'cast from Field or Uint value to smaller Uint value failed',
         );
+        expect(pure.Uint128_tryMul(a, b)).toStrictEqual({
+          is_some: false,
+          value: 0n,
+        });
       }),
       { numRuns: PURE_RUNS },
     );
@@ -178,11 +173,11 @@ describe('Uint128 property: division', () => {
     );
   });
 
-  it('should undo mulChecked with div', () => {
+  it('should undo strictMul with div', () => {
     fc.assert(
       fc.property(fittingFactors, ([a, b]) => {
         fc.pre(b !== 0n);
-        expect(pure.Uint128_div(pure.Uint128_mulChecked(a, b), b)).toBe(a);
+        expect(pure.Uint128_div(pure.Uint128_strictMul(a, b), b)).toBe(a);
       }),
       { numRuns: PURE_RUNS },
     );
@@ -214,7 +209,11 @@ describe('Uint128 property: division', () => {
     fc.assert(
       fc.property(operand, divisor, operand, (a, b, quotient) => {
         fc.pre(quotient !== a / b);
-        expect(() => pure.Uint128_verifyDiv(a, b, quotient)).toThrow();
+        expect(() => pure.Uint128_verifyDiv(a, b, quotient)).toThrow(
+          quotient < a / b || (quotient >= M64 && b >= M64)
+            ? 'Uint128: invalid quotient'
+            : 'cast from Field or Uint value to smaller Uint value failed',
+        );
       }),
       { numRuns: PURE_RUNS },
     );
@@ -223,10 +222,12 @@ describe('Uint128 property: division', () => {
   it('should reject the pair and the quotient whose Field sum wraps to the dividend', () => {
     fc.assert(
       fc.property(operand, wideDivisor, (a, b) => {
-        const remainder = (a + P) % b;
-        const quotient = (a + P - remainder) / b;
+        const remainder = (a + FIELD_MODULUS) % b;
+        const quotient = (a + FIELD_MODULUS - remainder) / b;
         expect(quotient < M).toBe(true);
-        expect((quotient * b + remainder) % P).toBe(a % P);
+        expect((quotient * b + remainder) % FIELD_MODULUS).toBe(
+          a % FIELD_MODULUS,
+        );
 
         expect(() =>
           pure.Uint128_verifyDivRem(a, b, { quotient, remainder }),
@@ -271,23 +272,6 @@ describe('Uint128 property: square root', () => {
             ? 'Uint128: sqrt overestimate'
             : 'Uint128: sqrt underestimate',
         );
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
-});
-
-describe('Uint128 property: min and max', () => {
-  it('should select an operand, commute and split the sum', () => {
-    fc.assert(
-      fc.property(operand, operand, (a, b) => {
-        const min = pure.Uint128_min(a, b);
-        const max = pure.Uint128_max(a, b);
-        expect(min <= a && min <= b && (min === a || min === b)).toBe(true);
-        expect(max >= a && max >= b && (max === a || max === b)).toBe(true);
-        expect(pure.Uint128_min(b, a)).toBe(min);
-        expect(pure.Uint128_max(b, a)).toBe(max);
-        expect(min + max).toBe(a + b);
       }),
       { numRuns: PURE_RUNS },
     );

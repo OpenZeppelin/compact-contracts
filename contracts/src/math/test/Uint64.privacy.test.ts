@@ -8,19 +8,16 @@
 import { readFileSync } from 'node:fs';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
 const SOURCE = readFileSync(
   new URL('../Uint64.compact', import.meta.url),
   'utf8',
 );
 
-/** Source lines that are code, not comments. */
-const CODE_LINES = SOURCE.split('\n')
-  .map((line) => line.trim())
-  .filter(
-    (line) =>
-      !line.startsWith('/*') && !line.startsWith('*') && !line.startsWith('//'),
-  );
+const CODE_LINES = codeLines(SOURCE);
+
+const CODE = CODE_LINES.join('\n');
 
 const linesMatching = (pattern: RegExp): string[] =>
   CODE_LINES.filter((line) => pattern.test(line));
@@ -34,8 +31,11 @@ describe.skipIf(isLiveBackend())('Uint64 privacy: the module surface', () => {
     expect(linesMatching(/\bwitness\b/)).toStrictEqual([]);
   });
 
-  it('should import nothing', () => {
-    expect(linesMatching(/^import\b/)).toStrictEqual([]);
+  it('should import UintNCompute<64, 32> and nothing else', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([
+      'import { DivRem } from "./utils/UintNCompute"<64, 32>;',
+      'import "./utils/UintNCompute"<64, 32> prefix UintNCompute_;',
+    ]);
   });
 
   it('should not disclose', () => {
@@ -43,9 +43,13 @@ describe.skipIf(isLiveBackend())('Uint64 privacy: the module surface', () => {
   });
 
   it('should fail only through its own messages and casts', () => {
-    const messages = linesMatching(/\bassert\s*\(/).map(
-      (line) => line.match(/"([^"]*)"/)?.[1],
+    // An assert's message may sit on a continuation line, so match across
+    // lines: nothing before the message contains a quote.
+    const messages = [...CODE.matchAll(/\bassert\([^"]*?"([^"]*)"/g)].map(
+      (match) => match[1],
     );
+
+    expect(linesMatching(/\bassert\s*\(/)).toHaveLength(messages.length);
 
     expect(messages).toStrictEqual([
       'Uint64: division by zero',
@@ -72,8 +76,6 @@ describe.skipIf(isLiveBackend())('Uint64 privacy: the module surface', () => {
       'rem',
       'sqrt',
       'verifySqrt',
-      'min',
-      'max',
     ]);
   });
 
@@ -81,10 +83,19 @@ describe.skipIf(isLiveBackend())('Uint64 privacy: the module surface', () => {
     expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
   });
 
-  it('should keep the long-division state private', () => {
-    expect(linesMatching(/\bstruct Division\b/)).toStrictEqual([
-      'struct Division {',
+  it('should re-export DivRem and declare no type of its own', () => {
+    expect(linesMatching(/^export \{/)).toStrictEqual(['export { DivRem };']);
+    expect(linesMatching(/\bstruct\b/)).toStrictEqual([]);
+  });
+
+  it('should refuse a zero divisor before the long division', () => {
+    expect(linesMatching(/\bUintNCompute_\w+\(/)).toStrictEqual([
+      'return UintNCompute_divRem(a, b);',
+      'return UintNCompute_sqrt(n);',
     ]);
+    expect(
+      CODE_LINES[CODE_LINES.indexOf('return UintNCompute_divRem(a, b);') - 1],
+    ).toBe('assert(b != 0, "Uint64: division by zero");');
   });
 
   it('should contain no if or for statement', () => {
