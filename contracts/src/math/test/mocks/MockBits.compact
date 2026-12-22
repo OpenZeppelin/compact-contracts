@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes the Bits module's circuits so they can be driven
+// directly from off-chain tests, at N = 0, 8, 64, 128 and 248. `shr<N>_<k>`
+// fixes `k` and returns the narrowest result, `shr<N>To<R>` takes `k` at run
+// time. DO NOT deploy or use this contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../Bits"<0> prefix Bits0_;
+
+import "../../Bits"<8> prefix Bits8_;
+
+import "../../Bits"<64> prefix Bits64_;
+
+import "../../Bits"<128> prefix Bits128_;
+
+import "../../Bits"<248> prefix Bits248_;
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export {
+  Bits0_HALF, Bits0_exp2,
+  Bits8_HALF, Bits8_exp2,
+  Bits64_HALF, Bits64_exp2,
+  Bits128_HALF, Bits128_exp2,
+  Bits248_HALF, Bits248_exp2
+};
+
+// `shr` is generic in R, so each specialization gets its own wrapper.
+export pure circuit Bits_shr0_0(x: Uint<0>): Uint<0> {
+  return Bits0_shr<0>(x, 0);
+}
+
+export pure circuit Bits_shr8_8(x: Uint<8>): Uint<0> {
+  return Bits8_shr<0>(x, 8);
+}
+
+export pure circuit Bits_shr8_7(x: Uint<8>): Uint<1> {
+  return Bits8_shr<1>(x, 7);
+}
+
+export pure circuit Bits_shr8_0(x: Uint<8>): Uint<8> {
+  return Bits8_shr<8>(x, 0);
+}
+
+export pure circuit Bits_shr64_61(x: Uint<64>): Uint<3> {
+  return Bits64_shr<3>(x, 61);
+}
+
+export pure circuit Bits_shr128_126(x: Uint<128>): Uint<2> {
+  return Bits128_shr<2>(x, 126);
+}
+
+export pure circuit Bits_shr128_64(x: Uint<128>): Uint<64> {
+  return Bits128_shr<64>(x, 64);
+}
+
+export pure circuit Bits_shr248_240(x: Uint<248>): Uint<8> {
+  return Bits248_shr<8>(x, 240);
+}
+
+export pure circuit Bits_shr8To8(x: Uint<8>, k: Uint<8>): Uint<8> {
+  return Bits8_shr<8>(x, k);
+}
+
+export pure circuit Bits_shr8To3(x: Uint<8>, k: Uint<8>): Uint<3> {
+  return Bits8_shr<3>(x, k);
+}
+
+export pure circuit Bits_shr128To128(x: Uint<128>, k: Uint<8>): Uint<128> {
+  return Bits128_shr<128>(x, k);
+}
+
+// `R` is below `N - k`, so every call fails.
+export pure circuit Bits_shrMismatch(x: Uint<128>): Uint<2> {
+  return Bits128_shr<2>(x, 120);
+}
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit shr0_0(x: Uint<0>): Uint<0> {
+  _invocations.increment(1);
+  return Bits0_shr<0>(x, 0);
+}
+
+export circuit shr8_8(x: Uint<8>): Uint<0> {
+  _invocations.increment(1);
+  return Bits8_shr<0>(x, 8);
+}
+
+export circuit shr8_7(x: Uint<8>): Uint<1> {
+  _invocations.increment(1);
+  return Bits8_shr<1>(x, 7);
+}
+
+export circuit shr8_0(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return Bits8_shr<8>(x, 0);
+}
+
+export circuit shr64_61(x: Uint<64>): Uint<3> {
+  _invocations.increment(1);
+  return Bits64_shr<3>(x, 61);
+}
+
+export circuit shr128_126(x: Uint<128>): Uint<2> {
+  _invocations.increment(1);
+  return Bits128_shr<2>(x, 126);
+}
+
+export circuit shr128_64(x: Uint<128>): Uint<64> {
+  _invocations.increment(1);
+  return Bits128_shr<64>(x, 64);
+}
+
+export circuit shr248_240(x: Uint<248>): Uint<8> {
+  _invocations.increment(1);
+  return Bits248_shr<8>(x, 240);
+}
+
+export circuit shr8To8(x: Uint<8>, k: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return Bits8_shr<8>(x, k);
+}
+
+export circuit shr8To3(x: Uint<8>, k: Uint<8>): Uint<3> {
+  _invocations.increment(1);
+  return Bits8_shr<3>(x, k);
+}
+
+export circuit shr128To128(x: Uint<128>, k: Uint<8>): Uint<128> {
+  _invocations.increment(1);
+  return Bits128_shr<128>(x, k);
+}
+
+export circuit shrMismatch(x: Uint<128>): Uint<2> {
+  _invocations.increment(1);
+  return Bits128_shr<2>(x, 120);
+}
+
+export circuit HALF(): Field {
+  _invocations.increment(1);
+  return Bits128_HALF();
+}
+
+export circuit exp2(k: Uint<8>): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(k);
+}
+
+// The exponent as a literal, which the compiler folds.
+export circuit exp2_0(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(0);
+}
+
+export circuit exp2_1(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(1);
+}
+
+export circuit exp2_64(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(64);
+}
+
+export circuit exp2_248(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(248);
+}
+
+export circuit exp2_254(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(254);
+}
+
+export circuit exp2_255(): Field {
+  _invocations.increment(1);
+  return Bits128_exp2(255);
+}
