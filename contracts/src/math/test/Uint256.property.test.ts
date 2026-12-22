@@ -62,6 +62,12 @@ const divisor = fc.bigInt({ min: 1n, max: MAX256 });
 /** A `Uint<128>`. */
 const limb = fc.bigInt({ min: 0n, max: MAX128 });
 
+/** A field element. */
+const fieldElement = fc.bigInt({ min: 0n, max: P - 1n });
+
+/** 32 bytes. */
+const bytes32 = fc.uint8Array({ minLength: 32, maxLength: 32 });
+
 /** `[a, b]` with `a * b` below `2^256`, `a` fitting a limb. */
 const fittingFactors = limb.chain((a) =>
   fc.tuple(
@@ -348,6 +354,62 @@ describe('Uint256 property: impure wrappers', () => {
         ).toStrictEqual([]);
       }),
       { numRuns: PROPERTY_RUNS },
+    );
+  });
+});
+
+describe('Uint256 property: field conversions', () => {
+  it('should split a field element into limbs that fold back and verify', () => {
+    fc.assert(
+      fc.property(fieldElement, (f) => {
+        const x = pure.Uint256_fromField(f);
+        expect(x).toStrictEqual(u(f));
+        expect(pure.Uint256_toField(x)).toBe(f);
+        expect(() => pure.Uint256_verifyFromField(f, x)).not.toThrow();
+        expect(() => pure.Uint256_verifyFromField(f, u(f + P))).toThrow(
+          'Uint256: field limbs exceed modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject every limb pair other than the field element', () => {
+    fc.assert(
+      fc.property(fieldElement, value, (f, claim) => {
+        fc.pre(claim !== f);
+        expect(() => pure.Uint256_verifyFromField(f, u(claim))).toThrow(
+          claim < P
+            ? 'Uint256: invalid field limbs'
+            : 'Uint256: field limbs exceed modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should fail toField at and above the modulus', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: P, max: MAX256 }), (x) => {
+        expect(() => pure.Uint256_toField(u(x))).toThrow(
+          'Uint256: value exceeds field modulus',
+        );
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should accept the encoding toBytes32 produces and reject any other', () => {
+    fc.assert(
+      fc.property(value, bytes32, (x, claim) => {
+        const bytes = pure.Uint256_toBytes32(u(x));
+        expect(() => pure.Uint256_verifyToBytes32(u(x), bytes)).not.toThrow();
+        fc.pre(big(bytes32Circuits.Bytes32_toUint256(claim)) !== x);
+        expect(() => pure.Uint256_verifyToBytes32(u(x), claim)).toThrow(
+          'Uint256: invalid bytes',
+        );
+      }),
+      { numRuns: PURE_RUNS },
     );
   });
 });

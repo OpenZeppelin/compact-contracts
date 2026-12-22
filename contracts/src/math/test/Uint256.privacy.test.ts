@@ -74,6 +74,10 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'Uint256: invalid quotient',
       'Uint256: sqrt overestimate',
       'Uint256: sqrt underestimate',
+      'Uint256: value exceeds field modulus',
+      'Uint256: field limbs exceed modulus',
+      'Uint256: invalid field limbs',
+      'Uint256: invalid bytes',
     ]);
   });
 
@@ -99,6 +103,10 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'verifyMulChecked',
       'verifyDivRem',
       'verifySqrt',
+      'toField',
+      'fromField',
+      'verifyFromField',
+      'verifyToBytes32',
     ]);
   });
 
@@ -106,11 +114,20 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
   });
 
-  it('should never compare whole values in Field', () => {
-    // The one Field equation, the full product of two limbs, is checked in
-    // Uint128. Every Field product here is a cross term cast back to a
-    // Uint before any comparison.
-    expect(linesMatching(/as Field\) ==/)).toStrictEqual([]);
+  it('should bound every Field equation before it', () => {
+    // The full product of two limbs is checked in Uint128. The one Field
+    // equation here, in verifyFromField, follows the bound of the limbs
+    // below the modulus. Every Field product here is a cross term cast back
+    // to a Uint before any comparison.
+    const equations = linesMatching(/as Field\) ==/);
+    expect(equations).toHaveLength(1);
+    const guards = linesMatching(
+      /^assert\(ltModulus\(x\), "Uint256: field limbs/,
+    );
+    expect(guards).toHaveLength(1);
+    expect(CODE_LINES.indexOf(equations[0])).toBeGreaterThan(
+      CODE_LINES.indexOf(guards[0]),
+    );
     const products = linesMatching(/as Field\) \* \(/);
     expect(products).toHaveLength(2);
     for (const product of products) {
