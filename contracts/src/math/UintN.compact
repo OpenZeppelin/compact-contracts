@@ -5,49 +5,222 @@ pragma language_version >= 0.28.0;
 
 /**
  * @module UintN
- * @description Wrapping arithmetic on `Uint<N>` for any width `N`: results
- * are reduced modulo `2^N`, and no input fails. Instantiate with a width, e.g.
- * `UintN<64>`, `UintN<248>`.
+ * @description Arithmetic on `Uint<N>` that the language does not provide,
+ * at any width up to its largest, 248 bits. Instantiate with a width, e.g.
+ * `UintN<64>`, `UintN<248>`. `Uint256` covers 256 bits. Every circuit is pure
+ * and the module declares no witness.
  *
- * @dev Names and semantics follow Rust's `wrapping_add` and `wrapping_sub`.
- * The `Field` shape follows Noir's `WrappingAdd` and `WrappingSub`, with
- * arkworks' `UInt<N>` as the generic-width precedent. Noir's `as` truncates,
- * but `as Uint<N>` fails out of range. Each circuit therefore reduces
- * explicitly, selects between two `Field` arms, and casts once, outside the
- * select.
+ * Three products differ in what happens above the result type:
  *
- * @dev The `Field` arithmetic is exact while `a + b` stays below the field
- * modulus, which holds for `N <= 253` and so for every width `Uint<N>` admits.
+ * - `mul<R>(a, b)` fails.
+ * - `tryMul<R>(a, b)` returns `none`.
+ * - `wideningMul(a, b)` returns the full product in two halves, so nothing is
+ *   above it. At `N = 128` the two halves are a `Uint256`.
+ *
+ * `wideningMul`, `divRem`, `div` and `sqrt` work the answer out in the
+ * circuit. Their `verify...` form takes the answer as an argument and checks
+ * it, for a fraction of the rows: 261 instead of 3848 for `divRem` at 128
+ * bits. The caller computes the answer off-chain and passes it as a circuit
+ * argument or reads it from a witness it declares. A remainder is checked
+ * through `verifyDivRem`, which needs the quotient too.
+ *
+ * ```compact
+ * import "../math/UintN"<128> prefix U128_;
+ *
+ * export circuit fee(amount: Uint<128>, rate: Uint<128>): Uint<128> {
+ *   return U128_div(U128_mul<128>(amount, rate), 10000);
+ * }
+ *
+ * export circuit feeChecked(amount: Uint<128>, rate: Uint<128>, claimed: Uint<128>): Uint<128> {
+ *   U128_verifyDiv(U128_mul<128>(amount, rate), 10000, claimed);
+ *   return claimed;
+ * }
+ * ```
+ *
+ * @dev Names follow Rust's `wrapping_add`, `wrapping_sub` and
+ * `widening_mul`. A module generic is the width of the operands and a circuit
+ * generic the width of the result.
+ *
+ * @dev Field wrap. Products are taken in `Field`, which is exact below its
+ * modulus, about `2^254.9`. A sum of two `Uint<N>` always is. A product of
+ * two `Uint<N>` is only up to `N = 127`, so above that `isExact` bounds it
+ * from the size of its factors first. `verifyWideningMul` checks a product
+ * that can reach `2^256`, so it bounds the high half first, see its `@dev`.
+ *
+ * @dev Every circuit must compile at every width from 0 to 248: the compiler
+ * checks the whole module at each width it is imported with. A condition on
+ * `N` or `R` is settled at compile time and costs no rows.
+ *
+ * @notice Security:
+ * - A `verify...` circuit accepts exactly one answer. Any other value fails
+ *   with the module's own message, except a quotient above the true one in
+ *   `verifyDiv`, which can fail the compiler's cast instead.
+ * - A zero divisor fails every division circuit.
+ * - `add`, `sub` and `mul` never wrap. `sub` fails with
+ *   `UintN: subtraction underflow`, `add` with the compiler's cast error, and
+ *   `mul` with `UintN: multiplication overflow` or the cast error.
+ *
+ * @notice Caller duties:
+ * - A `verify...` argument is unverified until the call returns. Use it
+ *   only after the call.
+ * - Narrower operands are accepted by subtyping (`Uint<64>` is a
+ *   `Uint<128>`), and a result narrows with `as`.
+ * - The comparisons are native, and so are checked `-` and `+`. At 248 bits
+ *   `+` does not compile; `add` does.
+ *
+ * @dev No ledger state. Imports `Bits` for the powers of two and the shifts,
+ * and `Maybe` from the standard library.
  *
  * Supported Operations:
  * - MODULUS(): `2^N` as a `Field`.
- * - wrappingAdd(a, b): `(a + b) mod 2^N`.
- * - wrappingSub(a, b): `(a - b) mod 2^N`.
+ * - MAX(): `2^N - 1`, the largest `Uint<N>`.
+ * - min(a, b), max(a, b): the smaller and the larger operand.
+ * - add(a, b): `a + b`, failing above `2^N - 1`.
+ * - sub(a, b): `a - b`, failing below 0.
+ * - wrappingAdd(a, b), wrappingSub(a, b): `(a + b) mod 2^N` and `(a - b) mod 2^N`.
+ * - mul<R>(a, b): `a * b` as a `Uint<R>`, failing above `2^R - 1`.
+ * - tryMul<R>(a, b): `a * b` as a `Uint<R>`, or `none` above `2^R - 1`.
+ * - wideningMul(a, b), verifyWideningMul(a, b, product): the full product, as a
+ *   `WideUint`. The check takes an `N` of at most 128.
+ * - divRem(a, b), verifyDivRem(a, b, result): the quotient and remainder.
+ * - div(a, b), verifyDiv(a, b, quotient): `a / b`, rounded down.
+ * - rem(a, b): `a mod b`.
+ * - pow<W>(base, exponent): `base^exponent` as a `Uint<W>`.
+ * - sqrt<R>(n), verifySqrt<R>(n, root): the floor of the square root of `n`.
  */
 module UintN<#N> {
+  import { Maybe, some, none } from CompactStandardLibrary;
+  import "./Bits"<N> prefix Bits_;
+  import "./Bits"<124> prefix Bits124_;
+  import "./Bits"<195> prefix Bits195_;
+  import "./Bits"<248> prefix Bits248_;
+
   /**
-   * @description `2^N` as a `Field`: the modulus of every circuit in this
-   * module.
+   * @description An unsigned integer of `2 * N` bits: `high * 2^N + low`.
+   */
+  export struct WideUint {
+    low: Uint<N>,
+    high: Uint<N>
+  }
+
+  /**
+   * @description The quotient and remainder of a division:
+   * `quotient * divisor + remainder == dividend` with `remainder < divisor`.
+   */
+  export struct DivRem {
+    quotient: Uint<N>,
+    remainder: Uint<N>
+  }
+
+  /**
+   * @description `2^N` as a `Field`: the modulus of the wrapping circuits.
    *
    * @constraints k=6, rows=31 (any N)
    *
    * @returns {Field} `2^N`.
    */
   export pure circuit MODULUS(): Field {
-    return fold((acc: Field, _bit: Boolean): Field => acc * 2,
-                1 as Field,
-                default<Vector<N, Boolean>>);
+    return Bits_exp2(N);
+  }
+
+  /**
+   * @description The largest `Uint<N>`.
+   *
+   * @constraints k=6, rows=31 (any N)
+   *
+   * @returns {Uint<N>} `2^N - 1`.
+   */
+  export pure circuit MAX(): Uint<N> {
+    return (MODULUS() - 1) as Uint<N>;
+  }
+
+  /**
+   * @description The smaller of `a` and `b`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=9, rows=68
+   * - UintN<64>: k=9, rows=99
+   * - UintN<128>: k=9, rows=137
+   * - UintN<248>: k=9, rows=209
+   *
+   * @param {Uint<N>} a - The first operand.
+   * @param {Uint<N>} b - The second operand.
+   * @returns {Uint<N>} `a` when `a < b`, else `b`.
+   */
+  export pure circuit min(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return a < b ? a : b;
+  }
+
+  /**
+   * @description The larger of `a` and `b`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=9, rows=68
+   * - UintN<64>: k=9, rows=99
+   * - UintN<128>: k=9, rows=137
+   * - UintN<248>: k=9, rows=209
+   *
+   * @param {Uint<N>} a - The first operand.
+   * @param {Uint<N>} b - The second operand.
+   * @returns {Uint<N>} `b` when `a < b`, else `a`.
+   */
+  export pure circuit max(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return a < b ? b : a;
+  }
+
+  /**
+   * @description `a + b`, failing when the sum exceeds `2^N - 1`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=7, rows=62
+   * - UintN<64>: k=7, rows=104
+   * - UintN<128>: k=8, rows=152
+   * - UintN<248>: k=8, rows=242
+   *
+   * Requirements:
+   *
+   * - `a + b` is below `2^N`.
+   *
+   * @param {Uint<N>} a - The first operand.
+   * @param {Uint<N>} b - The second operand.
+   * @returns {Uint<N>} The sum.
+   */
+  export pure circuit add(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return ((a as Field) + (b as Field)) as Uint<N>;
+  }
+
+  /**
+   * @description `a - b`, failing when `b` exceeds `a`.
+   *
+   * @constraints depends on N:
+   * - UintN<8>: k=9, rows=72
+   * - UintN<64>: k=9, rows=103
+   * - UintN<128>: k=9, rows=141
+   * - UintN<248>: k=9, rows=213
+   *
+   * Requirements:
+   *
+   * - `b` is not above `a`.
+   *
+   * @param {Uint<N>} a - The minuend.
+   * @param {Uint<N>} b - The subtrahend.
+   * @returns {Uint<N>} The difference.
+   */
+  export pure circuit sub(a: Uint<N>, b: Uint<N>): Uint<N> {
+    assert(a >= b, "UintN: subtraction underflow");
+    return a - b;
   }
 
   /**
    * @description Wrapping (modular) addition. Computes `a + b`, wrapping
-   * around at the boundary of the type.
+   * around at the boundary of the type. Never fails.
    *
    * @dev The wrap test is `a > MAX - b`, which needs no `Uint<N + 1>`.
    *
    * @constraints depends on N:
    * - UintN<8>: k=9, rows=85
    * - UintN<64>: k=9, rows=133
+   * - UintN<128>: k=9, rows=193
    * - UintN<248>: k=9, rows=307
    *
    * @param {Uint<N>} a - The first operand.
@@ -63,11 +236,12 @@ module UintN<#N> {
 
   /**
    * @description Wrapping (modular) subtraction. Computes `a - b`, wrapping
-   * around at the boundary of the type.
+   * around at the boundary of the type. Never fails.
    *
    * @constraints depends on N:
    * - UintN<8>: k=9, rows=73
    * - UintN<64>: k=9, rows=118
+   * - UintN<128>: k=9, rows=172
    * - UintN<248>: k=9, rows=274
    *
    * @param {Uint<N>} a - The minuend.
@@ -77,5 +251,560 @@ module UintN<#N> {
   export pure circuit wrappingSub(a: Uint<N>, b: Uint<N>): Uint<N> {
     const diff = (a as Field) - (b as Field);
     return (a < b ? diff + MODULUS() : diff) as Uint<N>;
+  }
+
+  /**
+   * @description `a * b` as a `Uint<R>`, failing when the product exceeds
+   * `2^R - 1`. `R` may be below, at or above `N`: `R = 2 * N` never fails.
+   *
+   * @constraints depends on N and R:
+   * - UintN<64>, mul<64>: k=7, rows=104
+   * - UintN<64>, mul<128>: k=7, rows=120
+   * - UintN<128>, mul<128>: k=9, rows=184
+   * - UintN<128>, mul<248>: k=9, rows=214
+   * - UintN<248>, mul<248>: k=11, rows=1733
+   *
+   * Requirements:
+   *
+   * - `a * b` is below `2^R`.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {Uint<R>} The product.
+   */
+  export pure circuit mul<#R>(a: Uint<N>, b: Uint<N>): Uint<R> {
+    assert(isExact<R, 254>(a, b), "UintN: multiplication overflow");
+    return ((a as Field) * (b as Field)) as Uint<R>;
+  }
+
+  /**
+   * @description Whether the sizes of `a` and `b` keep `a * b` below `2^B` or
+   * `2^(R + 1)`, and so exact in `Field`. False only when `a * b` is at or
+   * above `2^R`.
+   *
+   * @dev A factor below `2^(B - N)` keeps the product below `2^B`. While
+   * `2 * N + R <= 2 * B`, a product below `2^R` always has such a factor.
+   * Past that the leading zeros of both factors decide: they give the
+   * product's length to within one bit.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {Boolean} Whether the product is exact.
+   */
+  pure circuit isExact<#R, #B>(a: Uint<N>, b: Uint<N>): Boolean {
+    const bound = (N + N > B ? Bits_exp2((B - N) as Uint<8>) : 0 as Field) as Uint<N>;
+    // Outside the return, where `||` would make every cast of `normalize` a
+    // conditional one, at twice the rows.
+    const lengthsFit = N + N + R > B + B
+                         && normalize(a)[1] + normalize(b)[1] + R + 1 >= N + N;
+    return N + N <= B || a < bound || b < bound || lengthsFit;
+  }
+
+  /**
+   * @description `x` shifted left until its top bit is set. `x` must not be
+   * zero.
+   *
+   * @param {Uint<N>} x - The value.
+   * @returns {[Uint<N>, Uint<8>, Field]} `[value, zeros, weight]`: the shifted value, the
+   * number of bits it moved, and `2^zeros`.
+   */
+  pure circuit normalize(x: Uint<N>): [Uint<N>, Uint<8>, Field] {
+    return fold(normalizeStep, [x, 0, 1 as Field], [128, 64, 32, 16, 8, 4, 2, 1]);
+  }
+
+  /**
+   * @description One step of `normalize`: moves the value by `k` bits when its
+   * top `k` bits are zero.
+   *
+   * @param {[Uint<N>, Uint<8>, Field]} state - `[value, zeros, weight]` before the step.
+   * @param {Uint<8>} k - The number of bits.
+   * @returns {[Uint<N>, Uint<8>, Field]} The state after the step.
+   */
+  pure circuit normalizeStep(state: [Uint<N>, Uint<8>, Field],
+                             k: Uint<8>): [Uint<N>, Uint<8>, Field] {
+    const [value, zeros, weight] = state;
+    const bound = Bits_exp2((k < N ? N - k : 0) as Uint<8>) as Uint<N>;
+    const moves = k < N && value < bound;
+    const factor = moves ? Bits_exp2(k) : 1 as Field;
+    return [
+      ((value as Field) * factor) as Uint<N>,
+      (zeros + (moves ? k : 0)) as Uint<8>,
+      weight * factor
+    ];
+  }
+
+  /**
+   * @description `a * b` as a `Uint<R>` when it is below `2^R`, else `none`.
+   * Never fails, so the caller decides what an overflow means.
+   *
+   * @constraints depends on N and R:
+   * - UintN<64>, tryMul<64>: k=9, rows=225
+   * - UintN<128>, tryMul<128>: k=9, rows=292
+   * - UintN<248>, tryMul<248>: k=11, rows=1926
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {Maybe<Uint<R>>} `some` product, or `none` on overflow.
+   */
+  export pure circuit tryMul<#R>(a: Uint<N>, b: Uint<N>): Maybe<Uint<R>> {
+    const exact = isExact<R, 248>(a, b);
+    const product = exact ? (a as Field) * (b as Field) : 0 as Field;
+    // `isExact` lets a product of 249 bits through at R = 248 only.
+    const over = R == 248
+                   && N + N > 248
+                   && ((product as Bytes<32>) as Vector<32, Uint<8>>)[31] != 0;
+    const bounded = (over ? 0 as Field : product) as Uint<248>;
+    const fits = exact && !over && bounded <= ((Bits_exp2(R) - 1) as Uint<R>);
+    return fits ? some<Uint<R>>(bounded as Uint<R>) : none<Uint<R>>();
+  }
+
+  /**
+   * @description The full product `a * b`, in two halves. Never fails.
+   *
+   * @dev Up to `N = 124` the full product fits a `Uint`: `mul<R>` with
+   * `R = 2 * N` returns it for a fraction of the rows.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=12, rows=3626
+   * - UintN<128>: k=13, rows=4429
+   * - UintN<248>: k=14, rows=14274
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {WideUint} The product: `high * 2^N + low`.
+   */
+  export pure circuit wideningMul(a: Uint<N>, b: Uint<N>): WideUint {
+    return N <= 128 ? mulNarrow(a, b) : mulWide(a, b);
+  }
+
+  /**
+   * @description `wideningMul` for `N` up to 128.
+   *
+   * @dev Splits both factors at 64 bits. Everything below `2^128`, plus the
+   * carry above it, is one `Uint<195>`. `Bits.shr` takes its bits from `N`
+   * up, and the low half is what remains.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {WideUint} The product.
+   */
+  pure circuit mulNarrow(a: Uint<N>, b: Uint<N>): WideUint {
+    const aHigh = Bits_shr<64>(a, 64);
+    const bHigh = Bits_shr<64>(b, 64);
+    const aLow = ((a as Field) - (aHigh as Field) * Bits_exp2(64)) as Uint<64>;
+    const bLow = ((b as Field) - (bHigh as Field) * Bits_exp2(64)) as Uint<64>;
+    const lower = aLow * bLow + (aLow * bHigh + aHigh * bLow) * 0x10000000000000000;
+    const carry = Bits195_shr<195>(lower as Uint<195>, N as Uint<8>);
+    return WideUint {
+      low: ((lower as Field) - (carry as Field) * MODULUS()) as Uint<N>,
+      high: (((aHigh * bHigh) as Field) * Bits_exp2((N <= 128 ? 128 - N : 0) as Uint<8>)
+               + (carry as Field)) as Uint<N>
+    };
+  }
+
+  /**
+   * @description `wideningMul` for `N` above 128.
+   *
+   * @dev Long multiplication on 124-bit limbs, which gives the product as
+   * `limb0 + limb1 * 2^124 + top * 2^248`. The low half ends `N - 124` bits
+   * into `limb1`. Every sum fits a `Uint<248>`.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @returns {WideUint} The product.
+   */
+  pure circuit mulWide(a: Uint<N>, b: Uint<N>): WideUint {
+    const aHigh = Bits_shr<124>(a, 124);
+    const bHigh = Bits_shr<124>(b, 124);
+    const aLow = ((a as Field) - (aHigh as Field) * Bits_exp2(124)) as Uint<124>;
+    const bLow = ((b as Field) - (bHigh as Field) * Bits_exp2(124)) as Uint<124>;
+    const [limb0, carry0] = halve(aLow * bLow);
+    const [middle, carry1] = halve(aHigh * bLow + carry0);
+    const [limb1, carry2] = halve(aLow * bHigh + middle);
+    const top = aHigh * bHigh + carry1 + carry2;
+    const bits = (N > 128 ? N - 124 : 0) as Uint<8>;
+    const carry = Bits124_shr<124>(limb1, bits);
+    return WideUint {
+      low: ((limb0 as Field)
+              + ((limb1 as Field) - (carry as Field) * Bits_exp2(bits)) * Bits_exp2(124)) as Uint<N>,
+      high: ((carry as Field) + (top as Field) * Bits_exp2((248 - N) as Uint<8>)) as Uint<N>
+    };
+  }
+
+  /**
+   * @description `x` as two 124-bit halves.
+   *
+   * @param {Uint<248>} x - The value.
+   * @returns {[Uint<124>, Uint<124>]} `[low, high]`.
+   */
+  pure circuit halve(x: Uint<248>): [Uint<124>, Uint<124>] {
+    const high = Bits248_shr<124>(x, 124);
+    return [((x as Field) - (high as Field) * Bits_exp2(124)) as Uint<124>, high];
+  }
+
+  /**
+   * @description Fails unless `product == a * b`, the full product.
+   *
+   * @dev The `Field` equation holds for `a * b` plus any multiple of the field
+   * modulus. Up to `N = 127` both sides are below it. At 128 `highFits`
+   * bounds `product.high` to a range narrower than the modulus.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=8, rows=148
+   * - UintN<128>: k=9, rows=332
+   *
+   * Requirements:
+   *
+   * - `N` is at most 128.
+   * - `product` equals `a * b`.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @param {WideUint} product - The claimed product.
+   */
+  export pure circuit verifyWideningMul(a: Uint<N>, b: Uint<N>, product: WideUint): [] {
+    assert(N <= 128, "UintN: N must be at most 128");
+    assert(N <= 127 || highFits(a, b, product.high), "UintN: invalid product");
+    assert((a as Field) * (b as Field)
+             == (product.high as Field) * MODULUS() + (product.low as Field),
+           "UintN: invalid product");
+  }
+
+  /**
+   * @description Whether `high` is in the range that the top two bits of the
+   * factors allow for the high half of their product, at `N = 128`.
+   *
+   * @dev With `aTop` and `bTop` those bits, `a * b` lies in
+   * `[aTop * bTop, (aTop + 1) * (bTop + 1)) * 2^252`, and so does any product
+   * whose `high` is in range. That is at most `7 * 2^252` wide, below the
+   * field modulus, so only `a * b` satisfies the `Field` equation.
+   *
+   * @param {Uint<N>} a - The first factor.
+   * @param {Uint<N>} b - The second factor.
+   * @param {Uint<N>} high - The claimed high half.
+   * @returns {Boolean} Whether `high` is in range.
+   */
+  pure circuit highFits(a: Uint<N>, b: Uint<N>, high: Uint<N>): Boolean {
+    const aTop = Bits_shr<2>(a, 126);
+    const bTop = Bits_shr<2>(b, 126);
+    const unit = Bits_exp2(124) as Uint<125>;
+    return aTop * bTop * unit <= high && high < (aTop + 1) * (bTop + 1) * unit;
+  }
+
+  /**
+   * @description The quotient and remainder of `a / b`, by long division,
+   * one quotient bit at a time, most significant first.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=11, rows=1819
+   * - UintN<128>: k=12, rows=3848
+   * - UintN<160>: k=14, rows=12692
+   * - UintN<248>: k=15, rows=25758
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  export pure circuit divRem(a: Uint<N>, b: Uint<N>): DivRem {
+    assert(b != 0, "UintN: division by zero");
+    return N <= 128 ? divNarrow(a, b) : divWide(a, b);
+  }
+
+  /**
+   * @description `divRem` for `N` up to 128.
+   *
+   * @dev Each step subtracts `b * 2^i` when it fits. For `i` at or above 64
+   * that needs a `b` below `2^64`, so one factor always is and the product
+   * fits a `Uint<192>`. The quotient is a `Field` until the end to skip a
+   * range check per bit.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  pure circuit divNarrow(a: Uint<N>, b: Uint<N>): DivRem {
+    const divisor = (N <= 128 ? b : 0) as Uint<128>;
+    const isShort = divisor < 0x10000000000000000;
+    const short = (isShort ? divisor : 0) as Uint<64>;
+    const weight = Bits_exp2((N <= 128 ? N : 0) as Uint<8>) * Bits_HALF();
+    const [remainder, _weight, quotient, _index] =
+      fold((state: [Uint<N>, Field, Field, Uint<8>],
+            _bit: Boolean): [Uint<N>, Field, Field, Uint<8>] =>
+             divNarrowStep(divisor, short, isShort, state),
+           [a, weight, 0 as Field, 0],
+           default<Vector<N, Boolean>>);
+    return DivRem { quotient as Uint<N>, remainder };
+  }
+
+  /**
+   * @description One bit of the quotient: set when `divisor * weight` still
+   * fits in the remainder.
+   *
+   * @param {Uint<128>} divisor - The divisor.
+   * @param {Uint<64>} short - The divisor when it is below `2^64`, else 0.
+   * @param {Boolean} isShort - Whether the divisor is below `2^64`.
+   * @param {[Uint<N>, Field, Field, Uint<8>]} state - `[remainder, weight, quotient,
+   * index]` before the bit.
+   * @returns {[Uint<N>, Field, Field, Uint<8>]} The state after the bit.
+   */
+  pure circuit divNarrowStep(divisor: Uint<128>, short: Uint<64>, isShort: Boolean,
+                             state: [Uint<N>, Field, Field, Uint<8>]
+                            ): [Uint<N>, Field, Field, Uint<8>] {
+    const [remainder, weight, quotient, index] = state;
+    const isTop = index + 64 < N;
+    const part = isTop
+                   ? short * (weight as Uint<128>)
+                   : divisor * ((isTop ? 0 as Field : weight) as Uint<64>);
+    const fits = (isShort || !isTop) && remainder >= part;
+    return [
+      (fits ? remainder - part : remainder) as Uint<N>,
+      weight * Bits_HALF(),
+      quotient + (fits ? weight : 0 as Field),
+      (index + 1) as Uint<8>
+    ];
+  }
+
+  /**
+   * @description `divRem` for `N` above 128.
+   *
+   * @dev Starts from `b` shifted left until its top bit is set, so `part`
+   * never exceeds a `Uint<N>`, and halves it until it is `b` again. The steps
+   * after that do nothing.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {DivRem} The quotient and the remainder.
+   */
+  pure circuit divWide(a: Uint<N>, b: Uint<N>): DivRem {
+    const [part, _zeros, weight] = normalize(b);
+    const [remainder, _part, _weight, quotient, _active] =
+      fold(divWideStep, [a, part as Field, weight, 0 as Field, true], default<Vector<N, Boolean>>);
+    return DivRem { quotient as Uint<N>, remainder };
+  }
+
+  /**
+   * @description One bit of the quotient: set when `part` still fits in the
+   * remainder.
+   *
+   * @param {[Uint<N>, Field, Field, Field, Boolean]} state - `[remainder, part, weight,
+   * quotient, active]` before the bit, with `part` the divisor times `weight`.
+   * @param {Boolean} _bit - Unused, the element `fold` passes.
+   * @returns {[Uint<N>, Field, Field, Field, Boolean]} The state after the bit.
+   */
+  pure circuit divWideStep(state: [Uint<N>, Field, Field, Field, Boolean],
+                           _bit: Boolean): [Uint<N>, Field, Field, Field, Boolean] {
+    const [remainder, part, weight, quotient, active] = state;
+    const bounded = (active ? part : 0 as Field) as Uint<N>;
+    const fits = active && remainder >= bounded;
+    return [
+      fits ? remainder - bounded : remainder,
+      part * Bits_HALF(),
+      weight * Bits_HALF(),
+      quotient + (fits ? weight : 0 as Field),
+      active && weight != (1 as Field)
+    ];
+  }
+
+  /**
+   * @description Fails unless `result` is the quotient and remainder of
+   * `a / b`.
+   *
+   * @dev `quotient * b <= a < 2^N`, so `isExact` holds for the true quotient
+   * and makes the `Field` equation exact for any other. `remainder < b` then
+   * leaves one solution.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=9, rows=163
+   * - UintN<128>: k=9, rows=261
+   * - UintN<248>: k=11, rows=1846
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `result.remainder` is below `b`.
+   * - `result.quotient * b + result.remainder` equals `a`.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @param {DivRem} result - The claimed quotient and remainder.
+   */
+  export pure circuit verifyDivRem(a: Uint<N>, b: Uint<N>, result: DivRem): [] {
+    assert(b != 0, "UintN: division by zero");
+    assert(result.remainder < b, "UintN: invalid remainder");
+    assert(isExact<N, 254>(result.quotient, b), "UintN: invalid quotient");
+    assert((result.quotient as Field) * (b as Field) + (result.remainder as Field) == (a as Field),
+           "UintN: invalid quotient");
+  }
+
+  /**
+   * @description `a / b`, rounded down.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=11, rows=1795
+   * - UintN<128>: k=12, rows=3824
+   * - UintN<160>: k=14, rows=12668
+   * - UintN<248>: k=15, rows=25734
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {Uint<N>} The quotient.
+   */
+  export pure circuit div(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return divRem(a, b).quotient;
+  }
+
+  /**
+   * @description Fails unless `quotient` is `a / b`, rounded down.
+   *
+   * @dev `isExact` keeps `quotient * b` below `2^254`. When it exceeds `a`,
+   * `a - quotient * b` wraps to a value far above `2^N` and the cast fails.
+   * Otherwise the difference is the remainder, and `remainder < b` leaves one
+   * quotient.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=9, rows=139
+   * - UintN<128>: k=9, rows=237
+   * - UintN<248>: k=11, rows=1822
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   * - `quotient * b` is not above `a`.
+   * - `a - quotient * b` is below `b`.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @param {Uint<N>} quotient - The claimed quotient.
+   */
+  export pure circuit verifyDiv(a: Uint<N>, b: Uint<N>, quotient: Uint<N>): [] {
+    assert(b != 0, "UintN: division by zero");
+    assert(isExact<N, 254>(quotient, b), "UintN: invalid quotient");
+    const remainder = ((a as Field) - (quotient as Field) * (b as Field)) as Uint<N>;
+    assert(remainder < b, "UintN: invalid quotient");
+  }
+
+  /**
+   * @description `a mod b`.
+   *
+   * @constraints depends on N:
+   * - UintN<64>: k=11, rows=1798
+   * - UintN<128>: k=12, rows=3827
+   * - UintN<160>: k=14, rows=12671
+   * - UintN<248>: k=15, rows=25737
+   *
+   * Requirements:
+   *
+   * - `b` is not zero.
+   *
+   * @param {Uint<N>} a - The dividend.
+   * @param {Uint<N>} b - The divisor.
+   * @returns {Uint<N>} The remainder, below `b`.
+   */
+  export pure circuit rem(a: Uint<N>, b: Uint<N>): Uint<N> {
+    return divRem(a, b).remainder;
+  }
+
+  /**
+   * @description `base` raised to `exponent`, as a `Uint<W>`. Fails when the
+   * result exceeds `Uint<W>`, so a `W` below `exponent * N` makes it a checked
+   * power. Fails on every call when `exponent * N > 254`.
+   *
+   * @dev Pass `exponent` as a literal: the unused steps then cost no rows. The
+   * product is taken in `Field`, which is exact only while
+   * `exponent * N <= 254`. Chained `*` costs fewer rows for a small exponent.
+   *
+   * @constraints depends on N, W and the exponent:
+   * - UintN<8>, pow<16>(base, 2): k=7, rows=60
+   * - UintN<64>, pow<192>(base, 3): k=7, rows=119
+   * - UintN<8>, pow<248>(base, 31): k=8, rows=147
+   * - UintN<8>, pow<248>(base, exponent), `exponent` at run time: k=12, rows=2415
+   *
+   * Requirements:
+   *
+   * - `exponent * N` is at most 254.
+   *
+   * @param {Uint<N>} base - The base.
+   * @param {Uint<8>} exponent - The exponent.
+   * @returns {Uint<W>} `base^exponent`.
+   */
+  export pure circuit pow<#W>(base: Uint<N>, exponent: Uint<8>): Uint<W> {
+    assert(N * exponent <= 254, "UintN: exponent * N must be at most 254");
+    return fold((acc: [Field, Uint<8>], _slot: Boolean): [Field, Uint<8>] =>
+                  [acc[1] < exponent ? acc[0] * (base as Field) : acc[0], (acc[1] + 1) as Uint<8>],
+                [1 as Field, 0],
+                default<Vector<254, Boolean>>)[0] as Uint<W>;
+  }
+
+  /**
+   * @description The floor of the square root of `n`, one bit at a time,
+   * most significant first. The root needs half the bits of `n`, e.g.
+   * `sqrt<64>` on a `Uint<128>`.
+   *
+   * @constraints depends on N and R:
+   * - UintN<64>, sqrt<32>: k=10, rows=701
+   * - UintN<128>, sqrt<64>: k=12, rows=1990
+   * - UintN<248>, sqrt<124>: k=13, rows=6412
+   *
+   * Requirements:
+   *
+   * - `R` is at least `N / 2`. An `R` above 124 does not compile.
+   *
+   * @param {Uint<N>} n - The radicand.
+   * @returns {Uint<R>} The largest `root` with `root * root <= n`.
+   */
+  export pure circuit sqrt<#R>(n: Uint<N>): Uint<R> {
+    assert(R + R >= N, "UintN: R must be at least N / 2");
+    return fold((state: [Uint<R>, Field], _bit: Boolean): [Uint<R>, Field] => sqrtStep<R>(n, state),
+                [0, Bits_exp2(R) * Bits_HALF()],
+                default<Vector<R, Boolean>>)[0];
+  }
+
+  /**
+   * @description One bit of the root: kept when the square still fits
+   * under `n`.
+   *
+   * @param {Uint<N>} n - The radicand.
+   * @param {[Uint<R>, Field]} state - `[root, weight]` before the bit.
+   * @returns {[Uint<R>, Field]} The state after the bit.
+   */
+  pure circuit sqrtStep<#R>(n: Uint<N>, state: [Uint<R>, Field]): [Uint<R>, Field] {
+    const [root, weight] = state;
+    const candidate = ((root as Field) + weight) as Uint<R>;
+    return [candidate * candidate <= n ? candidate : root, weight * Bits_HALF()];
+  }
+
+  /**
+   * @description Fails unless `root` is the floor of the square root of `n`.
+   *
+   * @dev `(root + 1)^2 > n` is `n <= root^2 + 2 * root`, which stays below
+   * `2^248` at `R = 124`.
+   *
+   * @constraints depends on N and R:
+   * - UintN<64>, verifySqrt<32>: k=9, rows=105
+   * - UintN<128>, verifySqrt<64>: k=9, rows=139
+   * - UintN<248>, verifySqrt<124>: k=9, rows=204
+   *
+   * Requirements:
+   *
+   * - `R` is at least `N / 2`. An `R` above 124 does not compile.
+   * - `root * root` is not above `n`.
+   * - `(root + 1) * (root + 1)` is above `n`.
+   *
+   * @param {Uint<N>} n - The radicand.
+   * @param {Uint<R>} root - The claimed root.
+   */
+  export pure circuit verifySqrt<#R>(n: Uint<N>, root: Uint<R>): [] {
+    assert(R + R >= N, "UintN: R must be at least N / 2");
+    const square = root * root;
+    assert(square <= n, "UintN: sqrt overestimate");
+    assert(n <= square + 2 * root, "UintN: sqrt underestimate");
   }
 }

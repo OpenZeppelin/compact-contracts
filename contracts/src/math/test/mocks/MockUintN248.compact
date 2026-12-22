@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes every circuit of `UintN<248>` so they can be driven from off-chain
+// tests. DO NOT deploy or use this contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { DivRem, WideUint } from "../../UintN"<248>;
+
+import "../../UintN"<248> prefix UintN_;
+
+export { Maybe };
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export {
+  UintN_MODULUS, UintN_MAX, UintN_min, UintN_max, UintN_add, UintN_sub, UintN_wrappingAdd,
+  UintN_wrappingSub, UintN_wideningMul, UintN_verifyWideningMul, UintN_divRem, UintN_verifyDivRem,
+  UintN_div, UintN_verifyDiv, UintN_rem
+};
+
+// A generic circuit needs a wrapper per result size, `UintN_mul_<R>`.
+export pure circuit UintN_mul_12(a: Uint<248>, b: Uint<248>): Uint<12> {
+  return UintN_mul<12>(a, b);
+}
+
+export pure circuit UintN_tryMul_12(a: Uint<248>, b: Uint<248>): Maybe<Uint<12>> {
+  return UintN_tryMul<12>(a, b);
+}
+
+export pure circuit UintN_mul_13(a: Uint<248>, b: Uint<248>): Uint<13> {
+  return UintN_mul<13>(a, b);
+}
+
+export pure circuit UintN_tryMul_13(a: Uint<248>, b: Uint<248>): Maybe<Uint<13>> {
+  return UintN_tryMul<13>(a, b);
+}
+
+export pure circuit UintN_mul_124(a: Uint<248>, b: Uint<248>): Uint<124> {
+  return UintN_mul<124>(a, b);
+}
+
+export pure circuit UintN_tryMul_124(a: Uint<248>, b: Uint<248>): Maybe<Uint<124>> {
+  return UintN_tryMul<124>(a, b);
+}
+
+export pure circuit UintN_mul_247(a: Uint<248>, b: Uint<248>): Uint<247> {
+  return UintN_mul<247>(a, b);
+}
+
+export pure circuit UintN_tryMul_247(a: Uint<248>, b: Uint<248>): Maybe<Uint<247>> {
+  return UintN_tryMul<247>(a, b);
+}
+
+export pure circuit UintN_mul_248(a: Uint<248>, b: Uint<248>): Uint<248> {
+  return UintN_mul<248>(a, b);
+}
+
+export pure circuit UintN_tryMul_248(a: Uint<248>, b: Uint<248>): Maybe<Uint<248>> {
+  return UintN_tryMul<248>(a, b);
+}
+
+export pure circuit UintN_pow_248(base: Uint<248>, exponent: Uint<8>): Uint<248> {
+  return UintN_pow<248>(base, exponent);
+}
+
+export pure circuit UintN_sqrt_124(n: Uint<248>): Uint<124> {
+  return UintN_sqrt<124>(n);
+}
+
+export pure circuit UintN_verifySqrt_124(n: Uint<248>, root: Uint<124>): [] {
+  UintN_verifySqrt<124>(n, root);
+}
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit MODULUS(): Field {
+  _invocations.increment(1);
+  return UintN_MODULUS();
+}
+
+// Not `MAX`: two contract circuits cannot differ by case alone.
+export circuit maxValue(): Uint<248> {
+  _invocations.increment(1);
+  return UintN_MAX();
+}
+
+export circuit min(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_min(a, b);
+}
+
+export circuit max(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_max(a, b);
+}
+
+export circuit add(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_add(a, b);
+}
+
+export circuit sub(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_sub(a, b);
+}
+
+export circuit wrappingAdd(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_wrappingAdd(a, b);
+}
+
+export circuit wrappingSub(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_wrappingSub(a, b);
+}
+
+export circuit mul(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_mul<248>(a, b);
+}
+
+export circuit tryMul(a: Uint<248>, b: Uint<248>): Maybe<Uint<248>> {
+  _invocations.increment(1);
+  return UintN_tryMul<248>(a, b);
+}
+
+export circuit wideningMul(a: Uint<248>, b: Uint<248>): WideUint {
+  _invocations.increment(1);
+  return UintN_wideningMul(a, b);
+}
+
+export circuit verifyWideningMul(a: Uint<248>, b: Uint<248>, product: WideUint): [] {
+  _invocations.increment(1);
+  UintN_verifyWideningMul(a, b, product);
+}
+
+export circuit divRem(a: Uint<248>, b: Uint<248>): DivRem {
+  _invocations.increment(1);
+  return UintN_divRem(a, b);
+}
+
+export circuit verifyDivRem(a: Uint<248>, b: Uint<248>, result: DivRem): [] {
+  _invocations.increment(1);
+  UintN_verifyDivRem(a, b, result);
+}
+
+export circuit div(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_div(a, b);
+}
+
+export circuit verifyDiv(a: Uint<248>, b: Uint<248>, quotient: Uint<248>): [] {
+  _invocations.increment(1);
+  UintN_verifyDiv(a, b, quotient);
+}
+
+export circuit rem(a: Uint<248>, b: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_rem(a, b);
+}
+
+export circuit pow(base: Uint<248>, exponent: Uint<8>): Uint<248> {
+  _invocations.increment(1);
+  return UintN_pow<248>(base, exponent);
+}
+
+export circuit sqrt(n: Uint<248>): Uint<124> {
+  _invocations.increment(1);
+  return UintN_sqrt<124>(n);
+}
+
+export circuit verifySqrt(n: Uint<248>, root: Uint<124>): [] {
+  _invocations.increment(1);
+  UintN_verifySqrt<124>(n, root);
+}
