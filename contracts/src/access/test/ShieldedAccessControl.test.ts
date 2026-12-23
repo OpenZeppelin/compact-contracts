@@ -156,6 +156,17 @@ const ADMIN_ROLE_NULLIFIER = buildNullifierHash(ADMIN_ROLE_COMMITMENT);
 
 const OP1_ROLE_COMMITMENT = buildRoleCommitmentHash(ROLE_OP1, OP1_ACCOUNT_ID);
 
+// PROVENANCE. Recorded under compiler 0.36.0 (language 0.28.0, runtime 0.21.0).
+// A mismatch cuts every deployed role from its holder: revert, do not
+// regenerate.
+const RECORDED = {
+  nullifier: 'a7e563063c29de100efa1a72395461fd9a9b8e885297c305ec3105e16a363ec4',
+  accountCommitment:
+    '7f5826d330f39b91c20c3031c1f325df838dd9242a9e21ff1ea0329bfd401a66',
+  roleCommitment:
+    '0efd15f12f76e382da6be7bf954e83382c04f1dfc8a2fee65051cd047bd7c088',
+};
+
 let contract: ShieldedAccessControlSimulator;
 
 describe('ShieldedAccessControl', () => {
@@ -251,6 +262,17 @@ describe('ShieldedAccessControl', () => {
         ).toEqual(ADMIN_ROLE_COMMITMENT);
       });
 
+      it('matches the recorded role commitment', async () => {
+        const roleCommitment = await contract.computeRoleCommitment(
+          encodePadded32('role'),
+          encodePadded32('acct'),
+        );
+
+        expect(Buffer.from(roleCommitment).toString('hex')).toBe(
+          RECORDED.roleCommitment,
+        );
+      });
+
       it('should differ with wrong role', async () => {
         expect(
           await contract.computeRoleCommitment(ROLE_OP1, ADMIN_ACCOUNT_ID),
@@ -281,6 +303,14 @@ describe('ShieldedAccessControl', () => {
         );
       });
 
+      it('matches the recorded nullifier', async () => {
+        const nullifier = await contract.computeNullifier(
+          encodePadded32('role'),
+        );
+
+        expect(Buffer.from(nullifier).toString('hex')).toBe(RECORDED.nullifier);
+      });
+
       it('should differ with wrong commitment', async () => {
         expect(
           await contract.computeNullifier(OP1_ROLE_COMMITMENT),
@@ -293,6 +323,17 @@ describe('ShieldedAccessControl', () => {
         expect(
           await contract.computeAccountCommitment(ADMIN_ACCOUNT, BLINDING),
         ).toEqual(ADMIN_ACCOUNT_ID);
+      });
+
+      it('matches the recorded account commitment', async () => {
+        const accountCommitment = await contract.computeAccountCommitment(
+          encodePadded32('acct'),
+          encodePadded32('blind'),
+        );
+
+        expect(Buffer.from(accountCommitment).toString('hex')).toBe(
+          RECORDED.accountCommitment,
+        );
       });
 
       it('should differ with another blinding', async () => {

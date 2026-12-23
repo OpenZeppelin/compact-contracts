@@ -3,6 +3,7 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import { padTag } from '#test-utils/fixtures/elgamal.js';
 import {
   encodeShieldedCoinInfo,
   GENESIS_NATIVE_SHIELDED_TOKEN_COLORS,
@@ -48,6 +49,12 @@ const MAX_U64 = (1n << 64n) - 1n;
 // recognizable address rather than the zero `dummyContractAddress()` default
 // (asserted in the dry Zswap-I/O block; ignored on live, which deploys for real).
 const FORWARDER_ADDRESS = '3e'.repeat(32);
+
+// PROVENANCE. Recorded under compiler 0.36.0 (language 0.28.0, runtime 0.21.0).
+// A mismatch locks the coins of every deployed forwarder: revert, do not
+// regenerate.
+const RECORDED_PARENT_COMMITMENT =
+  '47b6b46b05c28c623c69ae300d532472da1e0ccf2ce948ac50ff918515010b60';
 
 /** A coin-public-key parent: `ZswapCoinPublicKey` is `{ bytes }`. */
 function key(bytes: Uint8Array): { bytes: Uint8Array } {
@@ -165,6 +172,12 @@ describe('ForwarderPrivate module', () => {
   });
 
   describe('calculateParentCommitment', () => {
+    it('matches the recorded commitment', () => {
+      expect(bytesToHex(commitment(padTag('parent'), padTag('secret')))).toBe(
+        RECORDED_PARENT_COMMITMENT,
+      );
+    });
+
     it('should produce the same commitment for the same (parent, opSecret)', () => {
       const c1 = commitment(PARENT_BYTES, OP_SECRET);
       const c2 = commitment(PARENT_BYTES, OP_SECRET);
