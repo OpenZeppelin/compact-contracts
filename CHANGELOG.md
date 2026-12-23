@@ -20,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
+- Upgrade the Compact toolchain and Midnight dependencies:
+  - compiler `0.36.0` → `0.38.0` (language `0.30.0`)
+  - `@midnight-ntwrk/compact-runtime` `0.21.0` → `@midnightntwrk/compact-runtime-v1` `0.23.0`
+    Every module now declares `pragma language_version >= 0.30.0`, so an older compiler rejects it with a version error. Rebuild artifacts and move clients to midnight-js `7.0.0-rc.1` (`@midnightntwrk/*`), which refuses artifacts built with 0.36.0. The upgrade changes no ledger layout and no derived identifier. (#PR)
+- Every circuit that receives, mints or sends a shielded coin in `ForwarderPrivate`, `ForwarderShielded`, `ShieldedTreasury`, `ShieldedTreasuryStateless`, `NativeShieldedStatelessTreasury`, `NativeShieldedTokenIssuer`, `NativeShieldedToken`, `NativeShieldedTokenFamily`, `NativeShieldedTokenCore` and `ZOwnableNativeShieldedToken` gets a new verifier key and 6 to 48 more rows at the same `k`. (#PR)
+  - Until you rotate or redeploy, keep the 0.36.0 artifacts and midnight-js, but force `@midnightntwrk/ledger-v9` to `1.0.2` (`resolutions`/`overrides`). With `1.0.0-rc.5`, node 2.1.101 rejects `ShieldedTreasury._deposit` and `_send` and `NativeShieldedStatelessTreasury.execute` (`ran out of gas budget`).
+  - A `NativeShieldedStatelessTreasury` from `0.5.0-alpha.3` or earlier must redeploy: its ledger layout changes (#1348). A contract without a maintenance authority can only redeploy or keep the old artifacts.
+  - To rotate, the maintenance authority removes and inserts all changed keys in one ledger-v9 `MaintenanceUpdate`. midnight-js takes two transactions per key, and the circuit is unusable in between.
+  - Move all clients together: `findDeployedContract` refuses the rebuilt artifacts until every key is rotated, and old clients cannot call the changed circuits afterwards.
+  - Before a redeploy, send the coins out: the new contract starts empty and a token's color changes.
+- A call that claims the same shielded coin twice fails with `index out of bounds in idx`, for example two mints with the same nonce, amount and recipient, or `receiveShielded` or `ShieldedTreasury._deposit` on a coin that `NativeShieldedToken._mintToSelf` returned. Such a coin is already received: record it without either call. (#PR)
+- The compiler rejects a constructor that reaches `kernel.self()`, the block time, or an operation that mints, receives or sends a shielded or unshielded coin. That includes `tokenColor`, `rotateEpoch`, `Utils.selfAsRecipient`, `AuthPrfPseudonym.authenticateForThisContract` and the `ProposalManager` circuits that check an expiry, such as `getProposalStatus`. Call them after deployment. (#PR)
 
 ### Changed
 
@@ -33,7 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
-- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
+- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,506 rows, 42 of them from the compiler upgrade, and stays at k=16. (#1247)
+- Circuits that take or produce a shielded coin worth `2^64` or more no longer fail in the runtime. Keep the balance of each color in a `ShieldedTreasury` below `2^72`: above it a deposit, or a send that leaves change, can still fail, without moving a coin. (#PR)
+- Key generation no longer panics with `ZkStdLibArch must enable jubjub` for a circuit that produces Jubjub points without taking a Jubjub input. Proving one needs proof-server `9.0.2`: `9.0.1` fails. (#PR)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
