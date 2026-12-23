@@ -246,16 +246,52 @@ describe('Uint256 property: division', () => {
     );
   });
 
-  it('should reject every pair other than the quotient and remainder', () => {
+  // A claim off by one passes the bounds on the remainder and on the limbs
+  // and reaches the identity check, which fails in this module's cross term
+  // or in Uint128's full product. A quotient one above the true one fails
+  // the limb bound instead when it and the divisor are both wide.
+  it('should reject the quotient and remainder off by one at the identity check', () => {
     fc.assert(
-      fc.property(value, divisor, value, value, (a, b, quotient, remainder) => {
-        fc.pre(quotient !== a / b || remainder !== a % b);
+      fc.property(value, divisor, (a, b) => {
+        const quotient = a / b;
+        const remainder = a % b;
+        const rejects = (q: bigint, r: bigint, message: string | RegExp) =>
+          expect(() =>
+            pure.Uint256_verifyDivRem(u(a), u(b), {
+              quotient: u(q),
+              remainder: u(r),
+            }),
+          ).toThrow(message);
+
+        if (quotient > 0n) {
+          rejects(quotient - 1n, remainder, INVALID_PRODUCT);
+        }
+        if (quotient < MAX256) {
+          rejects(
+            quotient + 1n,
+            remainder,
+            quotient + 1n >= M128 && b >= M128
+              ? 'Uint256: invalid quotient'
+              : INVALID_PRODUCT,
+          );
+        }
+        if (remainder + 1n < b && remainder + 1n <= a) {
+          rejects(quotient, remainder + 1n, INVALID_PRODUCT);
+        }
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  });
+
+  it('should reject a remainder at or above the divisor before the identity check', () => {
+    fc.assert(
+      fc.property(value, divisor, (a, b) => {
         expect(() =>
           pure.Uint256_verifyDivRem(u(a), u(b), {
-            quotient: u(quotient),
-            remainder: u(remainder),
+            quotient: u(a / b),
+            remainder: u(b),
           }),
-        ).toThrow();
+        ).toThrow('Uint256: invalid remainder');
       }),
       { numRuns: PURE_RUNS },
     );
