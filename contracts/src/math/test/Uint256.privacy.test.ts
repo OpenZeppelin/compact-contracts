@@ -1,6 +1,9 @@
 /**
  * Privacy claims for math/Uint256, read from its source. The module reads
- * only its arguments, publishes nothing and has no failure path.
+ * only its arguments, declares no witness, publishes nothing, and fails only
+ * through its own asserts and those of the `Uint128` product check it calls,
+ * so what a caller adds, multiplies, divides or converts stays with the
+ * caller.
  */
 
 import { readFileSync } from 'node:fs';
@@ -15,6 +18,8 @@ const SOURCE = readFileSync(
 
 const CODE_LINES = codeLines(SOURCE);
 
+const CODE = CODE_LINES.join('\n');
+
 const linesMatching = (pattern: RegExp): string[] =>
   CODE_LINES.filter((line) => pattern.test(line));
 
@@ -27,34 +32,94 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/\bwitness\b/)).toStrictEqual([]);
   });
 
+  it('should import Uint128 and nothing else', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([
+      'import { Uint256 } from "./Uint128";',
+      'import "./Uint128" prefix Uint128_;',
+    ]);
+  });
+
+  it('should re-export the Uint256 type and declare only DivRem', () => {
+    expect(linesMatching(/^export \{/)).toStrictEqual(['export { Uint256 };']);
+    expect(linesMatching(/^export struct\b/)).toStrictEqual([
+      'export struct DivRem {',
+    ]);
+  });
+
   it('should not disclose', () => {
     expect(linesMatching(/\bdisclose\s*\(/)).toStrictEqual([]);
   });
 
-  it('should not assert', () => {
-    expect(linesMatching(/\bassert\s*\(/)).toStrictEqual([]);
-  });
+  it('should fail only through its own messages', () => {
+    // An assert's message may sit on a continuation line, so match across
+    // lines: nothing before the message contains a quote.
+    const messages = [...CODE.matchAll(/\bassert\([^"]*?"([^"]*)"/g)].map(
+      (match) => match[1],
+    );
 
-  it('should import the type from Uint128 and nothing else', () => {
-    expect(linesMatching(/^import\b/)).toStrictEqual([
-      'import { Uint256 } from "./Uint128";',
+    expect(messages).toStrictEqual([
+      'Uint256: addition overflow',
+      'Uint256: subtraction underflow',
+      'Uint256: invalid product',
+      'Uint256: invalid product',
+      'Uint256: invalid product',
+      'Uint256: multiplication overflow',
+      'Uint256: multiplication overflow',
+      'Uint256: multiplication overflow',
+      'Uint256: multiplication overflow',
+      'Uint256: invalid product',
+      'Uint256: division by zero',
+      'Uint256: invalid remainder',
+      'Uint256: invalid remainder',
+      'Uint256: invalid quotient',
+      'Uint256: sqrt overestimate',
+      'Uint256: sqrt underestimate',
     ]);
   });
 
-  it('should re-export the Uint256 type and declare no struct', () => {
-    expect(linesMatching(/^export \{/)).toStrictEqual(['export { Uint256 };']);
-    expect(linesMatching(/^export struct\b/)).toStrictEqual([]);
-  });
-
-  it('should export toBytes32 as a pure circuit', () => {
+  it('should export every circuit as pure', () => {
     const names = linesMatching(/^export pure circuit /).map(
       (line) => line.match(/^export pure circuit (\w+)/)?.[1],
     );
 
-    expect(names).toStrictEqual(['toBytes32']);
+    expect(names).toStrictEqual([
+      'fromUint128',
+      'toBytes32',
+      'isZero',
+      'eq',
+      'lt',
+      'lte',
+      'gt',
+      'gte',
+      'min',
+      'max',
+      'add',
+      'sub',
+      'mulChecked',
+      'verifyMulChecked',
+      'verifyDivRem',
+      'verifySqrt',
+    ]);
   });
 
   it('should not export an impure circuit', () => {
     expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
+  });
+
+  it('should never compare whole values in Field', () => {
+    // The one Field equation, the full product of two limbs, is checked in
+    // Uint128. Every Field product here is a cross term cast back to a
+    // Uint before any comparison.
+    expect(linesMatching(/as Field\) ==/)).toStrictEqual([]);
+    const products = linesMatching(/as Field\) \* \(/);
+    expect(products).toHaveLength(2);
+    for (const product of products) {
+      expect(product).toMatch(/\) as Uint<192>;$/);
+    }
+    expect(linesMatching(/\bUint128_verifyMul\(/)).toHaveLength(2);
+  });
+
+  it('should contain no if or for statement', () => {
+    expect(linesMatching(/\b(if|for)\s*\(/)).toStrictEqual([]);
   });
 });
