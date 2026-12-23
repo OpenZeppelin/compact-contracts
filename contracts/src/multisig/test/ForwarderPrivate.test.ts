@@ -1,4 +1,4 @@
-import type { EncodedQualifiedShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
+import type { EncodedQualifiedShieldedCoinInfo } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';

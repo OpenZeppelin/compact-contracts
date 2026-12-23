@@ -10,7 +10,7 @@
 // spend surface lets the owner prove the note is live: the caller's key is
 // `derivePseudonym("CNFT:pk", _instanceSalt, sk)`, and the secret key, input
 // note, Merkle path and nonce seed come from witnesses.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

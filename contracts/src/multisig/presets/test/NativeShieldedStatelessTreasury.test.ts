@@ -7,7 +7,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';

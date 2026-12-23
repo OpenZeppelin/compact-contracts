@@ -43,6 +43,37 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@apollo/client@npm:^4.3.8":
+  version: 4.3.12
+  resolution: "@apollo/client@npm:4.3.12"
+  dependencies:
+    "@graphql-typed-document-node/core": "npm:^3.1.1"
+    "@wry/caches": "npm:^1.0.0"
+    "@wry/equality": "npm:^0.5.6"
+    "@wry/trie": "npm:^0.5.0"
+    graphql-tag: "npm:^2.13.0"
+    optimism: "npm:^0.18.0"
+    tslib: "npm:^2.3.0"
+  peerDependencies:
+    graphql: ^16.0.0 || ^17.0.0
+    graphql-ws: ^5.5.5 || ^6.0.3
+    react: ^17.0.0 || ^18.0.0 || >=19.0.0-rc
+    react-dom: ^17.0.0 || ^18.0.0 || >=19.0.0-rc
+    rxjs: ^7.3.0
+    subscriptions-transport-ws: ^0.9.0 || ^0.11.0
+  peerDependenciesMeta:
+    graphql-ws:
+      optional: true
+    react:
+      optional: true
+    react-dom:
+      optional: true
+    subscriptions-transport-ws:
+      optional: true
+  checksum: 10/68f69e67c288552eaac72aed93d706f0b241216e7e54c1bf7a3973c2341388dcc59574e7b13414bc25c615c64cab651d035db4083e664568641a779df8f3cbe9
+  languageName: node
+  linkType: hard
+
 "@babel/helper-string-parser@npm:^7.29.7":
   version: 7.29.7
   resolution: "@babel/helper-string-parser@npm:7.29.7"
@@ -589,6 +620,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnight-ntwrk/onchain-runtime-v3@npm:^3.0.0":
+  version: 3.1.2
+  resolution: "@midnight-ntwrk/onchain-runtime-v3@npm:3.1.2"
+  checksum: 10/daeee876fb066133bba2abc2e7fffb2e9f87aaee4ceec20e7c67cd75b7c944e9dfc43b89e2b82c42e7e176523c162960df76ae2388eb9ce68633228eb96833aa
+  languageName: node
+  linkType: hard
+
 "@midnight-ntwrk/platform-js@npm:3.0.0, @midnight-ntwrk/platform-js@npm:^3.0.0":
   version: 3.0.0
   resolution: "@midnight-ntwrk/platform-js@npm:3.0.0"
@@ -645,10 +683,86 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/compact-js@npm:6.2.0-rc.0":
+  version: 6.2.0-rc.0
+  resolution: "@midnightntwrk/compact-js@npm:6.2.0-rc.0"
+  dependencies:
+    "@effect/platform": "npm:^0.97.0"
+    "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/compact-runtime-v2": "npm:0.23.0"
+    "@midnightntwrk/ledger-v10": "npm:1.0.0-rc.0"
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:^1.0.2"
+    "@midnightntwrk/onchain-runtime-v4": "npm:^4.0.2"
+    "@midnightntwrk/onchain-runtime-v5": "npm:^5.0.0-rc.0"
+    "@midnightntwrk/platform-js": "npm:4.0.0"
+    "@noble/hashes": "npm:^2.4.0"
+    compact-runtime-ledger8: "npm:@midnight-ntwrk/compact-runtime@0.16.0"
+    effect: "npm:^3.22.1"
+    tslib: "npm:^2.8.1"
+  checksum: 10/b00e890244fe64654650365a10d5946c2a37298606cb46e6c99ad30e21e0d59e6b489c5fb3c381f51bc3c0ba529193545f4ba343ead0da7a2161d8b72b6474a1
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/compact-runtime-v1@npm:0.23.0":
+  version: 0.23.0
+  resolution: "@midnightntwrk/compact-runtime-v1@npm:0.23.0"
+  dependencies:
+    "@midnightntwrk/onchain-runtime-v4": "npm:^4.0.2"
+    "@noble/curves": "npm:^2.2.0"
+    "@noble/hashes": "npm:^2.0.1"
+    "@types/object-inspect": "npm:^1.8.1"
+    object-inspect: "npm:^1.12.3"
+  checksum: 10/f3c4d5c61ebe48fbe0020f7d415d9023d1a65ce5698e8cedde040f39ddef44d34008bff45f0cddf41290ccb458faeeb28340e550c3e62538686f1296877781eb
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/compact-runtime-v2@npm:0.23.0":
+  version: 0.23.0
+  resolution: "@midnightntwrk/compact-runtime-v2@npm:0.23.0"
+  dependencies:
+    "@midnightntwrk/onchain-runtime-v5": "npm:^5.0.0-rc.0"
+    "@midnightntwrk/zkir-v4": "npm:^4.0.0-rc.2"
+    "@noble/curves": "npm:^2.2.0"
+    "@noble/hashes": "npm:^2.0.1"
+    "@types/object-inspect": "npm:^1.8.1"
+    object-inspect: "npm:^1.12.3"
+  checksum: 10/f7a627b2eec44bf037ec8e085143286cc8495a4e720823d4cb06dcae834ee6639cd840d284502fe36a7ef045f96ca80fb0127aedb9527349cbb7a655530e60f9
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/dapp-connector-api@npm:4.1.0":
+  version: 4.1.0
+  resolution: "@midnightntwrk/dapp-connector-api@npm:4.1.0"
+  checksum: 10/3a68642b69a0c5dc4ec792c6098a55a1200b9aaf00597d77b63fcf8c4fe8e9c9eff9e94d2bae88081bb909e1c02bd210f94017093186962ade65095f38b09a6d
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/dapp-connector-api@npm:4.1.0-beta.1":
   version: 4.1.0-beta.1
   resolution: "@midnightntwrk/dapp-connector-api@npm:4.1.0-beta.1"
   checksum: 10/dc4ca4a201f98a2e078d3546fb0a60760dc6f2c8784ca2fdbed275009383dfc763a3007dfabd6d7d23faf5dcb93e28b24ae09f519692b33eefe149841cc767ee
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/ledger-v10@npm:1.0.0-rc.0":
+  version: 1.0.0-rc.0
+  resolution: "@midnightntwrk/ledger-v10@npm:1.0.0-rc.0"
+  checksum: 10/bf5be0ef87186d6eba5da69b08fb41b5b1f4682d30c581bda0120a3e1be0de8213facb6c7e50728c5ada601559ab783baeac547c2197dd806bbe1664bcba008c
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/ledger-v8@npm:8.1.3, @midnightntwrk/ledger-v8@npm:^8.1.3":
+  version: 8.1.3
+  resolution: "@midnightntwrk/ledger-v8@npm:8.1.3"
+  checksum: 10/96dff81a59aada0abb8f961f1d8f9b49d1b0f6e55ae8d357e10b8ff6371620c0f3235c7e32ce9aa57cbed147d53812bc755e5f79ab9fba47b642067ac450e26c
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/ledger-v9@npm:1.0.0-rc.3":
+  version: 1.0.0-rc.3
+  resolution: "@midnightntwrk/ledger-v9@npm:1.0.0-rc.3"
+  checksum: 10/5d2c2ff808b6dcc8f8ba2b75f81467c9bc4904e625e246bea1f8c77be7eb6d06cac28b189d1f6b708a85559ddf133efe93147da12169db48f927c72f414d0fa7
   languageName: node
   linkType: hard
 
@@ -659,10 +773,218 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/ledger-v9@npm:1.0.2, @midnightntwrk/ledger-v9@npm:^1.0.0-rc.3, @midnightntwrk/ledger-v9@npm:^1.0.2":
+  version: 1.0.2
+  resolution: "@midnightntwrk/ledger-v9@npm:1.0.2"
+  checksum: 10/a9ffa82dacd2dcf1bb127dca87db3fa7845a3852c61a008014f2fbda033ac84e3f951b2f1b05020f512f06653e784803b93f6599672a6e624b39fd4ebfe12782
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-compact@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-compact@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+  bin:
+    fetch-compactc: dist/fetch-compact.mjs
+    run-compactc: dist/run-compactc.cjs
+  checksum: 10/1c5e3a549d9424233a9f7463cc40468e7f74d5a7f70cba58bd6bbdc508ccb6f11f9bdcb12899632c242a4a416a0178c0be1b074fb1f96b7f37037f5e45107719
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-contracts@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-contracts@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+    effect: "npm:^3.22.1"
+  checksum: 10/7da6faf1e9c62a974714d87dada49b847b64f48f5da8d02a6c2099f5d562ce5607151941bc6159665090063b416ecab067a6bbbb7b864919ace4a69fb4668251
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-http-client-proof-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-http-client-proof-provider@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+    cross-fetch: "npm:^4.1.0"
+  checksum: 10/65a03f0b02469ceedcdb18439211f897f1647a700ede69a819fe8109010d8a46c15ff1bdfea9eab4fba60bf8251fd3c47fa35feb0853cccaea41d9645d0cc763
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-indexer-public-data-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-indexer-public-data-provider@npm:7.0.0-rc.1"
+  dependencies:
+    "@apollo/client": "npm:^4.3.8"
+    "@graphql-typed-document-node/core": "npm:^3.2.0"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+    buffer: "npm:^6.0.3"
+    cross-fetch: "npm:^4.1.0"
+    graphql: "npm:^17.1.0"
+    graphql-ws: "npm:^6.4.3"
+    isomorphic-ws: "npm:^5.0.0"
+    rxjs: "npm:^7.8.2"
+    ws: "npm:^8.23.1"
+  checksum: 10/8718c9cff964bd891ec49a57e198e3127406762c046ec946a18e882750d95394adb4df6fdd98c70e62f76d823fc6c405c772f6fcb8837dd744f0d58b5dad605e
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-level-private-state-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-level-private-state-provider@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+    "@noble/ciphers": "npm:^2.4.0"
+    "@noble/hashes": "npm:^2.4.0"
+    abstract-level: "npm:^3.1.1"
+    buffer: "npm:^6.0.3"
+    level: "npm:^10.0.0"
+    superjson: "npm:^2.2.7"
+  checksum: 10/a4339b3944b489091b31d44f5e6b6951e40a601e6e2d26145e59e9e2e1716beb44d5eb5512c4bff4396486314eadb00ff02be47573697b231dd6bf1cd2ba2c78
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-node-zk-config-provider@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-node-zk-config-provider@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+  checksum: 10/130ce9a9ee3ee2f3b3105c2fc60aa8d64a1a2e0616b62ab81fd484db9a5a673f38c30098297c4d8472751e114d8dc0fa6852a101154b8b758dda465d5275ed10
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-protocol@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-protocol@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnight-ntwrk/onchain-runtime-v3": "npm:^3.0.0"
+    "@midnightntwrk/compact-js": "npm:6.2.0-rc.0"
+    "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/compact-runtime-v2": "npm:0.23.0"
+    "@midnightntwrk/ledger-v10": "npm:1.0.0-rc.0"
+    "@midnightntwrk/ledger-v8": "npm:8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/onchain-runtime-v4": "npm:4.0.2"
+    "@midnightntwrk/onchain-runtime-v5": "npm:5.0.0-rc.0"
+    "@midnightntwrk/platform-js": "npm:4.0.0"
+    compact-runtime-ledger8: "npm:@midnight-ntwrk/compact-runtime@0.16.0"
+    effect: "npm:^3.22.1"
+  checksum: 10/4e97df88f0ad84ed3e8deec628e174d889f0d9e878c720d27a6b9c203cda0b5d82b054247853abe116adcc54fafabe094e9a0eca0ac5b1b210280f748a1c75a2
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-types@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-types@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    effect: "npm:^3.22.1"
+    pino: "npm:^10.4.0"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/034293dc82977611528556e6225398f6eac1030540bbfd0d89ec0584b2b6fe494c8bd4690c5deed959241816c694953cc1c650b7d32716c7341b144756c55fa7
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/midnight-js-utils@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/midnight-js-utils@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@noble/hashes": "npm:^2.4.0"
+    buffer: "npm:^6.0.3"
+  checksum: 10/4e5a7c6784e69d8cc95700e432f618fbe8a7ba0d5fefae98f81b2b1312903bf8647e96dfbad8cfe339ed457b373678a56fafddead4c6e222f2eca4d70096ca16
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/onchain-runtime-v4@npm:4.0.0-rc.3, @midnightntwrk/onchain-runtime-v4@npm:^4.0.0-rc.3":
   version: 4.0.0-rc.3
   resolution: "@midnightntwrk/onchain-runtime-v4@npm:4.0.0-rc.3"
   checksum: 10/394a4ff27b575b0e30bcb5ca05c2f89dc3bc7915103aa592c1d89bb32ff8589ac732d4d0bdafb4a99a9757e1a41ce21955f68148f783edb83b21988b24154078
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/onchain-runtime-v4@npm:4.0.2, @midnightntwrk/onchain-runtime-v4@npm:^4.0.2":
+  version: 4.0.2
+  resolution: "@midnightntwrk/onchain-runtime-v4@npm:4.0.2"
+  checksum: 10/04ed84ed1f7eea9c6a56fe05820f81d7082b1bca9afcfbe4856039ac20e1e46fb0747e362ff9d45c74611c6d830b7c7d359cabb9750ac80bdf459349a14760c6
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/onchain-runtime-v5@npm:5.0.0-rc.0":
+  version: 5.0.0-rc.0
+  resolution: "@midnightntwrk/onchain-runtime-v5@npm:5.0.0-rc.0"
+  checksum: 10/c7f1b610cfbe1da696e80deaacb08b687c4ac27b812bb20fdf14a5baa1fc469182424e50bd1b28c8f88be581a7afb06c831a9590f886107e1a722f8e80bf2511
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/onchain-runtime-v5@npm:^5.0.0-rc.0":
+  version: 5.0.0-rc.2
+  resolution: "@midnightntwrk/onchain-runtime-v5@npm:5.0.0-rc.2"
+  checksum: 10/091a7e33b5e3a882b480e1cedcb2a5aa7fbc6d72637453637b957bf5fa2f61ca5d6e333dc8ec7d1a40454c05c82adfe0d1ee90e2e972d46d637eebaec77e66d1
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/platform-js@npm:4.0.0":
+  version: 4.0.0
+  resolution: "@midnightntwrk/platform-js@npm:4.0.0"
+  dependencies:
+    "@effect/platform": "npm:^0.97.0"
+    effect: "npm:^3.22.0"
+    tslib: "npm:^2.8.1"
+  checksum: 10/f41aef444710b46d59e45a9c2cf765064a03a165661ac4eaf7003181cf8d595ddfa2bc070c6ef05f638c1e99eb5c4b216ce57dcbf5678f7f75028078728c4828
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/testkit-js@npm:7.0.0-rc.1":
+  version: 7.0.0-rc.1
+  resolution: "@midnightntwrk/testkit-js@npm:7.0.0-rc.1"
+  dependencies:
+    "@midnightntwrk/dapp-connector-api": "npm:4.1.0"
+    "@midnightntwrk/midnight-js-compact": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-contracts": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-level-private-state-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-protocol": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-utils": "npm:7.0.0-rc.1"
+    "@midnightntwrk/wallet-sdk": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-prover-client": "npm:2.0.1"
+    "@midnightntwrk/zkir-v3": "npm:3.2.1"
+    "@scure/bip39": "npm:^2.4.0"
+    axios: "npm:^1.21.1"
+    buffer: "npm:^6.0.3"
+    cross-fetch: "npm:^4.1.0"
+    effect: "npm:^3.22.1"
+    pino: "npm:^10.4.0"
+    pino-pretty: "npm:^13.2.0"
+    rxjs: "npm:^7.8.2"
+    testcontainers: "npm:^12.2.2"
+    ws: "npm:^8.23.1"
+  checksum: 10/98c3482f8e9a70dea171e5aae30f9384e144d4a80ed54ada9861d836b465412810336a2b8f04ea6f6e78e1a329b182d222276cca9a57b281633cb51965d70c9e
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-abstractions@npm:3.0.0":
+  version: 3.0.0
+  resolution: "@midnightntwrk/wallet-sdk-abstractions@npm:3.0.0"
+  dependencies:
+    effect: "npm:^3.19.19"
+  checksum: 10/dced7b17ab1d3c242ac591e59a227b5ce18ce36f2f47be91d17d98f9d7e04c9d2a559bebe6c420f65358682572a20e9193f5222b62d057c4f4d824e50924bc24
   languageName: node
   linkType: hard
 
@@ -686,6 +1008,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-address-format@npm:4.0.1":
+  version: 4.0.1
+  resolution: "@midnightntwrk/wallet-sdk-address-format@npm:4.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@scure/base": "npm:^2.4.0"
+    "@subsquid/scale-codec": "npm:^4.0.1"
+  checksum: 10/2ebb2055dbc3d6de075773da9f44631416a017329f733e32e0562a8ca7e964a97d101cf5e3b2c2a3d490adab3e5118ccda7864cea96becdec456494cdaac4ea1
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-capabilities@npm:4.0.0-beta.2":
   version: 4.0.0-beta.2
   resolution: "@midnightntwrk/wallet-sdk-capabilities@npm:4.0.0-beta.2"
@@ -703,6 +1036,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-capabilities@npm:4.0.1":
+  version: 4.0.1
+  resolution: "@midnightntwrk/wallet-sdk-capabilities@npm:4.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-node-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-prover-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    "@midnightntwrk/zkir-v2": "npm:^2.2.0"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/ad28f0aec6379d547c40d1df142cce63921670303ef21e5530557972018a8ddd91debdc937785d4e4e8d4069aeb76d3e1fc1ecbc05722360d427c2c9a743ae72
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-dust-wallet@npm:5.0.0-beta.2":
   version: 5.0.0-beta.2
   resolution: "@midnightntwrk/wallet-sdk-dust-wallet@npm:5.0.0-beta.2"
@@ -717,6 +1068,24 @@ __metadata:
     effect: "npm:^3.19.19"
     rxjs: "npm:^7.8.2"
   checksum: 10/bbeb41932af2e3a7c77c24899f65cc4863f616eed9430e18f3f3d8fb00712dd0b769e834a29f3fa40ca15d4e979161a0855a5447f122a7966f4af8eb1e360116
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-dust-wallet@npm:5.1.0":
+  version: 5.1.0
+  resolution: "@midnightntwrk/wallet-sdk-dust-wallet@npm:5.1.0"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-runtime": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/3716b4e0edac649c710b52a0b6343f27c6e0f0ba7ea7be9380c9226934e76ac17a662a5988abb4c40707219aa1beae3a3c12b40210fab504351028b4a6649d9e
   languageName: node
   linkType: hard
 
@@ -738,6 +1107,27 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-facade@npm:5.0.1":
+  version: 5.0.1
+  resolution: "@midnightntwrk/wallet-sdk-facade@npm:5.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-dust-wallet": "npm:5.1.0"
+    "@midnightntwrk/wallet-sdk-hd": "npm:4.0.0"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-shielded": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/a953fe6a7a8eaf51c5b92cda73003cb831cfa8a4ae7ca6d895465faff716f46af107eca17853c973b3587769de4d37ca02f9bfa6724610f3e3ae14cb5ba55a94
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-hd@npm:3.1.0-beta.1":
   version: 3.1.0-beta.1
   resolution: "@midnightntwrk/wallet-sdk-hd@npm:3.1.0-beta.1"
@@ -745,6 +1135,16 @@ __metadata:
     "@scure/bip32": "npm:^2.0.1"
     "@scure/bip39": "npm:^2.0.1"
   checksum: 10/b68c5f367b979a9c6b20c5aee361086677e6b8700234990eb0b116dc7f2f41c7d395ee32aa08a4e6c9cf3713c8ec5a1afe89e60f1b22c0d074310e018c76a59c
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-hd@npm:4.0.0":
+  version: 4.0.0
+  resolution: "@midnightntwrk/wallet-sdk-hd@npm:4.0.0"
+  dependencies:
+    "@scure/bip32": "npm:^2.0.1"
+    "@scure/bip39": "npm:^2.0.1"
+  checksum: 10/38b26be5465e89b49dc24ab7e12321eddf8ed77eee0cae7918b69687996ada33221eed0f27d3f8dbf9a539b36ec19f812e2179cecb69c3479db0ecf612135895
   languageName: node
   linkType: hard
 
@@ -759,6 +1159,21 @@ __metadata:
     graphql-http: "npm:^1.22.4"
     graphql-ws: "npm:^6.0.7"
   checksum: 10/a61af2ea9559a0d88e859c668c8ffed2b7b0b61d6700c8f80af06b5435faf847e4b7cbea2237729e3b7c337121895b72911163fbe9b264c67a17b547456983b4
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-indexer-client@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@midnightntwrk/wallet-sdk-indexer-client@npm:2.0.1"
+  dependencies:
+    "@graphql-typed-document-node/core": "npm:^3.2.0"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    fflate: "npm:^0.8.2"
+    graphql: "npm:^17.0.0"
+    graphql-http: "npm:^1.22.4"
+    graphql-ws: "npm:^6.0.7"
+  checksum: 10/51202d65ac9755b6f2e6f59a603680ea56b8c680ba0e2c93dc93883b34ec750a46a48a57f407e8875f282ef83ec3cbbdbfc718861c91119bb05a6f87e87a034c
   languageName: node
   linkType: hard
 
@@ -786,6 +1201,39 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-node-client@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@midnightntwrk/wallet-sdk-node-client@npm:2.0.1"
+  dependencies:
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    "@polkadot/api": "npm:^16.5.4"
+    "@polkadot/types": "npm:^16.5.4"
+    "@polkadot/util": "npm:^14.0.1"
+    "@types/bn.js": "npm:^5.2.0"
+    bn.js: "npm:^5.2.3"
+    effect: "npm:^3.19.19"
+  peerDependencies:
+    "@effect/platform": ^0.97.2
+    "@midnightntwrk/ledger-v9": 1.0.2
+    "@midnightntwrk/wallet-sdk-prover-client": 2.0.1
+    tar-stream: ^3.2.2
+    testcontainers: ^11.12.0
+  peerDependenciesMeta:
+    "@effect/platform":
+      optional: true
+    "@midnightntwrk/ledger-v9":
+      optional: true
+    "@midnightntwrk/wallet-sdk-prover-client":
+      optional: true
+    tar-stream:
+      optional: true
+    testcontainers:
+      optional: true
+  checksum: 10/0983ef7cd4a1b0cb8628778b9c9909377fc5c27ffe8c10d10ec2035e0437a26ce9075153f5c5480f876ddf3b49037228cde799329c47ace4044958c034ccd6f6
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-prover-client@npm:2.0.0-beta.2":
   version: 2.0.0-beta.2
   resolution: "@midnightntwrk/wallet-sdk-prover-client@npm:2.0.0-beta.2"
@@ -800,6 +1248,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-prover-client@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@midnightntwrk/wallet-sdk-prover-client@npm:2.0.1"
+  dependencies:
+    "@effect/platform": "npm:^0.97.0"
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    "@midnightntwrk/zkir-v2": "npm:^2.2.0"
+    "@midnightntwrk/zkir-v3": "npm:^3.2.1"
+    effect: "npm:^3.19.19"
+    web-worker: "npm:^1.5.0"
+  checksum: 10/9baff99f121dd3328e84bdb66396cb3c3f582ea56fe7283a094b3a345f289a0e003878940efb1b0406ab0061b279a9bd49270b2d406b06e26a20cd1245e876cd
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-runtime@npm:1.0.6-beta.0":
   version: 1.0.6-beta.0
   resolution: "@midnightntwrk/wallet-sdk-runtime@npm:1.0.6-beta.0"
@@ -809,6 +1273,18 @@ __metadata:
     effect: "npm:^3.19.19"
     rxjs: "npm:^7.8.2"
   checksum: 10/b0070e8dba5c58976cda9629b0cd35ea4daaf93f74c17b7e35936b3cd6e154e04171b43d576022bc2dd986f5a4f98493ed234868e4917ce3f70c7334dce9fd54
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-runtime@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@midnightntwrk/wallet-sdk-runtime@npm:2.0.1"
+  dependencies:
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/b217d91b094bd8f1da440f6c6c125ac9ab0b2683eeb9f144e6ed2eb1044b2874778c0f3dc6d02fa9d8e8fd3ef6ca9570697de66b92290386f6c0cbe1fb9a6240
   languageName: node
   linkType: hard
 
@@ -829,6 +1305,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-shielded@npm:4.0.1":
+  version: 4.0.1
+  resolution: "@midnightntwrk/wallet-sdk-shielded@npm:4.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-runtime": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/e356463c9eb7c33ba9f05e7784284d5994f1e5273f909d9ce323b9dd999934a97073ccec396951f767323fb07ed5794203399e82d1771eda34e33b4dc59b4f76
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-unshielded-wallet@npm:4.0.0-beta.2":
   version: 4.0.0-beta.2
   resolution: "@midnightntwrk/wallet-sdk-unshielded-wallet@npm:4.0.0-beta.2"
@@ -846,6 +1340,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@midnightntwrk/wallet-sdk-unshielded-wallet@npm:4.0.1":
+  version: 4.0.1
+  resolution: "@midnightntwrk/wallet-sdk-unshielded-wallet@npm:4.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-runtime": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/760f3d1139e1de492aeede9bce42a8cedd4ff5795e03443b7e0dde76d8d5306d111b8d3e8d371a3733ff4db34769eec00f4f37411c92e89e313bd15c2be542d3
+  languageName: node
+  linkType: hard
+
 "@midnightntwrk/wallet-sdk-utilities@npm:1.2.0":
   version: 1.2.0
   resolution: "@midnightntwrk/wallet-sdk-utilities@npm:1.2.0"
@@ -853,6 +1365,16 @@ __metadata:
     effect: "npm:^3.19.19"
     rxjs: "npm:^7.8.2"
   checksum: 10/36db5db12c0f3fa6d892dfd451861845b73e957ea2e356e151160f3e019f886b4b446c9c0298f0bfcd60cf52ca5d65ea567ba1e26b5e668442d6c5712ce862ae
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk-utilities@npm:1.3.1":
+  version: 1.3.1
+  resolution: "@midnightntwrk/wallet-sdk-utilities@npm:1.3.1"
+  dependencies:
+    effect: "npm:^3.19.19"
+    rxjs: "npm:^7.8.2"
+  checksum: 10/7b76e13a0ff659bd2e60134daad353f6396f3d4999af14bad237163dc4328f37043e521549ead64ee097d7b93e14973fde7779bc51e3ca593ebd36693bec8a82
   languageName: node
   linkType: hard
 
@@ -874,6 +1396,50 @@ __metadata:
     "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.0-beta.2"
     "@midnightntwrk/wallet-sdk-utilities": "npm:1.2.0"
   checksum: 10/ce75b09bc90f47cb15e407d95bbb08c5ff0e74b3ba13b43d00346b0d5e7f6d4ecbe053a7e46aea3a103299f810bb40d6f3a8d3d52191e30550ebaf0803cbab31
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/wallet-sdk@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@midnightntwrk/wallet-sdk@npm:2.0.1"
+  dependencies:
+    "@midnightntwrk/ledger-v8": "npm:^8.1.3"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/wallet-sdk-abstractions": "npm:3.0.0"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-capabilities": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-dust-wallet": "npm:5.1.0"
+    "@midnightntwrk/wallet-sdk-facade": "npm:5.0.1"
+    "@midnightntwrk/wallet-sdk-hd": "npm:4.0.0"
+    "@midnightntwrk/wallet-sdk-indexer-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-node-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-prover-client": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-runtime": "npm:2.0.1"
+    "@midnightntwrk/wallet-sdk-shielded": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-unshielded-wallet": "npm:4.0.1"
+    "@midnightntwrk/wallet-sdk-utilities": "npm:1.3.1"
+  checksum: 10/eed33d5bd6b8f4b19d11048c3d429fc70005827fa39742714220173f962a9e3ac858d1da8d8c10cf4c55f854c82a9f7f43d990b3e63a12dbcb178dc939b2f7f2
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/zkir-v2@npm:^2.2.0":
+  version: 2.2.0
+  resolution: "@midnightntwrk/zkir-v2@npm:2.2.0"
+  checksum: 10/6e26b326fc45f5e3de0884e2e67754045d440e26faba095b552e361440bae5b3f25b7b6567ea1213788befb2cad6db2e19167422c1a9c7b3e9493e52a004b2da
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/zkir-v3@npm:3.2.1, @midnightntwrk/zkir-v3@npm:^3.2.1":
+  version: 3.2.1
+  resolution: "@midnightntwrk/zkir-v3@npm:3.2.1"
+  checksum: 10/30f666d84bc8143e8dfd67746f0031a355f3c88b75f9fdf545572a4ded29cf99b4f97b0588bf9dcfe75c359960c96d44bee8a16bdf31b8d521eb66040fece248
+  languageName: node
+  linkType: hard
+
+"@midnightntwrk/zkir-v4@npm:^4.0.0-rc.2":
+  version: 4.0.0-rc.2
+  resolution: "@midnightntwrk/zkir-v4@npm:4.0.0-rc.2"
+  checksum: 10/32c6dceda5dc97cba54ebd2b2f530813701e23c43c300392747af7afef87b8d1f4aba7bfbf1833e66483086e6a10d459b43cc706265be7bda60c25737a290439
   languageName: node
   linkType: hard
 
@@ -935,6 +1501,13 @@ __metadata:
   version: 2.2.0
   resolution: "@noble/ciphers@npm:2.2.0"
   checksum: 10/d75348aa682b41ad3e24cdd0a56c6d9ca033fb629ab93f37d6690be41c4882359b27598a11af0f5439ba82df4f9e3875dea1f875064310f68fef63cf24e3481a
+  languageName: node
+  linkType: hard
+
+"@noble/ciphers@npm:^2.4.0":
+  version: 2.5.0
+  resolution: "@noble/ciphers@npm:2.5.0"
+  checksum: 10/ab518439b2e81b10771bfa6c83cb043875eb92cb57137012355df6dbbcbe3ea99fa55f94f1ddec3dd86324eacd70ef83dc44393c664c98fd95233c4397ef6bc5
   languageName: node
   linkType: hard
 
@@ -1002,6 +1575,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/hashes@npm:2.5.0":
+  version: 2.5.0
+  resolution: "@noble/hashes@npm:2.5.0"
+  checksum: 10/dbb6ea9196e84f06a7d94477e330b45c2bfc7cd04077a615f2d2f682f4b5f87a7978386d58b973bd53bf29896c5ba66ca4c758b883226a3e23848406ef18d31b
+  languageName: node
+  linkType: hard
+
 "@npmcli/agent@npm:^3.0.0":
   version: 3.0.0
   resolution: "@npmcli/agent@npm:3.0.0"
@@ -1058,18 +1638,16 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@openzeppelin/compact-contracts@workspace:contracts"
   dependencies:
-    "@midnight-ntwrk/compact-js": "npm:2.5.5-rc.8"
-    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
-    "@midnight-ntwrk/midnight-js-contracts": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-network-id": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-protocol": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/midnight-js-types": "npm:5.0.0-beta.7"
-    "@midnight-ntwrk/testkit-js": "npm:5.0.0-beta.7"
-    "@midnightntwrk/ledger-v9": "npm:1.0.0-rc.5"
-    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.0-beta.2"
+    "@midnightntwrk/compact-js": "npm:6.2.0-rc.0"
+    "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
+    "@midnightntwrk/midnight-js-contracts": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "npm:7.0.0-rc.1"
+    "@midnightntwrk/midnight-js-types": "npm:7.0.0-rc.1"
+    "@midnightntwrk/testkit-js": "npm:7.0.0-rc.1"
+    "@midnightntwrk/wallet-sdk-address-format": "npm:4.0.1"
     "@noble/curves": "npm:^2.2.0"
     "@noble/hashes": "npm:^2.4.0"
     "@openzeppelin/compact-cli": "npm:^0.2.0"
@@ -1836,6 +2414,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@scure/base@npm:^2.4.0":
+  version: 2.5.1
+  resolution: "@scure/base@npm:2.5.1"
+  checksum: 10/ffa0b0fc8a0aee34f814366b7db513a5aaf299c1267f5fd3e945a53d7e142b5933b382f10cc8b08cbcec01fa3e4941a8d1ef58ccabb0528c5e43b77a0b36b4e6
+  languageName: node
+  linkType: hard
+
 "@scure/bip32@npm:^2.0.1":
   version: 2.2.0
   resolution: "@scure/bip32@npm:2.2.0"
@@ -1873,6 +2458,15 @@ __metadata:
   dependencies:
     "@noble/hashes": "npm:2.4.0"
   checksum: 10/6934cc6ac8a205d941e3d49f0cb49352f8d3b1e1188007589f2f4970618a9e4b8f7c4ce537d63f00638063c3a25623508402a16f7a97092d10a4ebac2963b0ae
+  languageName: node
+  linkType: hard
+
+"@scure/bip39@npm:^2.4.0":
+  version: 2.5.0
+  resolution: "@scure/bip39@npm:2.5.0"
+  dependencies:
+    "@noble/hashes": "npm:2.5.0"
+  checksum: 10/44b8d717257152d05faaf7020cba0cb281083c2bfab61cecf687c068a72212c790743633eabfe34aca90ed21487849e2e15f419751c2de204f73ab21621850ca
   languageName: node
   linkType: hard
 
@@ -2098,6 +2692,17 @@ __metadata:
     "@types/node": "npm:*"
     "@types/ssh2": "npm:*"
   checksum: 10/d16b3a69a20fac269b2317a978442a6752dea158729a264511a3812dcb4c756e0ee079b39b61068cee182f268661e27e32aa7a28815262f0e088ffeb9f2f48c5
+  languageName: node
+  linkType: hard
+
+"@types/dockerode@npm:^4.0.2":
+  version: 4.0.2
+  resolution: "@types/dockerode@npm:4.0.2"
+  dependencies:
+    "@types/docker-modem": "npm:*"
+    "@types/node": "npm:*"
+    "@types/ssh2": "npm:*"
+  checksum: 10/daeabf4b62cc3de36bf9d466bf88fcd686204c9c959031eb48fff503e9134650cba99e4b299d4cf41e923007ffbfcc8ccc3cd9fc15d0f6e9d7c5c5a47c944c70
   languageName: node
   linkType: hard
 
@@ -2459,6 +3064,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"async-lock@npm:^1.5.0":
+  version: 1.5.0
+  resolution: "async-lock@npm:1.5.0"
+  checksum: 10/ea99e3c1a48b47496c3015644ed8ba680d8f25205240a091ac31f297993e355958e20248d9cfec366210120ace4d09cb2bb1102aa8f839177a0deafa6f351e23
+  languageName: node
+  linkType: hard
+
 "async@npm:^3.2.4":
   version: 3.2.6
   resolution: "async@npm:3.2.6"
@@ -2492,6 +3104,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"axios@npm:^1.21.1":
+  version: 1.23.0
+  resolution: "axios@npm:1.23.0"
+  dependencies:
+    follow-redirects: "npm:^1.16.2"
+    form-data: "npm:^4.0.6"
+    https-proxy-agent: "npm:^5.0.1"
+  checksum: 10/dc49d13781988109b19e2e23ca190f257ff23494c65fd704203d4700892b2e4370aa80e70d1be45afcfe57771aecfb8a82474bc37e18b0c4ef4ada4e7ec63ba9
+  languageName: node
+  linkType: hard
+
 "b4a@npm:^1.6.4, b4a@npm:^1.8.1":
   version: 1.8.1
   resolution: "b4a@npm:1.8.1"
@@ -2501,6 +3124,18 @@ __metadata:
     react-native-b4a:
       optional: true
   checksum: 10/8536650b525f9f916e8fff9f5976fbeba2fc3238f047cad52e91073cf9825306ce7a68d0077ba2d06e3d20c95b445dccc2ab97ed45773331244d82251329cf8d
+  languageName: node
+  linkType: hard
+
+"b4a@npm:^1.9.0":
+  version: 1.9.1
+  resolution: "b4a@npm:1.9.1"
+  peerDependencies:
+    react-native-b4a: "*"
+  peerDependenciesMeta:
+    react-native-b4a:
+      optional: true
+  checksum: 10/6f49b33e8eeef2b8c0e23ba5dcaab17f67931bf308013d454dcf41ef3befaf58f79b9de03f8e3a8bfe830b41bd88f417002d85bf3e6f6aad9f0765c24529a4d9
   languageName: node
   linkType: hard
 
@@ -2538,6 +3173,23 @@ __metadata:
     bare-buffer:
       optional: true
   checksum: 10/9b8cf1e4977bf0c88179580e005d2e1c4c57d2c6665f5505ce06259b536fe07b5699a6c83058d8328a1b0f17d49d40b1d267846106cea960f07b9e1f540825fa
+  languageName: node
+  linkType: hard
+
+"bare-fs@npm:^4.8.2":
+  version: 4.10.0
+  resolution: "bare-fs@npm:4.10.0"
+  dependencies:
+    bare-events: "npm:^2.5.4"
+    bare-path: "npm:^3.0.0"
+    bare-stream: "npm:^2.6.4"
+    bare-url: "npm:^2.2.2"
+  peerDependencies:
+    bare-buffer: "*"
+  peerDependenciesMeta:
+    bare-buffer:
+      optional: true
+  checksum: 10/49b244ed2044333a58c2fc83b9f5d2b65be728f1040e0484555f16097af0b62c57dedecbf09b7d145ac76417bd2d9fdc9d5db2910117998867d4d7ef0394132f
   languageName: node
   linkType: hard
 
@@ -2818,6 +3470,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"compact-runtime-ledger8@npm:@midnight-ntwrk/compact-runtime@0.16.0":
+  version: 0.16.0
+  resolution: "@midnight-ntwrk/compact-runtime@npm:0.16.0"
+  dependencies:
+    "@midnight-ntwrk/onchain-runtime-v3": "npm:^3.0.0"
+    "@types/object-inspect": "npm:^1.8.1"
+    object-inspect: "npm:^1.12.3"
+  checksum: 10/ef0c68d53bba6a04f336094c82c26b781082d7ce4ee09f0539009fb108776b36ea24b9a774292d9bbf9722b8a78d47254b5f80a613d4010a7f7d108514243023
+  languageName: node
+  linkType: hard
+
 "compress-commons@npm:^6.0.2":
   version: 6.0.2
   resolution: "compress-commons@npm:6.0.2"
@@ -2960,6 +3623,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"docker-compose@npm:^1.5.0":
+  version: 1.5.0
+  resolution: "docker-compose@npm:1.5.0"
+  dependencies:
+    yaml: "npm:^2.2.2"
+  checksum: 10/8f5ce9127be52f3de1cf3578251459fedca0f6c649a7e979ac791882414e9426c0b7fb7c788ae72fcfb9557e6fe91a5da0014ae2385e9958cd631854676332e4
+  languageName: node
+  linkType: hard
+
 "docker-modem@npm:^5.0.7":
   version: 5.0.7
   resolution: "docker-modem@npm:5.0.7"
@@ -2972,7 +3644,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dockerode@npm:^5.0.0":
+"dockerode@npm:^5.0.0, dockerode@npm:^5.0.1":
   version: 5.0.1
   resolution: "dockerode@npm:5.0.1"
   dependencies:
@@ -3004,13 +3676,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"effect@npm:^3.19.19, effect@npm:^3.21.0, effect@npm:^3.22.1":
-  version: 3.22.5
-  resolution: "effect@npm:3.22.5"
+"effect@npm:^3.19.19, effect@npm:^3.21.0, effect@npm:^3.22.0, effect@npm:^3.22.1":
+  version: 3.22.6
+  resolution: "effect@npm:3.22.6"
   dependencies:
     "@standard-schema/spec": "npm:^1.0.0"
     fast-check: "npm:^3.23.1"
-  checksum: 10/4c775d3079881f57c15de2ad168306484742540110bbb87d629934de12820a6fadf644caeb90fc0d49e5f7e560efa97683250d91c1459bb8a158cd3995868d96
+  checksum: 10/9359947fca733010a102d74a390470e0d629d67de5b4c5791f68268b2da04c254fd6a7a14473967a1c3f00a86701dbb17a396848e4f44edae30d98f64e914472
   languageName: node
   linkType: hard
 
@@ -3245,6 +3917,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fflate@npm:^0.8.2":
+  version: 0.8.4
+  resolution: "fflate@npm:0.8.4"
+  checksum: 10/b7a25a73496394f13675d5f1012d28beb5032e4bbf1dd9728b2de21edbae68e70a32d9b6243c363234e3a21cabee13346d8213ec45caa0cc06b2d5a21074f71e
+  languageName: node
+  linkType: hard
+
 "find-my-way-ts@npm:^0.1.6":
   version: 0.1.6
   resolution: "find-my-way-ts@npm:0.1.6"
@@ -3252,7 +3931,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"follow-redirects@npm:^1.16.0":
+"follow-redirects@npm:^1.16.0, follow-redirects@npm:^1.16.2":
   version: 1.16.3
   resolution: "follow-redirects@npm:1.16.3"
   peerDependenciesMeta:
@@ -3445,6 +4124,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"graphql-tag@npm:^2.13.0":
+  version: 2.13.0
+  resolution: "graphql-tag@npm:2.13.0"
+  dependencies:
+    tslib: "npm:^2.1.0"
+  peerDependencies:
+    graphql: ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
+  checksum: 10/ddcd0431ea215cfc4b80c293e65c983040b9e46d2e7cd619de62c044e36b37fd2c2a1c235144f42bb9690b7146218969f41890face50dcd61be2f9c01ff02fa2
+  languageName: node
+  linkType: hard
+
 "graphql-ws@npm:^6.0.7, graphql-ws@npm:^6.0.8":
   version: 6.0.8
   resolution: "graphql-ws@npm:6.0.8"
@@ -3464,10 +4154,36 @@ __metadata:
   languageName: node
   linkType: hard
 
+"graphql-ws@npm:^6.4.3":
+  version: 6.5.0
+  resolution: "graphql-ws@npm:6.5.0"
+  peerDependencies:
+    "@fastify/websocket": ^10 || ^11
+    crossws: ~0.3 || ~0.4
+    graphql: ^15.10.1 || ^16 || ^17
+    ws: ^8
+  peerDependenciesMeta:
+    "@fastify/websocket":
+      optional: true
+    crossws:
+      optional: true
+    ws:
+      optional: true
+  checksum: 10/8656744f5b3134f7af55100589bb597fb6ae8ad15ebb6e4a1c6e2b1af567ea7a5bc7a115e320aa8fca6c00fd056eaa4bca700aa13af6bdee8de6a83aee98b83e
+  languageName: node
+  linkType: hard
+
 "graphql@npm:^17.0.0, graphql@npm:^17.0.1":
   version: 17.0.2
   resolution: "graphql@npm:17.0.2"
   checksum: 10/e3760187b08cafd0755cc504bf272623cba8a05c29671c9ec5709fe634aaf62011a98e7831f67add3775261a0617e1b0d548da99ab70532b72d6dd5e1f0915ca
+  languageName: node
+  linkType: hard
+
+"graphql@npm:^17.1.0":
+  version: 17.1.0
+  resolution: "graphql@npm:17.1.0"
+  checksum: 10/8b64da761e4ac5bc671c8f40badea6e6c266665e2ac06d9f77804196b578ea3a60118469b1b86999d5a791f87b288f55f7c9cb7e35e869e2fb0aa4d7057c76de
   languageName: node
   linkType: hard
 
@@ -4298,7 +5014,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"on-exit-leak-free@npm:^2.1.0":
+"on-exit-leak-free@npm:^2.1.0, on-exit-leak-free@npm:^2.1.2":
   version: 2.1.2
   resolution: "on-exit-leak-free@npm:2.1.2"
   checksum: 10/f7b4b7200026a08f6e4a17ba6d72e6c5cbb41789ed9cf7deaf9d9e322872c7dc5a7898549a894651ee0ee9ae635d34a678115bf8acdfba8ebd2ba2af688b563c
@@ -4328,9 +5044,9 @@ __metadata:
   resolution: "openzeppelin-compact@workspace:."
   dependencies:
     "@biomejs/biome": "npm:^2.6.8"
-    "@midnight-ntwrk/compact-runtime": "npm:0.21.0"
     "@midnight-ntwrk/zswap": "npm:^4.0.0"
-    "@midnightntwrk/ledger-v9": "npm:1.0.0-rc.5"
+    "@midnightntwrk/compact-runtime-v1": "npm:0.23.0"
+    "@midnightntwrk/ledger-v9": "npm:1.0.2"
     "@types/node": "npm:26.6.6"
     ts-node: "npm:^10.9.2"
     turbo: "npm:^2.11.13"
@@ -4454,6 +5170,29 @@ __metadata:
   languageName: node
   linkType: hard
 
+"pino-pretty@npm:^13.2.0":
+  version: 13.2.0
+  resolution: "pino-pretty@npm:13.2.0"
+  dependencies:
+    colorette: "npm:^2.0.7"
+    dateformat: "npm:^4.6.3"
+    fast-copy: "npm:^4.0.0"
+    fast-safe-stringify: "npm:^2.1.1"
+    help-me: "npm:^5.0.0"
+    joycon: "npm:^3.1.1"
+    minimist: "npm:^1.2.6"
+    on-exit-leak-free: "npm:^2.1.2"
+    pino-abstract-transport: "npm:^3.0.0"
+    pump: "npm:^3.0.3"
+    secure-json-parse: "npm:^4.1.0"
+    sonic-boom: "npm:^5.0.0"
+    strip-json-comments: "npm:^5.0.3"
+  bin:
+    pino-pretty: bin.js
+  checksum: 10/93ac97e9b0c52736280bfd8427c9a1091f67e307453b4d9a8c336e368173085987741ae3a0ca2671f7d593e1fec8c75bd9818761af51c10f370b5be954c6585a
+  languageName: node
+  linkType: hard
+
 "pino-std-serializers@npm:^7.0.0":
   version: 7.1.0
   resolution: "pino-std-serializers@npm:7.1.0"
@@ -4479,6 +5218,27 @@ __metadata:
   bin:
     pino: bin.js
   checksum: 10/46cad7bf1859c83a8a9c43af764e5165f44057ce76d44b1b2b4390f2abccb8a579f42abfe742d88b4d8e1d339213afb46ea50fc39c50095dd1f0f9fe26ea1342
+  languageName: node
+  linkType: hard
+
+"pino@npm:^10.4.0":
+  version: 10.4.0
+  resolution: "pino@npm:10.4.0"
+  dependencies:
+    "@pinojs/redact": "npm:^0.4.0"
+    atomic-sleep: "npm:^1.0.0"
+    on-exit-leak-free: "npm:^2.1.0"
+    pino-abstract-transport: "npm:^3.0.0"
+    pino-std-serializers: "npm:^7.0.0"
+    process-warning: "npm:^5.0.0"
+    quick-format-unescaped: "npm:^4.0.3"
+    real-require: "npm:^1.0.0"
+    safe-stable-stringify: "npm:^2.3.1"
+    sonic-boom: "npm:^4.0.1"
+    thread-stream: "npm:^4.0.0"
+  bin:
+    pino: bin.js
+  checksum: 10/d08f13885de461acad93034b3f526de011fd9b904083750bdcfd2df0573c68942564a58f9fba76ab45c8e8dd6cc13ffa56b8dff7dd247f326164631ae4f96bcc
   languageName: node
   linkType: hard
 
@@ -4606,7 +5366,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"pump@npm:^3.0.0":
+"pump@npm:^3.0.0, pump@npm:^3.0.3":
   version: 3.0.4
   resolution: "pump@npm:3.0.4"
   dependencies:
@@ -4835,6 +5595,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"secure-json-parse@npm:^4.1.0":
+  version: 4.1.1
+  resolution: "secure-json-parse@npm:4.1.1"
+  checksum: 10/07bb878c09d11bf74750356c014f44a3ec15511745d356088caef91a74efce66209d84d24e114f0518ebc58f6fce085f418d3d47a62e3da329f3c3ef0dc14f17
+  languageName: node
+  linkType: hard
+
 "semver@npm:^7.3.5":
   version: 7.7.2
   resolution: "semver@npm:7.7.2"
@@ -4941,6 +5708,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"sonic-boom@npm:^5.0.0":
+  version: 5.0.2
+  resolution: "sonic-boom@npm:5.0.2"
+  dependencies:
+    atomic-sleep: "npm:^1.0.0"
+  checksum: 10/930059bff0884aac416ab207c2ada5bf2a6a93ca9ab1dae66ca0ab327649c3b58cdf1c6017a73289e56f605463f891b04102b7b3edf1ede3a883f83e766371a0
+  languageName: node
+  linkType: hard
+
 "source-map-js@npm:^1.2.1":
   version: 1.2.2
   resolution: "source-map-js@npm:1.2.2"
@@ -4972,7 +5748,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ssh2@npm:^1.15.0, ssh2@npm:^1.4.0":
+"ssh2@npm:^1.15.0, ssh2@npm:^1.17.0, ssh2@npm:^1.4.0":
   version: 1.17.0
   resolution: "ssh2@npm:1.17.0"
   dependencies:
@@ -5027,6 +5803,17 @@ __metadata:
     fast-fifo: "npm:^1.3.2"
     text-decoder: "npm:^1.1.0"
   checksum: 10/ed9a289f09dca9a7bb03790f8b60f9e6bab1032e3fc426e939e7c8207b0511777d96905589a7c9c6d9c9b32e2f94dc884c2e5477ac38524e37f9ea0dfaf8227d
+  languageName: node
+  linkType: hard
+
+"streamx@npm:^2.28.1":
+  version: 2.28.1
+  resolution: "streamx@npm:2.28.1"
+  dependencies:
+    events-universal: "npm:^1.0.0"
+    fast-fifo: "npm:^1.3.2"
+    text-decoder: "npm:^1.1.0"
+  checksum: 10/1bbfad45ee015af1e8ccf73315e1a03bb3c650865c06b64c28b328c20d9a8ff1aa7993d79a124b26ac17720b4f4825fe225bc4ab78a1b2c36a7d04343d312e51
   languageName: node
   linkType: hard
 
@@ -5105,12 +5892,28 @@ __metadata:
   languageName: node
   linkType: hard
 
+"strip-json-comments@npm:^5.0.3":
+  version: 5.1.0
+  resolution: "strip-json-comments@npm:5.1.0"
+  checksum: 10/a02e5f6ec015a34d9d177c68641ef68b7c7caa7fb516bc2443a488864cb8703dbb204e2e867d489d9080d9a937910c17110167469d280fe3cabaf031cac7e560
+  languageName: node
+  linkType: hard
+
 "superjson@npm:^2.2.6":
   version: 2.2.6
   resolution: "superjson@npm:2.2.6"
   dependencies:
     copy-anything: "npm:^4"
   checksum: 10/7bb6446b70e8a37ec9aa2f2d08295ae4e7e8268b86c89d83a306b3798cd0cc60d89016c0c5fa83b558db23e8de8863c585a4cf52d18c4834c48bad7d2b6ee25b
+  languageName: node
+  linkType: hard
+
+"superjson@npm:^2.2.7":
+  version: 2.2.7
+  resolution: "superjson@npm:2.2.7"
+  dependencies:
+    copy-anything: "npm:^4"
+  checksum: 10/57e2d185067e5a0a32674fdbc26896a0df3c049615cfa266d1f305b5c412c1390f2b98f2ab8ee7f20b0c85ecf40039b7468b744e8329ae1235636dd439237240
   languageName: node
   linkType: hard
 
@@ -5143,6 +5946,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"tar-fs@npm:^3.1.4":
+  version: 3.1.4
+  resolution: "tar-fs@npm:3.1.4"
+  dependencies:
+    bare-fs: "npm:^4.0.1"
+    bare-path: "npm:^3.0.0"
+    pump: "npm:^3.0.0"
+    tar-stream: "npm:^3.3.0"
+  dependenciesMeta:
+    bare-fs:
+      optional: true
+    bare-path:
+      optional: true
+  checksum: 10/9752281f470543d9ff39e80f3f4dec118c3e6787ed598527816300d2e32eae556781d23b82ccbc0209ff0050059b41e87372bcb4a75e72498df738daff67eae2
+  languageName: node
+  linkType: hard
+
 "tar-stream@npm:^2.1.4":
   version: 2.2.0
   resolution: "tar-stream@npm:2.2.0"
@@ -5165,6 +5985,18 @@ __metadata:
     fast-fifo: "npm:^1.2.0"
     streamx: "npm:^2.15.0"
   checksum: 10/ce57a81521de73ae7a3b7d55a08da50d6771427c249bfa89a208518e48faf5254c8fa7201a8f5419ab8bde9601a74e6dd512b31a13ec89774aec96178f99a8d3
+  languageName: node
+  linkType: hard
+
+"tar-stream@npm:^3.2.2, tar-stream@npm:^3.3.0":
+  version: 3.3.0
+  resolution: "tar-stream@npm:3.3.0"
+  dependencies:
+    b4a: "npm:^1.9.0"
+    bare-fs: "npm:^4.8.2"
+    fast-fifo: "npm:^1.3.2"
+    streamx: "npm:^2.28.1"
+  checksum: 10/944a0a5abe75c07e7ea476e2cd72dc874b264cef2009dc13c9b5f79dc05bee3db3a1da9f58ebf1637a2e08e21600a38c5e1af53e2207dbe208df81c9086ca428
   languageName: node
   linkType: hard
 
@@ -5210,6 +6042,29 @@ __metadata:
     tmp: "npm:^0.2.7"
     undici: "npm:^8.5.0"
   checksum: 10/a63752b69014306311be2f0919c6acb4e3f7ded88bbf73962cc369c643f44023eeb0f0afc4093b98fe61f972bc85e97c46eda44b536b2b53c47ac879f2801022
+  languageName: node
+  linkType: hard
+
+"testcontainers@npm:^12.2.2":
+  version: 12.2.3
+  resolution: "testcontainers@npm:12.2.3"
+  dependencies:
+    "@balena/dockerignore": "npm:^1.0.2"
+    "@types/dockerode": "npm:^4.0.2"
+    async-lock: "npm:^1.5.0"
+    byline: "npm:^5.0.0"
+    debug: "npm:^4.4.3"
+    docker-compose: "npm:^1.5.0"
+    dockerode: "npm:^5.0.1"
+    get-port: "npm:^5.1.1"
+    proper-lockfile: "npm:^4.1.2"
+    properties-reader: "npm:^3.0.1"
+    ssh2: "npm:^1.17.0"
+    tar-fs: "npm:^3.1.4"
+    tar-stream: "npm:^3.2.2"
+    tmp: "npm:^0.2.7"
+    undici: "npm:^8.14.1"
+  checksum: 10/46b55bc80878e41e34ff926af82121fd1acf05cad4e958e894e5e3d6752f7ffc2a4d3453215db72f4960808161fec88c879da32ab0a822244006178d8fd4eae3
   languageName: node
   linkType: hard
 
@@ -5435,6 +6290,13 @@ __metadata:
   version: 8.9.0
   resolution: "undici-types@npm:8.9.0"
   checksum: 10/8785591929de2b71d281c684e915c4a8c41becc225adbf42a3e89148f8b384724a21533494c30a1cbb85b4cbccd088d020788ff4f2d605013eb2863cd47a1639
+  languageName: node
+  linkType: hard
+
+"undici@npm:^8.14.1":
+  version: 8.14.1
+  resolution: "undici@npm:8.14.1"
+  checksum: 10/1a45107ebb486f4ed6061952b16416c5c5a2f18f117a866af7e00fc1e4b6c2a18f20f1f19785c45bd6160ffa2ac63b52495eceb64f64528e1cb70982e704f513
   languageName: node
   linkType: hard
 
@@ -5701,6 +6563,21 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10/088411956432c8f876158409d5a285cb9ad1382f593391f51d3a599bd0a5b277f876609ebd00fc3596321c4a4c9064d6fffe1ebad960e8ea7fd9ae25324f35c2
+  languageName: node
+  linkType: hard
+
+"ws@npm:^8.23.1":
+  version: 8.23.4
+  resolution: "ws@npm:8.23.4"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10/8c491cbd069c15942d404a97bc1682f00df530ae5641f5f39f54f96d59647018d9fd9d6392aa66bba8bca94a5e21fcfdd24374ebb0c0ee46fd9ded5bbdf1e0b9
   languageName: node
   linkType: hard
 

@@ -8,7 +8,7 @@
 // `_mint`, `_burn` and `_burnFrom` are test affordances: re-exporting them is
 // a permissionless mint, burn or escrow-burn.
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

@@ -1,7 +1,7 @@
 // TEST-ONLY. Mock for `AllowlistPrivate` at depth 32: `_allow` and `_disallow`
 // are re-exported ungated, so anyone can edit the list. DO NOT deploy this
 // mock.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

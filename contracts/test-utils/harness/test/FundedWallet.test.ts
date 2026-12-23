@@ -49,7 +49,7 @@ const m = vi.hoisted(() => {
   };
 });
 
-vi.mock('@midnight-ntwrk/testkit-js', () => ({
+vi.mock('@midnightntwrk/testkit-js', () => ({
   FluentWalletBuilder: { forEnvironment: vi.fn(() => m.builder) },
   MidnightWalletProvider: { withWallet: m.withWallet },
   DEFAULT_DUST_OPTIONS: {
@@ -61,13 +61,8 @@ vi.mock('@midnight-ntwrk/testkit-js', () => ({
   syncWallet: m.syncWallet,
 }));
 
-vi.mock('@midnight-ntwrk/midnight-js-protocol/ledger', () => ({
-  unshieldedToken: () => ({ raw: NIGHT_RAW }),
-}));
-
 vi.mock('@midnightntwrk/ledger-v9', () => ({
-  ZswapSecretKeys: { fromSeed: vi.fn(() => ({ kind: 'zswap' })) },
-  DustSecretKey: { fromSeed: vi.fn(() => ({ kind: 'dust' })) },
+  unshieldedToken: () => ({ raw: NIGHT_RAW }),
 }));
 
 import { FundedWallet, WALLET_SYNC_TIMEOUT_MS } from '../FundedWallet.js';

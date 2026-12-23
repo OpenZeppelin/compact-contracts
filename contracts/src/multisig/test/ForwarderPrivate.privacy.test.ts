@@ -26,7 +26,7 @@ import type {
   EncodedRecipient,
   EncodedZswapLocalState,
   Op,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   bigIntToValue,
   CompactTypeField,
@@ -38,7 +38,7 @@ import {
   MAX_FIELD,
   transientHash,
   upgradeFromTransient,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   CircuitContextManager,
   isLiveBackend,

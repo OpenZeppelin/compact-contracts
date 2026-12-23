@@ -1,7 +1,7 @@
 import {
   constructJubjubPoint,
   ecMulGenerator,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CurveOpsSimulator } from './simulators/CurveOpsSimulator.js';
 

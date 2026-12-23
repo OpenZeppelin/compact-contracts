@@ -3,7 +3,7 @@ import {
   CompactTypeVector,
   convertBigintToBytes,
   keccak256,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';

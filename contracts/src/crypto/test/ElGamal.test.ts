@@ -6,7 +6,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   type Ciphertext,

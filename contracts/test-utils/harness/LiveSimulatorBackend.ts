@@ -3,18 +3,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   CompiledContract,
   type Contract as ContractNs,
-} from '@midnight-ntwrk/compact-js';
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+} from '@midnightntwrk/compact-js';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import type {
   MidnightProviders,
   PrivateStateId,
-} from '@midnight-ntwrk/midnight-js-types';
+} from '@midnightntwrk/midnight-js-types';
 import {
   inMemoryPrivateStateProvider,
   type LocalTestConfiguration,
-} from '@midnight-ntwrk/testkit-js';
+} from '@midnightntwrk/testkit-js';
 import { CompactConfig } from '@openzeppelin/compact-deployer/config/compact-config';
 import type {
   ContractConfig,
@@ -136,7 +136,10 @@ function compileArtifact(
 
 /** Reads on-chain public state + tx status from the indexer. */
 function makePublicDataProvider(env: LocalTestConfiguration) {
-  return indexerPublicDataProvider(env.indexer, env.indexerWS);
+  return indexerPublicDataProvider({
+    queryURL: env.indexer,
+    subscriptionURL: env.indexerWS,
+  });
 }
 
 /** Loads the artifact's proving keys + zkir from its artifact directory. */
@@ -149,7 +152,7 @@ function makeProofProvider(
   env: LocalTestConfiguration,
   zkConfigProvider: ReturnType<typeof makeZkConfigProvider>,
 ) {
-  return httpClientProofProvider(env.proofServer, zkConfigProvider);
+  return httpClientProofProvider({ url: env.proofServer, zkConfigProvider });
 }
 
 /**
@@ -329,6 +332,7 @@ export class LiveSimulatorBackend {
       zkConfigProvider,
       proofProvider: makeProofProvider(this.env, zkConfigProvider),
       privateStateProvider: makePrivateStateProvider(),
+      config: { networkId: this.env.networkId, ttlSeconds: 3600 },
     };
   }
 

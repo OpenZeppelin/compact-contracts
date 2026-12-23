@@ -1,4 +1,4 @@
-import type { Secp256k1Point } from '@midnight-ntwrk/compact-runtime';
+import type { Secp256k1Point } from '@midnightntwrk/compact-runtime-v1';
 import {
   createSimulator,
   type SimulatorOptions,

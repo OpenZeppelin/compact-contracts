@@ -1,7 +1,7 @@
 // TEST-ONLY. Wraps each ConfidentialNoteFungibleToken circuit 1:1, at depth 32
 // with `Field` owner keys. The building blocks are ungated, so re-exporting them
 // is a permissionless mint and spend. DO NOT deploy this mock.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

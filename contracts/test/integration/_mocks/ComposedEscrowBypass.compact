@@ -11,7 +11,7 @@
 // composing contract, so this is a reachable state. The `escrowBypass` spec
 // drives it to assert that `_spendEscrow` then stops on its own registration
 // guards rather than on a missing-key read of `_encryptionKeys`.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

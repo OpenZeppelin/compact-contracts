@@ -2,7 +2,7 @@ import {
   CompactTypeBytes,
   CompactTypeVector,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { padTag } from '#test-utils/fixtures/elgamal.js';

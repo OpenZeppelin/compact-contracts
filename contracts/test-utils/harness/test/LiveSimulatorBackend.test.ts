@@ -40,7 +40,7 @@ vi.mock('@openzeppelin/compact-simulator', async (importOriginal) => {
     createLiveContext: createContextSpy,
   };
 });
-vi.mock('@midnight-ntwrk/compact-js', () => ({
+vi.mock('@midnightntwrk/compact-js', () => ({
   CompiledContract: {
     make: vi.fn(() => ({ pipe: vi.fn(() => ({ compiled: true })) })),
     withWitnesses: vi.fn(() => 'with-witnesses'),
@@ -51,16 +51,16 @@ vi.mock('@openzeppelin/compact-deployer/deployer', () => ({
   Deployer: { prepare: prepareSpy },
 }));
 vi.mock('../signingKey.js', () => ({ ensureSigningKey: ensureSigningKeySpy }));
-vi.mock('@midnight-ntwrk/testkit-js', () => ({
+vi.mock('@midnightntwrk/testkit-js', () => ({
   inMemoryPrivateStateProvider: vi.fn(() => ({ inMemory: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-indexer-public-data-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-indexer-public-data-provider', () => ({
   indexerPublicDataProvider: vi.fn(() => ({ publicData: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-http-client-proof-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-http-client-proof-provider', () => ({
   httpClientProofProvider: vi.fn(() => ({ proof: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-node-zk-config-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-node-zk-config-provider', () => ({
   NodeZkConfigProvider: class {
     constructor(readonly dir: string) {}
   },

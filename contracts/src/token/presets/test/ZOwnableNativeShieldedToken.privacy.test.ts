@@ -22,13 +22,13 @@ import type {
   AlignedValue,
   CircuitResults,
   Op,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   bigIntToValue,
   copyCircuitContext,
   dummyContractAddress,
   emptyZswapLocalState,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   CircuitContextManager,
   isLiveBackend,

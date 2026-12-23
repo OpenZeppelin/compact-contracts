@@ -6,7 +6,7 @@
 import type {
   MerkleTreePath,
   WitnessContext,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 /**
  * @description Interface defining the witness methods for ShieldedAccessControl operations.

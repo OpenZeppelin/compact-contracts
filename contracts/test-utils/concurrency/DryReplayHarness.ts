@@ -34,7 +34,7 @@ import {
   QueryContext,
   type RunningCost,
   type StateValue,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { CircuitContextManager } from '@openzeppelin/compact-simulator';
 import type {
   Attempt,
@@ -50,12 +50,15 @@ import type {
  * measurement. Passing the cost the build actually reported fails with
  * `OutOfGas`, because verifying mode re-charges the whole program against it.
  * Nothing here is testing fees, so the budget is simply large.
+ *
+ * `bytesDeleted` is a floor, not a ceiling: a replay that deletes less than
+ * declared fails with `OutOfGas` too, so declare none.
  */
 const BUDGET: RunningCost = {
   readTime: 2n ** 60n,
   computeTime: 2n ** 60n,
   bytesWritten: 2n ** 60n,
-  bytesDeleted: 2n ** 60n,
+  bytesDeleted: 0n,
 };
 
 const DEFAULT_COIN_PUBLIC_KEY = '0'.repeat(64);

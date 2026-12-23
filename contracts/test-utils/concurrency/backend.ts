@@ -11,9 +11,9 @@
  * The live backend classifies a rejection from TYPED signals, never from error
  * text, so nothing there needs the dry backend's differential replay:
  *
- *   `CallTxFailedError` / `TxFailedError`  @midnight-ntwrk/midnight-js-contracts
+ *   `TxFailedError`                       @midnightntwrk/midnight-js-contracts
  *   `SucceedEntirely` / `FailEntirely` / `FailFallible`, `SegmentSuccess` /
- *   `SegmentFail`, `TxStatus`             @midnight-ntwrk/midnight-js-types
+ *   `SegmentFail`, `TxStatus`             @midnightntwrk/midnight-js-types
  *   `TransactionResult`                   @midnightntwrk/ledger-v9
  *
  * `TransactionResult` carries `type: 'success' | 'partialSuccess' | 'failure'`

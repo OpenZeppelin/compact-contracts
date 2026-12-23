@@ -3,7 +3,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   type MerkleTreePathEntry,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   createSimulator,
   type SimulatorOptions,

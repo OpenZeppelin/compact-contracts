@@ -3,7 +3,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   type MerkleTreePathEntry,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as allowlist } from '../../../../artifacts/security/test/mocks/MockAllowlistPrivate/contract/index.js';

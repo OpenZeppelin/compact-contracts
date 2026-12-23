@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ecMulGenerator, ecNeg } from '@midnight-ntwrk/compact-runtime';
+import { ecMulGenerator, ecNeg } from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   PrfExpandSimulator,

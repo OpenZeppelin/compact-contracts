@@ -26,7 +26,7 @@ import type {
   CircuitResults,
   ContractAddress,
   ContractState,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 /** How a pair of calls built on one snapshot turned out. */
 export type Outcome = 'both-landed' | 'second-rejected';

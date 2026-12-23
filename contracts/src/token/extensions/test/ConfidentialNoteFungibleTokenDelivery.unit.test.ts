@@ -1,4 +1,4 @@
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { ecMulGenerator } from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
 import { pureCircuits as delivery } from '../../../../artifacts/token/extensions/test/mocks/MockConfidentialNoteFungibleTokenDelivery/contract/index.js';

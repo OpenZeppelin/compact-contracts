@@ -8,7 +8,7 @@
 // Registration-only slice of ConfidentialFungibleToken, small enough to deploy
 // on the local node where the full base mock exceeds the deploy block budget.
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

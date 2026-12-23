@@ -3,7 +3,7 @@
 // ungated, so anyone can register a key or push a record, and `_record` takes
 // its seed as an argument. The extension imports no token module, so nothing
 // here is committed. DO NOT deploy this mock.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 
