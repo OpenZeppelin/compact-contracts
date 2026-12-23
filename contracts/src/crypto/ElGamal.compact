@@ -57,16 +57,17 @@ pragma language_version >= 0.30.0;
  * `ℓ*P == O` is unavailable anyway because `ecMul` by `ℓ` is out of scalar
  * range. The homomorphic algebra depends on this holding.
  *
- * Basis (and its limits): source-verified against `midnight-circuits` 6.0.0 —
- * the version vendored by the Midnight onchain-runtime we compile against —
- * specifically `ecc::native::edwards_chip`, where `assign` cofactor-clears the
- * point and `q_mem`'s `create_membership_gate` enforces on-curve, reached from
- * the ZKIR `ec_mul`/`ec_add` lowering via `ecc_from_parts`. This is NOT a
- * team-confirmed or audited guarantee: compactc and midnight-ledger are
- * unaudited, so treat it as a substantiated-but-unaudited assumption. It is
- * pinned against regression by `crypto/test/CurveRuntimeInvariants.test.ts` (a
- * runtime behavior canary) and MUST be re-verified in source on any Midnight
- * runtime / circuits version bump.
+ * Basis (and its limits): source-verified against `midnight-circuits` 7.3.0
+ * and `midnight-zkir` at tag `zkir-3.2.1`, the source of the `zkir-v3` in
+ * compactc 0.38.0 (it prints 3.2.0). In `ecc::native::edwards_chip`, `assign`
+ * cofactor-clears the point and `q_mem`'s `create_membership_gate` enforces
+ * on-curve. In ZKIR every circuit input, witness value and ledger read reaches
+ * `assign`, and `from_coordinates` reaches it through `point_from_coordinates`.
+ * This is NOT a team-confirmed or audited guarantee: treat it as a
+ * substantiated but unaudited assumption. `CurveRuntimeInvariants.test.ts` pins
+ * only the runtime's rejection of such points, not the constraints, so this
+ * MUST be re-verified in source on any Midnight runtime, circuits or ZKIR
+ * version bump.
  *
  * @dev Weak keys. Encrypting under the identity point yields `c2 = m` with no
  * masking (the plaintext is exposed), and the identity is a valid subgroup
