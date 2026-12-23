@@ -35,8 +35,15 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/\bassert\s*\(/)).toStrictEqual([]);
   });
 
-  it('should import nothing', () => {
-    expect(linesMatching(/^import\b/)).toStrictEqual([]);
+  it('should import the type from Uint128 and nothing else', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([
+      'import { Uint256 } from "./Uint128";',
+    ]);
+  });
+
+  it('should re-export the Uint256 type and declare no struct', () => {
+    expect(linesMatching(/^export \{/)).toStrictEqual(['export { Uint256 };']);
+    expect(linesMatching(/^export struct\b/)).toStrictEqual([]);
   });
 
   it('should export toBytes32 as a pure circuit', () => {
