@@ -345,11 +345,11 @@ module FungibleToken {
     const canonOwner = Utils_canonicalize<Bytes<32>, ContractAddress>(owner);
     const canonSpender = Utils_canonicalize<Bytes<32>, ContractAddress>(spender);
 
-    if (!_allowances.member(disclose(canonOwner)) || !_allowances.lookup(canonOwner).member(disclose(canonSpender))) {
+    if (!_allowances.member(disclose(canonOwner)) || !_allowances.lookup(disclose(canonOwner)).member(disclose(canonSpender))) {
       return 0;
     }
 
-    return _allowances.lookup(canonOwner).lookup(disclose(canonSpender));
+    return _allowances.lookup(disclose(canonOwner)).lookup(disclose(canonSpender));
   }
 
   /**
@@ -680,7 +680,7 @@ module FungibleToken {
         default<Map<Identifier, Uint<128>>>
         );
     }
-    _allowances.lookup(canonOwner).insert(disclose(canonSpender), disclose(value));
+    _allowances.lookup(disclose(canonOwner)).insert(disclose(canonSpender), disclose(value));
   }
 
   /**

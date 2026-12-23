@@ -406,8 +406,8 @@ module NonFungibleToken {
     const canonOp = Utils_canonicalize<Bytes<32>, ContractAddress>(operator);
 
     return _operatorApprovals.member(disclose(canonOwner)) &&
-           _operatorApprovals.lookup(canonOwner).member(disclose(canonOp)) &&
-           _operatorApprovals.lookup(canonOwner).lookup(disclose(canonOp));
+           _operatorApprovals.lookup(disclose(canonOwner)).member(disclose(canonOp)) &&
+           _operatorApprovals.lookup(disclose(canonOwner)).lookup(disclose(canonOp));
   }
 
   /**
@@ -923,7 +923,7 @@ module NonFungibleToken {
         );
     }
 
-    _operatorApprovals.lookup(canonOwner).insert(disclose(canonOp), disclose(approved));
+    _operatorApprovals.lookup(disclose(canonOwner)).insert(disclose(canonOp), disclose(approved));
   }
 
   /**

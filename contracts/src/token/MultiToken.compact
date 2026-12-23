@@ -231,10 +231,10 @@ module MultiToken {
     assertInitialized();
     const canonAcct = Utils_canonicalize<Bytes<32>, ContractAddress>(account);
 
-    if (!_balances.member(disclose(id)) || !_balances.lookup(id).member(disclose(canonAcct))) {
+    if (!_balances.member(disclose(id)) || !_balances.lookup(disclose(id)).member(disclose(canonAcct))) {
       return 0;
     }
-    return _balances.lookup(id).lookup(disclose(canonAcct));
+    return _balances.lookup(disclose(id)).lookup(disclose(canonAcct));
   }
 
   /**
@@ -286,11 +286,11 @@ module MultiToken {
     const canonOp = Utils_canonicalize<Bytes<32>, ContractAddress>(operator);
 
     if (!_operatorApprovals.member(disclose(canonAcct)) ||
-        !_operatorApprovals.lookup(canonAcct).member(disclose(canonOp))) {
+        !_operatorApprovals.lookup(disclose(canonAcct)).member(disclose(canonOp))) {
       return false;
     }
 
-    return _operatorApprovals.lookup(canonAcct).lookup(disclose(canonOp));
+    return _operatorApprovals.lookup(disclose(canonAcct)).lookup(disclose(canonOp));
   }
 
   /**
@@ -402,7 +402,7 @@ module MultiToken {
       // has never been initialized.
       if (disclose(value > 0)) {
         const newBalance = fromBalance - value;
-        _balances.lookup(id).insert(disclose(canonFrom), disclose(newBalance));
+        _balances.lookup(disclose(id)).insert(disclose(canonFrom), disclose(newBalance));
       }
     }
 
@@ -412,12 +412,12 @@ module MultiToken {
           disclose(id),
           default<Map<Identifier, Uint<128>>>
           );
-        _balances.lookup(id).insert(disclose(canonTo), disclose(value as Uint<128>));
+        _balances.lookup(disclose(id)).insert(disclose(canonTo), disclose(value as Uint<128>));
       } else {
         const toBalance = balanceOf(canonTo, id);
         const MAX_UINT128 = 340282366920938463463374607431768211455;
         assert(MAX_UINT128 - toBalance >= value, "MultiToken: arithmetic overflow");
-        _balances.lookup(id).insert(disclose(canonTo), disclose(toBalance + value as Uint<128>));
+        _balances.lookup(disclose(id)).insert(disclose(canonTo), disclose(toBalance + value as Uint<128>));
       }
     }
   }
@@ -656,6 +656,6 @@ module MultiToken {
         );
     }
 
-    _operatorApprovals.lookup(canonOwner).insert(disclose(canonOp), disclose(approved));
+    _operatorApprovals.lookup(disclose(canonOwner)).insert(disclose(canonOp), disclose(approved));
   }
 }

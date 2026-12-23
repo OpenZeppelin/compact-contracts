@@ -175,8 +175,8 @@ module AccessControl {
                          account: Identifier
                          ): Boolean {
     if (_operatorRoles.member(disclose(roleId)) &&
-        _operatorRoles.lookup(roleId).member(disclose(account))) {
-      return _operatorRoles.lookup(roleId).lookup(disclose(account));
+        _operatorRoles.lookup(disclose(roleId)).member(disclose(account))) {
+      return _operatorRoles.lookup(disclose(roleId)).lookup(disclose(account));
     } else {
       return false;
     }
@@ -395,7 +395,7 @@ module AccessControl {
         );
     }
 
-    _operatorRoles.lookup(roleId).insert(disclose(canonAcct), true);
+    _operatorRoles.lookup(disclose(roleId)).insert(disclose(canonAcct), true);
     return true;
   }
 
@@ -419,7 +419,7 @@ module AccessControl {
       return false;
     }
 
-    _operatorRoles.lookup(roleId).insert(disclose(canonAcct), false);
+    _operatorRoles.lookup(disclose(roleId)).insert(disclose(canonAcct), false);
     return true;
   }
 }
