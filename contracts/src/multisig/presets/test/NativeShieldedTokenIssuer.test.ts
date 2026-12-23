@@ -990,8 +990,8 @@ describe('NativeShieldedTokenIssuer', () => {
         expect(refund.value.value).toStrictEqual(100n);
       });
 
-      // TODO: unskip once compact-runtime commits coin values above Uint<64>.
-      describe.skip('above the per-mint cap', () => {
+      // A mint is capped at Uint<64>, so live has no coin this large.
+      describe.skipIf(isLiveBackend())('above the per-mint cap', () => {
         const COIN_VALUE = 2n ** 80n;
 
         it('burns one above Uint<64> and refunds the remainder', async () => {
@@ -1242,8 +1242,7 @@ describe('NativeShieldedTokenIssuer', () => {
           expect(await multisig.getNonce()).toEqual(2n);
         });
 
-        // TODO: unskip once compact-runtime commits coin values above Uint<64>.
-        describe.skip('above the per-mint cap', () => {
+        describe('above the per-mint cap', () => {
           const COIN_VALUE = 2n ** 80n;
 
           it('burns one above Uint<64> and returns the remainder as change', async () => {

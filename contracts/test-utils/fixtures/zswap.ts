@@ -115,6 +115,20 @@ export function zswapDelta(
   };
 }
 
+/** The last leaf of the coin commitment tree, whose depth is 32. */
+export const LAST_COIN_INDEX = (1n << 32n) - 1n;
+
+/**
+ * @description Sets the tree index the next output gets. A stored coin holds
+ * its index, so its encoding grows with the tree.
+ *
+ * @param sim - A simulator produced by `createSimulator`.
+ * @param index - The index of the next output.
+ */
+export function setNextCoinIndex(sim: unknown, index: bigint): void {
+  Object.assign(zswapLocalState(sim), { currentIndex: index });
+}
+
 /**
  * @description Whether a coin with the given nonce appears among the spent
  * inputs. A coin a contract intends to keep (a stored or returned change coin)
