@@ -134,6 +134,8 @@ module Utils {
    * `Either<ZswapCoinPublicKey, ContractAddress>` for use as a
    * recipient in shielded send operations (deposits and receiving change).
    *
+   * @notice Not callable from a constructor: the contract has no address yet.
+   *
    * @returns {Either<ZswapCoinPublicKey, ContractAddress>} The contract's address as a recipient.
    */
   export circuit selfAsRecipient(): Either<ZswapCoinPublicKey, ContractAddress> {

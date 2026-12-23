@@ -18,6 +18,10 @@ pragma language_version >= 0.30.0;
  * purposes. The canonical balance query is `getTokenBalance`, which
  * reads the actual coin value from the UTXO map.
  *
+ * @notice Keep the balance of each color below `2^72`. Above it `insertCoin`
+ * can fail, and with it a deposit or a send that leaves change. No coin moves
+ * then, and the whole balance can still be sent. `nativeToken()` is exempt.
+ *
  * @warning This treasury's HOLDINGS ARE PUBLIC. `_coins` is exported ledger
  * state, so every coin it holds is readable off-chain in plaintext (nonce,
  * color, value, and Merkle index) as are the cumulative `_received` and
@@ -97,6 +101,8 @@ module ShieldedTreasury {
    * Requirements:
    *
    * - The coin's value must be non-zero.
+   * - `coin` must not already be claimed as a receive in this call.
+   * - `coin` must not be the coin already held for its color.
    * - Deposit must not cause received total overflow.
    *
    * @param {ShieldedCoinInfo} coin - The incoming shielded coin descriptor.

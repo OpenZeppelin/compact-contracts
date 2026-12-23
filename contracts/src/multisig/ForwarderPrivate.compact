@@ -97,6 +97,7 @@ module ForwarderPrivate {
    * Requirements:
    *
    * - Contract must be initialized.
+   * - `coin` must not already be claimed as a receive in this call.
    *
    * @param {ShieldedCoinInfo} coin - The incoming shielded coin.
    *

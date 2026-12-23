@@ -113,6 +113,7 @@ module ForwarderShielded {
    * Requirements:
    *
    * - Contract must be initialized.
+   * - `coin` must not already be claimed as a receive in this call.
    * - The forwarded output must be encrypted to the parent's encryption
    *   public key (see the module header). If unsure, hand the returned
    *   `ShieldedSendResult` to the parent so it can recover the coin.

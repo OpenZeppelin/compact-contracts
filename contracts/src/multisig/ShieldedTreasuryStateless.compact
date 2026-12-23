@@ -48,6 +48,10 @@ module ShieldedTreasuryStateless {
 
   /**
    * @description Receives a shielded coin into the treasury.
+   *
+   * Requirements:
+   *
+   * - `coin` must not already be claimed as a receive in this call.
    */
   export circuit _deposit(coin: ShieldedCoinInfo): [] {
     receiveShielded(disclose(coin));
