@@ -16,13 +16,13 @@ import type {
   CircuitContext,
   CircuitResults,
   Op,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   bigIntToValue,
   copyCircuitContext,
   ecMulGenerator,
   emptyZswapLocalState,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   CircuitContextManager,
   isLiveBackend,

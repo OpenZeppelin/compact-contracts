@@ -7,7 +7,7 @@
  * A hung socket used to outlive the deadline entirely.
  */
 
-import { bigIntToValue } from '@midnight-ntwrk/compact-runtime';
+import { bigIntToValue } from '@midnightntwrk/compact-runtime-v1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitPublishedTxs,

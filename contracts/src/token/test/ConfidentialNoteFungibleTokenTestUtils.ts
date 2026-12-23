@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type {
   MerkleTreePath,
   MerkleTreePathEntry,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import type { Note } from './simulators/ConfidentialNoteFungibleTokenSimulator.js';
 
 // Fixed `Field` owner keys. The compatibility vectors are taken under ALICE

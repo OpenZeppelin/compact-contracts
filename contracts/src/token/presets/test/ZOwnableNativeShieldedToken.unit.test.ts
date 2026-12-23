@@ -489,9 +489,8 @@ describe('ZOwnableNativeShieldedToken', () => {
       ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
     });
 
-    // TODO: unskip once compact-runtime commits coin values above Uint<64>
-    // (LFDT-Minokawa/compact#811).
-    describe.skip('above Uint<64>', () => {
+    // A mint is capped at Uint<64>, so live has no coin this large.
+    describe.skipIf(isLiveBackend())('above Uint<64>', () => {
       const COIN_VALUE = 1n << 80n;
 
       it('burns one above Uint<64> and refunds the remainder', async () => {

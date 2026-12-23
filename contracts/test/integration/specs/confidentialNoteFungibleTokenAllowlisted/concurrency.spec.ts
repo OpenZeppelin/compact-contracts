@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import type {
   ChargedState,
   MerkleTreePathEntry,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '#test-utils/concurrency/backend.js';

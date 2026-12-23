@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/NativeShieldedToken.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module NativeShieldedToken
@@ -42,11 +42,11 @@ pragma language_version >= 0.28.0;
  * `NativeShieldedTokenCore`.
  *
  * @notice With a secret, cryptographically random `_mint` nonce the mint is
- * recipient-private; the caller is responsible for nonce uniqueness (a reused
- * nonce produces a duplicate commitment, which the ledger rejects). For mints
- * that need no caller-managed nonce, compose `NativeShieldedTokenDerivedNonce`
- * and pass its `_deriveNonce()` output, at the cost of making those mints
- * recipient-public.
+ * recipient-private; the caller is responsible for nonce uniqueness (a repeated
+ * nonce for the same (value, recipient) is the same coin, so the second mint is
+ * rejected). For mints that need no caller-managed nonce, compose
+ * `NativeShieldedTokenDerivedNonce` and pass its `_deriveNonce()` output, at the
+ * cost of making those mints recipient-public.
  *
  * @notice Supply accounting is opt-in: this module tracks NO supply totals.
  * Compose the optional `NativeShieldedTokenPublicSupply` extension only if you need an
@@ -183,18 +183,18 @@ module NativeShieldedToken {
    * @description Mints `amount` of the token to `recipient`, using a
    * caller-supplied nonce.
    *
-   * @dev The caller is fully responsible for nonce uniqueness. Reusing a
-   * nonce for the same (value, recipient) produces a duplicate commitment,
-   * which the protocol rejects. With a secret random nonce this is the
-   * recipient-private mint. For mints that require no caller-managed nonce,
-   * compose the `NativeShieldedTokenDerivedNonce` extension and pass its
-   * `_deriveNonce()` output.
+   * @dev The caller is fully responsible for nonce uniqueness. A repeated
+   * nonce for the same (value, recipient) is the same coin, so the second
+   * mint is rejected. With a secret random nonce this is the recipient-private
+   * mint. For mints that require no caller-managed nonce, compose the
+   * `NativeShieldedTokenDerivedNonce` extension and pass its `_deriveNonce()`
+   * output.
    *
    * @notice The returned coin info is the only copy available to the
    * recipient; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-minted coins by scanning the chain.
    *
-   * @constraints k=14, rows=9787
+   * @constraints k=14, rows=9793
    *
    * Requirements:
    *
@@ -238,7 +238,7 @@ module NativeShieldedToken {
    * custody module is composed, the only spend of a contract-held coin is
    * `_burnFromSelf`.
    *
-   * @constraints k=14, rows=9750
+   * @constraints k=14, rows=9762
    *
    * Requirements:
    *
@@ -279,12 +279,13 @@ module NativeShieldedToken {
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-sent coins by scanning the chain.
    *
-   * @constraints k=16, rows=38745
+   * @constraints k=16, rows=38787
    *
    * Requirements:
    *
    * - Contract is initialized.
    * - `coin.color` is this contract's token color.
+   * - `coin` must not already be claimed as a receive in this call.
    * - `amount` is less than or equal to `coin.value`.
    * - `refundTo` is not zero (the zero key is the burn address; a zero
    *   `refundTo` would silently burn the change as well).
@@ -320,7 +321,7 @@ module NativeShieldedToken {
    * change is already claimed as a receive, so a custody module must record
    * it without a second `receiveShielded`.
    *
-   * @constraints k=15, rows=21519
+   * @constraints k=15, rows=21543
    *
    * Requirements:
    *

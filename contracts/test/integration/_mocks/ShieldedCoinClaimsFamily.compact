@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. Every circuit is unauthorized.
+// DO NOT deploy or use this contract in any production application.
+
+// `NativeShieldedTokenFamily` half of the `shieldedCoinClaims` spec. It is apart
+// from `ShieldedCoinClaims` because both token profiles keep their metadata in
+// the ledger of `NativeShieldedTokenCore`.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+import "../../../src/token/NativeShieldedTokenFamily" prefix Family_;
+
+export { Maybe, ShieldedCoinInfo, ZswapCoinPublicKey };
+
+constructor() {
+  Family_initialize(default<Opaque<"string">>, default<Opaque<"string">>, 6);
+}
+
+export circuit tokenColor(domain: Bytes<32>): Bytes<32> {
+  return Family_tokenColor(domain);
+}
+
+export circuit receiveThenBurn(
+                 domain: Bytes<32>,
+                 received: ShieldedCoinInfo,
+                 burned: ShieldedCoinInfo,
+                 amount: Uint<128>,
+                 refundTo: ZswapCoinPublicKey
+                 ): Maybe<ShieldedCoinInfo> {
+  receiveShielded(disclose(received));
+  return Family__burn(domain, burned, amount, refundTo);
+}

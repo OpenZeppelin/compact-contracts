@@ -16,10 +16,10 @@
  * Never regenerate a value without deciding which of the three it is.
  *
  * PROVENANCE. Every value below was recorded under compiler 0.36.0
- * (language 0.28.0, runtime 0.21.0), the CI compiler.
+ * (language 0.28.0, runtime 0.21.0).
  */
 
-import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { degradeToTransient } from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PrfPseudonymSimulator } from './simulators/PrfPseudonymSimulator.js';
 

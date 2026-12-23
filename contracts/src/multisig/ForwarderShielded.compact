@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/ForwarderShielded.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ForwarderShielded
@@ -108,11 +108,12 @@ module ForwarderShielded {
    * `sendImmediateShielded` to the stored parent recipient (always the
    * `left` / coin-public-key arm today).
    *
-   * @constraints k=15, rows=23197
+   * @constraints k=15, rows=23221
    *
    * Requirements:
    *
    * - Contract must be initialized.
+   * - `coin` must not already be claimed as a receive in this call.
    * - The forwarded output must be encrypted to the parent's encryption
    *   public key (see the module header). If unsure, hand the returned
    *   `ShieldedSendResult` to the parent so it can recover the coin.

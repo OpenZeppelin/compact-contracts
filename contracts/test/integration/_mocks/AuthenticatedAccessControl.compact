@@ -10,7 +10,7 @@
 // `authenticatedAccessControl` spec asserts what only the composition can
 // show: the key behind a granted account passes, any other key fails, and the
 // salt separates instances.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

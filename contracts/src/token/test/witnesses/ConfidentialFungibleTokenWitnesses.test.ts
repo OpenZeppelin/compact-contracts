@@ -1,7 +1,7 @@
 import type {
   JubjubPoint,
   WitnessContext,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { describe, expect, it } from 'vitest';
 import type { Ledger } from '../../../../artifacts/token/test/mocks/MockConfidentialFungibleToken/contract/index.js';
 import {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (utils/Utils.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module Utils.
@@ -133,6 +133,8 @@ module Utils {
    * @description Returns the current contract's address as an
    * `Either<ZswapCoinPublicKey, ContractAddress>` for use as a
    * recipient in shielded send operations (deposits and receiving change).
+   *
+   * @notice Not callable from a constructor: the contract has no address yet.
    *
    * @returns {Either<ZswapCoinPublicKey, ContractAddress>} The contract's address as a recipient.
    */

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY. Every circuit is unauthorized.
+// DO NOT deploy or use this contract in any production application.
+
+// Production modules composed so that one call claims two coins. Each circuit
+// takes the second coin as an argument: the `shieldedCoinClaims` spec passes the
+// coin already claimed, or another one.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+import "../../../src/multisig/ForwarderPrivate" prefix ForwarderPrivate_;
+import "../../../src/multisig/ForwarderShielded" prefix ForwarderShielded_;
+import "../../../src/multisig/ShieldedTreasury" prefix Treasury_;
+import "../../../src/multisig/ShieldedTreasuryStateless" prefix Stateless_;
+import "../../../src/token/NativeShieldedToken" prefix Token_;
+
+export {
+  Maybe,
+  QualifiedShieldedCoinInfo,
+  ShieldedCoinInfo,
+  ShieldedSendResult,
+  ZswapCoinPublicKey
+};
+
+constructor(domain_: Bytes<32>, parent: ZswapCoinPublicKey, parentCommitment: Bytes<32>) {
+  Token_initialize(domain_, default<Opaque<"string">>, default<Opaque<"string">>, 6);
+  ForwarderShielded_initialize(parent);
+  ForwarderPrivate_initialize(parentCommitment);
+}
+
+export circuit tokenColor(): Bytes<32> {
+  return Token_tokenColor();
+}
+
+export circuit getTokenBalance(color: Bytes<32>): Uint<128> {
+  return Treasury_getTokenBalance(color);
+}
+
+export circuit mintToSelfThenDeposit(
+                 amount: Uint<64>,
+                 nonce: Bytes<32>,
+                 deposited: ShieldedCoinInfo
+                 ): ShieldedCoinInfo {
+  const minted = Token__mintToSelf(amount, nonce);
+  Treasury__deposit(deposited);
+  return minted;
+}
+
+export circuit burnFromSelfThenDeposit(
+                 held: QualifiedShieldedCoinInfo,
+                 amount: Uint<128>,
+                 deposited: ShieldedCoinInfo
+                 ): Maybe<ShieldedCoinInfo> {
+  const change = Token__burnFromSelf(held, amount);
+  Treasury__deposit(deposited);
+  return change;
+}
+
+export circuit receiveThenBurn(
+                 received: ShieldedCoinInfo,
+                 burned: ShieldedCoinInfo,
+                 amount: Uint<128>,
+                 refundTo: ZswapCoinPublicKey
+                 ): Maybe<ShieldedCoinInfo> {
+  receiveShielded(disclose(received));
+  return Token__burn(burned, amount, refundTo);
+}
+
+export circuit receiveThenDepositPrivate(
+                 received: ShieldedCoinInfo,
+                 deposited: ShieldedCoinInfo
+                 ): [] {
+  receiveShielded(disclose(received));
+  ForwarderPrivate__deposit(deposited);
+}
+
+export circuit receiveThenDepositShielded(
+                 received: ShieldedCoinInfo,
+                 deposited: ShieldedCoinInfo
+                 ): ShieldedSendResult {
+  receiveShielded(disclose(received));
+  return ForwarderShielded__deposit(deposited);
+}
+
+export circuit receiveThenDepositStateless(
+                 received: ShieldedCoinInfo,
+                 deposited: ShieldedCoinInfo
+                 ): [] {
+  receiveShielded(disclose(received));
+  Stateless__deposit(deposited);
+}
+
+export circuit mintTwice(
+                 recipient: ZswapCoinPublicKey,
+                 amount: Uint<64>,
+                 firstNonce: Bytes<32>,
+                 secondNonce: Bytes<32>
+                 ): ShieldedCoinInfo {
+  Token__mint(recipient, amount, firstNonce);
+  return Token__mint(recipient, amount, secondNonce);
+}

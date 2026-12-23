@@ -1,7 +1,7 @@
 import {
   constructJubjubPoint,
   ecMulGenerator,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { describe, expect, it } from 'vitest';
 import { pureCircuits } from '../../../artifacts/crypto/test/mocks/MockEcdh/contract/index.js';
 

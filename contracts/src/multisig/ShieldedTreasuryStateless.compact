@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/ShieldedTreasuryStateless.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ShieldedTreasuryStateless
@@ -48,6 +48,10 @@ module ShieldedTreasuryStateless {
 
   /**
    * @description Receives a shielded coin into the treasury.
+   *
+   * Requirements:
+   *
+   * - `coin` must not already be claimed as a receive in this call.
    */
   export circuit _deposit(coin: ShieldedCoinInfo): [] {
     receiveShielded(disclose(coin));

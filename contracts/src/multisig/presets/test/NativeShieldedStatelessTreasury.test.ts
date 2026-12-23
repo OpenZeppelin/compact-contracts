@@ -7,7 +7,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { id, TypedDataEncoder } from 'ethers';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -49,8 +49,6 @@ const AMOUNT = 1000n;
 // Year 2096: ahead of the block time on every backend.
 const DEADLINE = 4_000_000_000n;
 
-// TODO: deposit 2^128 - 1 once the dry runtime commits coin values wider than 8 bytes.
-const U64 = 1n << 64n;
 const U128 = 1n << 128n;
 const U248 = 1n << 248n;
 
@@ -427,11 +425,11 @@ describe('NativeShieldedStatelessTreasury', () => {
 
         // The widest plaintext fills every pad, and `head()` is the accessor
         // a ciphertext atom of 32 bytes or more breaks.
-        it('round-trips an all-0xff nonce and color with the max committable value through head()', async () => {
+        it('round-trips an all-0xff nonce and color with the max Uint<128> value through head()', async () => {
           const coin = {
             nonce: new Uint8Array(32).fill(0xff),
             color: new Uint8Array(32).fill(0xff),
-            value: U64 - 1n,
+            value: U128 - 1n,
           };
           await multisig.deposit(coin, seedOf('max'));
 

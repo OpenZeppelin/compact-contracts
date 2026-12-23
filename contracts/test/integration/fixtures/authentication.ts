@@ -4,7 +4,7 @@ import {
   CompactTypeVector,
   persistentHash,
   type WitnessContext,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { padTag } from '#test-utils/fixtures/elgamal.js';
 import { ShieldedAccessControlWitnesses } from '../../../src/access/test/witnesses/ShieldedAccessControlWitnesses.js';
 import { AuthPrfPseudonymWitnesses } from './AuthPrfPseudonymWitnesses.js';

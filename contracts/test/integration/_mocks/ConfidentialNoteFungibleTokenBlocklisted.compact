@@ -11,7 +11,7 @@
 // Every private input is an argument. A spender authenticates under
 // `_noteSalt` with `secretKey` and passes the input note and its path
 // entries. Every circuit returns the notes it created.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

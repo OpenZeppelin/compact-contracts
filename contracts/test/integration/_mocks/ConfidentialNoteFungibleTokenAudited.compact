@@ -13,7 +13,7 @@
 // authenticate the caller under `_noteSalt` with `secretKey`. Every
 // note-creating call takes the `auditKey` it records to. Created notes are
 // returned.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

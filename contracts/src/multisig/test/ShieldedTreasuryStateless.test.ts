@@ -1,4 +1,4 @@
-import type { EncodedQualifiedShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
+import type { EncodedQualifiedShieldedCoinInfo } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
@@ -149,6 +149,28 @@ describe('ShieldedTreasuryStateless', () => {
         );
         expect(outputs[0].coinInfo.value).toBe(AMOUNT);
         expect(outputs[0].coinInfo).toStrictEqual(result.sent);
+      });
+
+      it('keeps both the sent coin and the change when sending to itself', async () => {
+        const self = utils.eitherContractFromAddress(treasury.contractAddress);
+        const snap = zswapSnapshot(treasury);
+        const result = await treasury._send(coin, self, 400n);
+        const { inputs, outputs } = zswapDelta(treasury, snap);
+
+        expect(inputs.map((i) => i.nonce)).toStrictEqual([coin.nonce]);
+        expect(result.sent.value).toBe(400n);
+        expect(result.change.is_some).toBe(true);
+        expect(result.change.value.value).toBe(AMOUNT - 400n);
+        expect(outputs.map((o) => o.coinInfo)).toStrictEqual([
+          result.sent,
+          result.change.value,
+        ]);
+        for (const { recipient } of outputs) {
+          expect(recipient.is_left).toBe(false);
+          expect(bytesToHex(recipient.right.bytes)).toBe(
+            treasury.contractAddress,
+          );
+        }
       });
     },
   );

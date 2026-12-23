@@ -6,7 +6,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   type Ciphertext,
@@ -41,6 +41,14 @@ const SECRET_TO_SCALAR_TAG = b32('ElGamal:secretToScalar');
 const R1 = 111n;
 const R2 = 222n;
 const R3 = 333n;
+
+// PROVENANCE. The key of `EK_A`, recorded under compiler 0.36.0 (language
+// 0.28.0, runtime 0.21.0). A mismatch locks every registered balance: revert,
+// do not regenerate.
+const RECORDED_PK_A: JubjubPoint = {
+  x: 30424389729157823725483500410005590114091112178596003972331837739867145202192n,
+  y: 19267192010329564070046633178707269736643767276585936571600544800259564805340n,
+};
 
 let contract: ElGamalSimulator;
 let pkA: JubjubPoint;
@@ -119,6 +127,10 @@ describe('ElGamal', () => {
       expect(await contract.derivePk(EK_A)).not.toEqual(
         await contract.derivePk(EK_B),
       );
+    });
+
+    it('matches the recorded public key', async () => {
+      expect(await contract.derivePk(EK_A)).toStrictEqual(RECORDED_PK_A);
     });
   });
 

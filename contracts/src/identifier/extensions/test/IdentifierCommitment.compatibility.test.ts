@@ -21,7 +21,7 @@ import {
   CompactTypeBytes,
   CompactTypeVector,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { IdentifierCommitmentSimulator } from './simulators/IdentifierCommitmentSimulator.js';
 

@@ -3,7 +3,7 @@
 // and takes its seed as an argument. The extension imports no token module,
 // so nothing here is committed; a consumer wires it beside the core's note
 // creation. DO NOT deploy this mock.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 import CompactStandardLibrary;
 import "../../ConfidentialNoteFungibleTokenDelivery" prefix Delivery_;
 

@@ -40,7 +40,7 @@ vi.mock('@openzeppelin/compact-simulator', async (importOriginal) => {
     createLiveContext: createContextSpy,
   };
 });
-vi.mock('@midnight-ntwrk/compact-js', () => ({
+vi.mock('@midnightntwrk/compact-js', () => ({
   CompiledContract: {
     make: vi.fn(() => ({ pipe: vi.fn(() => ({ compiled: true })) })),
     withWitnesses: vi.fn(() => 'with-witnesses'),
@@ -51,21 +51,23 @@ vi.mock('@openzeppelin/compact-deployer/deployer', () => ({
   Deployer: { prepare: prepareSpy },
 }));
 vi.mock('../signingKey.js', () => ({ ensureSigningKey: ensureSigningKeySpy }));
-vi.mock('@midnight-ntwrk/testkit-js', () => ({
+vi.mock('@midnightntwrk/testkit-js', () => ({
   inMemoryPrivateStateProvider: vi.fn(() => ({ inMemory: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-indexer-public-data-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-indexer-public-data-provider', () => ({
   indexerPublicDataProvider: vi.fn(() => ({ publicData: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-http-client-proof-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-http-client-proof-provider', () => ({
   httpClientProofProvider: vi.fn(() => ({ proof: true })),
 }));
-vi.mock('@midnight-ntwrk/midnight-js-node-zk-config-provider', () => ({
+vi.mock('@midnightntwrk/midnight-js-node-zk-config-provider', () => ({
   NodeZkConfigProvider: class {
     constructor(readonly dir: string) {}
   },
 }));
 
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { LiveSimulatorBackend } from '../LiveSimulatorBackend.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..');
@@ -191,6 +193,38 @@ describe('LiveSimulatorBackend', () => {
           'contracts/artifacts/access/test/mocks/MockOwnable',
         ),
       );
+    });
+
+    it('points each provider at its own endpoint of the stack', async () => {
+      await capturedBuildContext(deployBackend())(REQUEST);
+
+      expect(indexerPublicDataProvider).toHaveBeenCalledExactlyOnceWith({
+        queryURL: LOCAL_ENV.indexer,
+        subscriptionURL: LOCAL_ENV.indexerWS,
+      });
+      expect(httpClientProofProvider).toHaveBeenCalledExactlyOnceWith({
+        url: LOCAL_ENV.proofServer,
+        zkConfigProvider: {
+          dir: path.join(
+            REPO_ROOT,
+            'contracts/artifacts/access/test/mocks/MockOwnable',
+          ),
+        },
+      });
+    });
+
+    it('gives every caller the network id and the transaction lifetime', async () => {
+      await capturedBuildContext(deployBackend())(REQUEST);
+
+      const { providersFor } = createContextSpy.mock.calls[0][0] as {
+        providersFor: (a?: string | null) => { config: unknown };
+      };
+      for (const alias of ['deployer', 'SIGNER1']) {
+        expect(providersFor(alias).config).toStrictEqual({
+          networkId: 'undeployed',
+          ttlSeconds: 3600,
+        });
+      }
     });
 
     it("passes every pooled wallet's encryption key to the live context", async () => {

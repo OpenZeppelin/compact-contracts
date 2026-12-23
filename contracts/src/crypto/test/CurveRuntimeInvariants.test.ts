@@ -1,7 +1,7 @@
 import {
   constructJubjubPoint,
   ecMulGenerator,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CurveOpsSimulator } from './simulators/CurveOpsSimulator.js';
 
@@ -9,18 +9,10 @@ import { CurveOpsSimulator } from './simulators/CurveOpsSimulator.js';
 // RUNTIME-INVARIANTS REGRESSION TEST.
 //
 // The ElGamal module relies on every JubjubPoint reaching a curve operation
-// being in the prime-order subgroup. The Midnight runtime guarantees this at
-// the ZK-constraint level: the embedded-curve gadget (midnight-circuits
-// `ecc::native::edwards_chip`) assigns points via cofactor clearing. It
-// constrains the witnessed coordinates to a cofactor-cleared point, whose image
-// is exactly the prime-order subgroup, with `q_mem`'s membership gate
-// (-x^2 + y^2 = 1 + d*x^2*y^2) enforcing on-curve. So a point outside the
-// subgroup (off-curve, low-order, or mixed-order) makes the circuit
-// unsatisfiable, surfacing here as a runtime trap.
-//
-// This test pins that property. If a future runtime stops enforcing it, the
-// trap-expectations below fail loudly as a signal that the module's check-free
-// reliance on subgroup membership must be revisited.
+// being in the prime-order subgroup. This test pins that the runtime refuses to
+// execute a curve operation on a point outside it (off-curve, low-order or
+// mixed-order). It does not exercise the ZK constraints: those need a source
+// check on every circuits version bump (see the module's subgroup note).
 // ---------------------------------------------------------------------------
 
 // Jubjub base field modulus q = BLS12-381 scalar field order.

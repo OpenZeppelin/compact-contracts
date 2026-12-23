@@ -21,7 +21,7 @@
  * circuits reproduce them.
  */
 
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { ecMulGenerator } from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   PrfExpandSimulator,
