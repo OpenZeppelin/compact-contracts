@@ -194,7 +194,7 @@ module NativeShieldedToken {
    * recipient; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-minted coins by scanning the chain.
    *
-   * @constraints k=14, rows=9787
+   * @constraints k=14, rows=9793
    *
    * Requirements:
    *
@@ -238,7 +238,7 @@ module NativeShieldedToken {
    * custody module is composed, the only spend of a contract-held coin is
    * `_burnFromSelf`.
    *
-   * @constraints k=14, rows=9750
+   * @constraints k=14, rows=9762
    *
    * Requirements:
    *
@@ -279,7 +279,7 @@ module NativeShieldedToken {
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-sent coins by scanning the chain.
    *
-   * @constraints k=16, rows=38745
+   * @constraints k=16, rows=38787
    *
    * Requirements:
    *
@@ -320,7 +320,7 @@ module NativeShieldedToken {
    * change is already claimed as a receive, so a custody module must record
    * it without a second `receiveShielded`.
    *
-   * @constraints k=15, rows=21519
+   * @constraints k=15, rows=21543
    *
    * Requirements:
    *

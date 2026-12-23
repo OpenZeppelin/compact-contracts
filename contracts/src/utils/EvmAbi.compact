@@ -34,8 +34,7 @@ pragma language_version >= 0.30.0;
  * owns the message.
  *
  * @notice The module itself calls no `keccak256`; the caller hashes the
- * assembled words. Compiler 0.36.0 emits ZKIR v3 only, so every
- * `@constraints` below is a v3 figure like the rest of the library.
+ * assembled words.
  */
 module EvmAbi {
   import CompactStandardLibrary;

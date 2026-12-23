@@ -244,7 +244,7 @@ module NativeShieldedTokenCore {
    * recipient; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-minted coins by scanning the chain.
    *
-   * @constraints k=14, rows=10005
+   * @constraints k=14, rows=10017
    *
    * Requirements:
    *
@@ -292,7 +292,7 @@ module NativeShieldedTokenCore {
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-sent coins by scanning the chain.
    *
-   * @constraints k=16, rows=44589
+   * @constraints k=16, rows=44637
    *
    * Requirements:
    *
@@ -348,7 +348,7 @@ module NativeShieldedTokenCore {
    * ledger state: the change replaces `coin` as the contract's holding, and
    * its info is not otherwise recoverable.
    *
-   * @constraints k=15, rows=21595
+   * @constraints k=15, rows=21619
    *
    * Requirements:
    *
