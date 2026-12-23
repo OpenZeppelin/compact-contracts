@@ -742,12 +742,8 @@ module ConfidentialFungibleToken {
    * circuit and calling it through the generated `pureCircuits` or by
    * mirroring `ElGamal.derivePk` in the client.
    *
-   * @notice Why the key is an argument: on ZKIR v3 a circuit that produces
-   * Jubjub points without taking a Jubjub scalar or point as an input cannot
-   * generate keys
-   * ([LFDT-Minokawa/compact#616](https://github.com/LFDT-Minokawa/compact/issues/616)).
-   * `pk` is that input. It is a private input like every circuit argument, and
-   * the circuit discloses it exactly as a witness-derived key would be.
+   * @notice `pk` is a private input like every circuit argument, and the
+   * circuit discloses it exactly as a witness-derived key would be.
    *
    * @notice Returns the caller's `accountId`. A composing contract can gate on
    * the returned value (e.g. assert it is KYC-approved) to restrict who may
@@ -775,10 +771,9 @@ module ConfidentialFungibleToken {
   }
 
   /**
-   * @description Registration body, kept apart from the key check so a
-   * `register()` that derives `pk` in circuit can be added once ZKIR v3 can
-   * generate keys for it: records `pk` as the caller's encryption key and
-   * initializes their balance and pending balance to encryptions of zero.
+   * @description Registration body, kept apart from the key check: records `pk`
+   * as the caller's encryption key and initializes their balance and pending
+   * balance to encryptions of zero.
    *
    * Requirements:
    *
