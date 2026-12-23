@@ -22,14 +22,15 @@ const m = vi.hoisted(() => {
     getEncryptionPublicKey: () => 'enc-pk-xyz',
     wallet: { id: 'facade' },
   });
+  const built = {
+    wallet: { id: 'facade' },
+    seeds: { shielded: new Uint8Array([1]), dust: new Uint8Array([2]) },
+    keystore: { id: 'keystore' },
+  };
   const builder = {
     withSeed: vi.fn().mockReturnThis(),
     withDustOptions: vi.fn().mockReturnThis(),
-    buildWithoutStarting: vi.fn(async () => ({
-      wallet: { id: 'facade' },
-      seeds: { shielded: new Uint8Array([1]), dust: new Uint8Array([2]) },
-      keystore: { id: 'keystore' },
-    })),
+    buildWithoutStarting: vi.fn(async () => built),
   };
   // A synced-state stub whose NIGHT + dust balances tests can vary.
   const syncState = { night: 250_000_000_000_000n, dust: 0n };
@@ -41,9 +42,10 @@ const m = vi.hoisted(() => {
     start,
     stop,
     balanceTx,
+    built,
     builder,
     syncState,
-    withWallet: vi.fn(async () => makeProvider()),
+    withWallet: vi.fn(async (..._args: unknown[]) => makeProvider()),
     waitForFunds: vi.fn(async () => 250_000_000_000_000n),
     syncWallet,
   };
@@ -85,6 +87,17 @@ describe('FundedWallet.build', () => {
       expect.objectContaining({
         additionalFeeOverhead: UNDEPLOYED_FEE_OVERHEAD,
       }),
+    );
+  });
+
+  it('wraps the built wallet with its own seeds and keystore', async () => {
+    await build();
+    expect(m.withWallet).toHaveBeenCalledExactlyOnceWith(
+      LOGGER,
+      ENV,
+      m.built.wallet,
+      m.built.seeds,
+      m.built.keystore,
     );
   });
 
