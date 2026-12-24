@@ -47,6 +47,10 @@ export class ShieldedTreasurySimulator extends ShieldedTreasurySimulatorBase {
     return this.circuits.impure._deposit(coin);
   }
 
+  public _record(coin: ShieldedCoinInfo): Promise<[]> {
+    return this.circuits.impure._record(coin);
+  }
+
   public _send(
     recipient: {
       is_left: boolean;
