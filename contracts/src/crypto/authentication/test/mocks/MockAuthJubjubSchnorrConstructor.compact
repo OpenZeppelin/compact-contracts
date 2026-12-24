@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Calls the AuthJubjubSchnorr module from a constructor and records what it
+// sees there. DO NOT deploy or use this contract in any production
+// application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../signature/JubjubSchnorr" prefix JubjubSchnorr_;
+
+import "../../AuthJubjubSchnorr" prefix AuthJubjubSchnorr_;
+
+export { JubjubSchnorr_Signature }
+
+export ledger selfAtDeploy: ContractAddress;
+export ledger accountAtDeploy: Either<Bytes<32>, ContractAddress>;
+export ledger accountForThisContractAtDeploy: Either<Bytes<32>, ContractAddress>;
+
+constructor(
+  salt: Bytes<32>,
+  pk: JubjubPoint,
+  signature: JubjubSchnorr_Signature,
+  message: Bytes<32>
+) {
+  selfAtDeploy = kernel.self();
+  accountAtDeploy = disclose(
+    AuthJubjubSchnorr_authenticate<Bytes<32>>(salt, pk, signature, message).identifier
+  );
+  accountForThisContractAtDeploy = disclose(
+    AuthJubjubSchnorr_authenticateForThisContract<Bytes<32>>(pk, signature, message).identifier
+  );
+}

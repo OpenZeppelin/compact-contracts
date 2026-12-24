@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes the AuthJubjubSchnorr module's circuits so they can be driven from
+// off-chain tests. DO NOT deploy or use this contract in any production
+// application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { Caller } from "../../../../identifier/Identifier";
+
+import "../../../signature/JubjubSchnorr" prefix JubjubSchnorr_;
+
+import "../../AuthJubjubSchnorr" prefix AuthJubjubSchnorr_;
+
+export { JubjubSchnorr_Signature }
+
+// Pure, so a spec derives an account without a transaction.
+export { AuthJubjubSchnorr_deriveIdentifier }
+
+// One increment per impure circuit: the basis of the `@constraints` figures,
+// shared with the `JubjubSchnorr` mock.
+ledger _invocations: Counter;
+
+// Encodes to the same 32 bytes as a `Bytes<32>` message.
+struct Split {
+  half: Bytes<16>;
+  amount: Uint<128>;
+}
+
+struct Tagged {
+  tag: Bytes<32>;
+  body: Bytes<32>;
+}
+
+// `M` is `Bytes<32>` unless the name says otherwise: `Of<Message>` names a
+// message type. `TaggedA` and `TaggedB` sign one `Tagged` shape under
+// different tags, as circuits of one contract do.
+
+export circuit authenticate(
+                 salt: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): Caller {
+  _invocations.increment(1);
+  return disclose(AuthJubjubSchnorr_authenticate<Bytes<32>>(salt, pk, signature, message));
+}
+
+export circuit authenticateOfSplit(
+                 salt: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 half: Bytes<16>,
+                 amount: Uint<128>
+                 ): Caller {
+  _invocations.increment(1);
+  return disclose(
+           AuthJubjubSchnorr_authenticate<Split>(
+             salt, pk, signature, Split { half: half, amount: amount }
+           )
+         );
+}
+
+export circuit authenticateOfTaggedA(
+                 salt: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 body: Bytes<32>
+                 ): Caller {
+  _invocations.increment(1);
+  return disclose(
+           AuthJubjubSchnorr_authenticate<Tagged>(
+             salt, pk, signature, Tagged { tag: pad(32, "MockAuthJubjubSchnorr:a"), body: body }
+           )
+         );
+}
+
+export circuit authenticateOfTaggedB(
+                 salt: Bytes<32>,
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 body: Bytes<32>
+                 ): Caller {
+  _invocations.increment(1);
+  return disclose(
+           AuthJubjubSchnorr_authenticate<Tagged>(
+             salt, pk, signature, Tagged { tag: pad(32, "MockAuthJubjubSchnorr:b"), body: body }
+           )
+         );
+}
+
+export circuit authenticateForThisContract(
+                 pk: JubjubPoint,
+                 signature: JubjubSchnorr_Signature,
+                 message: Bytes<32>
+                 ): Caller {
+  _invocations.increment(1);
+  return disclose(
+           AuthJubjubSchnorr_authenticateForThisContract<Bytes<32>>(pk, signature, message)
+         );
+}
+
+export pure circuit challenge(
+                      contractAddress: ContractAddress,
+                      r: JubjubPoint,
+                      pk: JubjubPoint,
+                      message: Bytes<32>,
+                      grindNonce: Uint<64>
+                      ): Bytes<32> {
+  return AuthJubjubSchnorr_challenge<Bytes<32>>(contractAddress, r, pk, message, grindNonce);
+}
+
+export circuit deriveIdentifier(
+                 salt: Bytes<32>,
+                 pk: JubjubPoint
+                 ): Either<Bytes<32>, ContractAddress> {
+  _invocations.increment(1);
+  return disclose(AuthJubjubSchnorr_deriveIdentifier(salt, pk));
+}
