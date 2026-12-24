@@ -1,6 +1,6 @@
 /**
- * Privacy claims for math/Bits, read from its source. The module reads only
- * its arguments and publishes nothing, so the value a caller shifts stays
+ * Privacy claims for math/Fq, read from its source. The module reads only
+ * its arguments and publishes nothing, so the value a caller raises stays
  * with the caller.
  */
 
@@ -9,17 +9,14 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import { codeLines } from '#test-utils/compiler/sourceLines.js';
 
-const SOURCE = readFileSync(
-  new URL('../Bits.compact', import.meta.url),
-  'utf8',
-);
+const SOURCE = readFileSync(new URL('../Fq.compact', import.meta.url), 'utf8');
 
 const CODE_LINES = codeLines(SOURCE);
 
 const linesMatching = (pattern: RegExp): string[] =>
   CODE_LINES.filter((line) => pattern.test(line));
 
-describe.skipIf(isLiveBackend())('Bits privacy: the module surface', () => {
+describe.skipIf(isLiveBackend())('Fq privacy: the module surface', () => {
   it('should declare no ledger state', () => {
     expect(linesMatching(/\bledger\b/)).toStrictEqual([]);
   });
@@ -32,11 +29,10 @@ describe.skipIf(isLiveBackend())('Bits privacy: the module surface', () => {
     expect(linesMatching(/\bdisclose\s*\(/)).toStrictEqual([]);
   });
 
-  // Neither assert reads `x`, so a failure tells nothing about it.
-  it('should assert only the widths, the shift and the exponent', () => {
+  // The assert reads no `base`, so a failure tells nothing about it.
+  it('should assert only the exponent of exp2', () => {
     expect(linesMatching(/\bassert\s*\(/)).toStrictEqual([
-      'assert(R + k >= N, "Bits: R must be at least N - k");',
-      'assert(k <= 254, "Bits: k must be at most 254");',
+      'assert(exponent <= 254, "Fq: exponent must be at most 254");',
     ]);
   });
 
@@ -49,12 +45,12 @@ describe.skipIf(isLiveBackend())('Bits privacy: the module surface', () => {
     expect(linesMatching(/^export \{/)).toStrictEqual([]);
   });
 
-  it('should export HALF, shr and exp2 alone, with every circuit pure', () => {
+  it('should export TWO_INV, pow and exp2 alone, with every circuit pure', () => {
     expect(linesMatching(/\bcircuit\b/)).toStrictEqual([
-      'export pure circuit HALF(): Field {',
-      'export pure circuit shr<#R>(x: Uint<N>, k: Uint<8>): Uint<R> {',
-      'pure circuit shrStep(state: [Uint<N>, Field, Field, Uint<8>],',
-      'export pure circuit exp2(k: Uint<8>): Field {',
+      'export pure circuit TWO_INV(): Field {',
+      'export pure circuit pow(base: Field, exponent: Uint<8>): Field {',
+      'pure circuit powStep(base: Field, state: [Uint<8>, Field], weight: Uint<8>): [Uint<8>, Field] {',
+      'export pure circuit exp2(exponent: Uint<8>): Field {',
     ]);
   });
 
