@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes every circuit of `UintN<64>` so they can be driven from off-chain
+// tests. DO NOT deploy or use this contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { DivRem, WideUint } from "../../UintN"<64>;
+
+import "../../UintN"<64> prefix UintN_;
+
+export { Maybe };
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export {
+  UintN_MAX, UintN_min, UintN_max, UintN_add, UintN_sub, UintN_wrappingAdd, UintN_wrappingSub,
+  UintN_mul, UintN_tryMul, UintN_wideningMul, UintN_verifyWideningMul, UintN_divRem,
+  UintN_verifyDivRem, UintN_div, UintN_verifyDiv, UintN_rem, UintN_pow, UintN_sqrt,
+  UintN_verifySqrt
+};
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+// Not `MAX`: two contract circuits cannot differ by case alone.
+export circuit maxValue(): Uint<64> {
+  _invocations.increment(1);
+  return UintN_MAX();
+}
+
+export circuit min(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_min(a, b);
+}
+
+export circuit max(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_max(a, b);
+}
+
+export circuit add(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_add(a, b);
+}
+
+export circuit sub(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_sub(a, b);
+}
+
+export circuit wrappingAdd(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_wrappingAdd(a, b);
+}
+
+export circuit wrappingSub(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_wrappingSub(a, b);
+}
+
+export circuit mul(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_mul(a, b);
+}
+
+export circuit tryMul(a: Uint<64>, b: Uint<64>): Maybe<Uint<64>> {
+  _invocations.increment(1);
+  return UintN_tryMul(a, b);
+}
+
+export circuit wideningMul(a: Uint<64>, b: Uint<64>): WideUint {
+  _invocations.increment(1);
+  return UintN_wideningMul(a, b);
+}
+
+export circuit verifyWideningMul(a: Uint<64>, b: Uint<64>, product: WideUint): [] {
+  _invocations.increment(1);
+  UintN_verifyWideningMul(a, b, product);
+}
+
+export circuit divRem(a: Uint<64>, b: Uint<64>): DivRem {
+  _invocations.increment(1);
+  return UintN_divRem(a, b);
+}
+
+export circuit verifyDivRem(a: Uint<64>, b: Uint<64>, result: DivRem): [] {
+  _invocations.increment(1);
+  UintN_verifyDivRem(a, b, result);
+}
+
+export circuit div(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_div(a, b);
+}
+
+export circuit verifyDiv(a: Uint<64>, b: Uint<64>, quotient: Uint<64>): [] {
+  _invocations.increment(1);
+  UintN_verifyDiv(a, b, quotient);
+}
+
+export circuit rem(a: Uint<64>, b: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_rem(a, b);
+}
+
+export circuit pow(base: Uint<64>, exponent: Uint<8>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_pow(base, exponent);
+}
+
+export circuit sqrt(n: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return UintN_sqrt(n);
+}
+
+export circuit verifySqrt(n: Uint<64>, root: Uint<64>): [] {
+  _invocations.increment(1);
+  UintN_verifySqrt(n, root);
+}
