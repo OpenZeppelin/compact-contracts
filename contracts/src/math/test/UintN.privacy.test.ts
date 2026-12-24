@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import { codeLines } from '#test-utils/compiler/sourceLines.js';
+import { FIELD_MODULUS } from '#test-utils/fixtures/math.js';
 
 const SOURCE = readFileSync(
   new URL('../UintN.compact', import.meta.url),
@@ -57,21 +58,16 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
       'UintN: division by zero',
       'UintN: invalid quotient',
       'UintN: invalid quotient',
-      'UintN: exponent * N must be at most 254',
-      'UintN: R must be at least N / 2',
-      'UintN: R must be at least N / 2',
       'UintN: sqrt overestimate',
       'UintN: sqrt underestimate',
+      'UintN: k must be below N',
     ]);
   });
 
-  it('should import Bits and Maybe, and nothing else', () => {
+  it('should import Fq and Maybe, and nothing else', () => {
     expect(linesMatching(/^import\b/)).toStrictEqual([
       'import { Maybe, some, none } from CompactStandardLibrary;',
-      'import "./Bits"<N> prefix Bits_;',
-      'import "./Bits"<124> prefix Bits124_;',
-      'import "./Bits"<195> prefix Bits195_;',
-      'import "./Bits"<248> prefix Bits248_;',
+      'import "./Fq" prefix Fq_;',
     ]);
   });
 
@@ -89,7 +85,6 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
     );
 
     expect(names).toStrictEqual([
-      'MODULUS',
       'MAX',
       'min',
       'max',
@@ -109,6 +104,8 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
       'pow',
       'sqrt',
       'verifySqrt',
+      'shr',
+      'unboundedShr',
     ]);
   });
 
@@ -123,7 +120,7 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
   it('should cast each wrapping select as a whole, outside its arms', () => {
     expect(linesMatching(/^return \((wraps|a < b) \?/)).toStrictEqual([
       'return (wraps ? sum - modulus : sum) as Uint<N>;',
-      'return (a < b ? diff + MODULUS() : diff) as Uint<N>;',
+      'return (a < b ? diff + Fq_exp2(N) : diff) as Uint<N>;',
     ]);
   });
 
@@ -141,7 +138,7 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
         /\((a|quotient|result\.quotient) as Field\) \* \(b as Field\)/,
       ),
     ).toStrictEqual([
-      'return ((a as Field) * (b as Field)) as Uint<R>;',
+      'return ((a as Field) * (b as Field)) as Uint<N>;',
       'const product = exact ? (a as Field) * (b as Field) : 0 as Field;',
       'assert((a as Field) * (b as Field)',
       'assert((result.quotient as Field) * (b as Field) + (result.remainder as Field) == (a as Field),',
@@ -150,13 +147,25 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
 
     // One bound per product, in the same order.
     expect(
-      linesMatching(/\b(isExact<[RN], |highFits\(a, b, product)/),
+      linesMatching(/\b(isExact<\d+>\(|highFits\(a, b, product)/),
     ).toStrictEqual([
-      'assert(isExact<R, 254>(a, b), "UintN: multiplication overflow");',
-      'const exact = isExact<R, 248>(a, b);',
+      'assert(isExact<254>(a, b), "UintN: multiplication overflow");',
+      'const exact = isExact<248>(a, b);',
       'assert(N <= 127 || highFits(a, b, product.high), "UintN: invalid product");',
-      'assert(isExact<N, 254>(result.quotient, b), "UintN: invalid quotient");',
-      'assert(isExact<N, 254>(quotient, b), "UintN: invalid quotient");',
+      'assert(isExact<254>(result.quotient, b), "UintN: invalid quotient");',
+      'assert(isExact<254>(quotient, b), "UintN: invalid quotient");',
     ]);
+  });
+
+  // The cube of the largest `Uint<85>` wraps the field.
+  it('should multiply three factors at once in pow up to 84 bits only', () => {
+    expect(CODE).toContain(
+      [
+        'N <= 84 ? ((power as Field) * (power as Field) * (factor as Field)) as Uint<N>',
+        ': mul(mul(power, power), factor)',
+      ].join('\n'),
+    );
+    expect(((1n << 84n) - 1n) ** 3n < FIELD_MODULUS).toBe(true);
+    expect(((1n << 85n) - 1n) ** 3n > FIELD_MODULUS).toBe(true);
   });
 });

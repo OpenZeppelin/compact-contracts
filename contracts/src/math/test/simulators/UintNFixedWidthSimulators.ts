@@ -33,10 +33,8 @@ const BASE = {
  * Simulators for the mocks that expose the whole UintN module at one width.
  *
  * `circuits.impure` holds the wrappers a live run proves, under the module's
- * own names and the same at every width, so one spec covers the three:
- * `mul` and `tryMul` return a `Uint<N>`, `sqrt` a `Uint<N / 2>`. `circuits.pure`
- * holds the pure re-exports, `UintN_<circuit>`, and one wrapper per result
- * size of a generic circuit, `UintN_mul_<R>`.
+ * own names and the same at every width, so one spec covers the three.
+ * `circuits.pure` holds the pure re-exports, `UintN_<circuit>`.
  */
 export const UintN64Simulator = createSimulator<
   PrivateState,

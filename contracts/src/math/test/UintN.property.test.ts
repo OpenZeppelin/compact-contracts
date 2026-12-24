@@ -1,7 +1,7 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { isqrt } from '#test-utils/fixtures/math.js';
+import { isqrt, nthRoot } from '#test-utils/fixtures/math.js';
 import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUintN/contract/index.js';
 import { UintNSimulator } from './simulators/UintNSimulator.js';
 
@@ -180,9 +180,6 @@ const accepts = (call: () => unknown): boolean => {
   return Array.isArray(result) && result.length === 0;
 };
 
-type Product = (a: bigint, b: bigint) => bigint;
-type TryProduct = (a: bigint, b: bigint) => { is_some: boolean; value: bigint };
-
 describe('UintN property: checked sums, products, divisions and roots at Uint<1>, Uint<7> and Uint<8>, exhaustively', () => {
   const NARROW = [
     {
@@ -196,13 +193,10 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
       div: pureCircuits.U1_div,
       verifyDiv: pureCircuits.U1_verifyDiv,
       rem: pureCircuits.U1_rem,
-      products: [
-        [1n, pureCircuits.U1_mul_1, pureCircuits.U1_tryMul_1],
-        [2n, pureCircuits.U1_mul_2, pureCircuits.U1_tryMul_2],
-      ] as [bigint, Product, TryProduct][],
-      r: 1n,
-      sqrt: pureCircuits.U1_sqrt_1,
-      verifySqrt: pureCircuits.U1_verifySqrt_1,
+      mul: pureCircuits.U1_mul,
+      tryMul: pureCircuits.U1_tryMul,
+      sqrt: pureCircuits.U1_sqrt,
+      verifySqrt: pureCircuits.U1_verifySqrt,
     },
     {
       n: 7n,
@@ -215,13 +209,10 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
       div: pureCircuits.U7_div,
       verifyDiv: pureCircuits.U7_verifyDiv,
       rem: pureCircuits.U7_rem,
-      products: [
-        [7n, pureCircuits.U7_mul_7, pureCircuits.U7_tryMul_7],
-        [5n, pureCircuits.U7_mul_5, pureCircuits.U7_tryMul_5],
-      ] as [bigint, Product, TryProduct][],
-      r: 4n,
-      sqrt: pureCircuits.U7_sqrt_4,
-      verifySqrt: pureCircuits.U7_verifySqrt_4,
+      mul: pureCircuits.U7_mul,
+      tryMul: pureCircuits.U7_tryMul,
+      sqrt: pureCircuits.U7_sqrt,
+      verifySqrt: pureCircuits.U7_verifySqrt,
     },
     {
       n: 8n,
@@ -234,18 +225,14 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
       div: pureCircuits.U8_div,
       verifyDiv: pureCircuits.U8_verifyDiv,
       rem: pureCircuits.U8_rem,
-      products: [
-        [4n, pureCircuits.U8_mul_4, pureCircuits.U8_tryMul_4],
-        [8n, pureCircuits.U8_mul_8, pureCircuits.U8_tryMul_8],
-        [16n, pureCircuits.U8_mul_16, pureCircuits.U8_tryMul_16],
-      ] as [bigint, Product, TryProduct][],
-      r: 4n,
-      sqrt: pureCircuits.U8_sqrt_4,
-      verifySqrt: pureCircuits.U8_verifySqrt_4,
+      mul: pureCircuits.U8_mul,
+      tryMul: pureCircuits.U8_tryMul,
+      sqrt: pureCircuits.U8_sqrt,
+      verifySqrt: pureCircuits.U8_verifySqrt,
     },
   ];
 
-  for (const { n, r, products, ...uint } of NARROW) {
+  for (const { n, ...uint } of NARROW) {
     const M = 1n << n;
     const values = domain(M);
 
@@ -274,23 +261,18 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
         expect(failing).toStrictEqual([]);
       }, 60_000);
 
-      for (const [size, mul, tryMul] of products) {
-        it(`should return the product from mul<${size}> and tryMul<${size}>, or fail and return none`, () => {
-          const failing = failingPairs((a, b) => {
-            const { is_some, value } = tryMul(a, b);
-            return a * b < 1n << size
-              ? mul(a, b) === a * b && is_some && value === a * b
-              : throwsOneOf(
-                  () => mul(a, b),
-                  ['UintN: multiplication overflow', CAST],
-                ) &&
-                  !is_some &&
-                  value === 0n;
-          });
+      it('should return the product from mul and tryMul, or fail and return none', () => {
+        const failing = failingPairs((a, b) => {
+          const { is_some, value } = uint.tryMul(a, b);
+          return a * b < M
+            ? uint.mul(a, b) === a * b && is_some && value === a * b
+            : throwsOneOf(() => uint.mul(a, b), [CAST]) &&
+                !is_some &&
+                value === 0n;
+        });
 
-          expect(failing).toStrictEqual([]);
-        }, 60_000);
-      }
+        expect(failing).toStrictEqual([]);
+      }, 60_000);
 
       it(`should return and accept the full product${andNoOther}`, () => {
         const wide = (x: bigint) => ({ low: x % M, high: x / M });
@@ -352,10 +334,10 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
         expect(failing).toStrictEqual([]);
       }, 60_000);
 
-      it(`should return the integer square root, the only Uint<${r}> verifySqrt accepts`, () => {
+      it(`should return the integer square root, the only Uint<${n}> verifySqrt accepts`, () => {
         const wrong = values.flatMap((value) => {
           const root = isqrt(value);
-          const rejected = domain(1n << r).filter(
+          const rejected = values.filter(
             (lie) =>
               lie !== root &&
               !throwsOneOf(
@@ -374,30 +356,6 @@ describe('UintN property: checked sums, products, divisions and roots at Uint<1>
       }, 60_000);
     });
   }
-
-  it('should root and verify a Uint<8> as a Uint<124>', () => {
-    expect(
-      domain(256n).map((value) => pureCircuits.U8_sqrt_124(value)),
-    ).toStrictEqual(domain(256n).map((value) => isqrt(value)));
-    fc.assert(
-      fc.property(
-        fc.bigInt({ min: 0n, max: 255n }),
-        fc.bigInt({ min: 0n, max: (1n << 124n) - 1n }),
-        (value, root) => {
-          fc.pre(root !== isqrt(value));
-          expect(
-            pureCircuits.U8_verifySqrt_124(value, isqrt(value)),
-          ).toStrictEqual([]);
-          expect(() => pureCircuits.U8_verifySqrt_124(value, root)).toThrow(
-            root > isqrt(value)
-              ? 'UintN: sqrt overestimate'
-              : 'UintN: sqrt underestimate',
-          );
-        },
-      ),
-      { numRuns: PURE_RUNS },
-    );
-  });
 });
 
 describe('UintN property: products, divisions and roots at Uint<129>', () => {
@@ -423,30 +381,31 @@ describe('UintN property: products, divisions and roots at Uint<129>', () => {
     );
   }, 60_000);
 
-  for (const [size, mul, tryMul] of [
-    [129n, pureCircuits.U129_mul_129, pureCircuits.U129_tryMul_129],
-    [248n, pureCircuits.U129_mul_248, pureCircuits.U129_tryMul_248],
-  ] as [bigint, Product, TryProduct][]) {
-    it(`should return the product from mul<${size}> and tryMul<${size}>, or fail and return none`, () => {
-      fc.assert(
-        fc.property(operand, operand, (a, b) => {
-          if (a * b < 1n << size) {
-            expect(mul(a, b)).toBe(a * b);
-            expect(tryMul(a, b)).toStrictEqual({ is_some: true, value: a * b });
-          } else {
-            expect(
-              throwsOneOf(
-                () => mul(a, b),
-                ['UintN: multiplication overflow', CAST],
-              ),
-            ).toBe(true);
-            expect(tryMul(a, b)).toStrictEqual({ is_some: false, value: 0n });
-          }
-        }),
-        { numRuns: PURE_RUNS },
-      );
-    }, 60_000);
-  }
+  it('should return the product from mul and tryMul, or fail and return none', () => {
+    fc.assert(
+      fc.property(operand, operand, (a, b) => {
+        if (a * b < M) {
+          expect(pureCircuits.U129_mul(a, b)).toBe(a * b);
+          expect(pureCircuits.U129_tryMul(a, b)).toStrictEqual({
+            is_some: true,
+            value: a * b,
+          });
+        } else {
+          expect(
+            throwsOneOf(
+              () => pureCircuits.U129_mul(a, b),
+              ['UintN: multiplication overflow', CAST],
+            ),
+          ).toBe(true);
+          expect(pureCircuits.U129_tryMul(a, b)).toStrictEqual({
+            is_some: false,
+            value: 0n,
+          });
+        }
+      }),
+      { numRuns: PURE_RUNS },
+    );
+  }, 60_000);
 
   it('should return the quotient and remainder and accept them', () => {
     fc.assert(
@@ -468,10 +427,10 @@ describe('UintN property: products, divisions and roots at Uint<129>', () => {
   it('should return the integer square root and accept it', () => {
     fc.assert(
       fc.property(operand, (value) => {
-        expect(pureCircuits.U129_sqrt_65(value)).toBe(isqrt(value));
-        expect(
-          pureCircuits.U129_verifySqrt_65(value, isqrt(value)),
-        ).toStrictEqual([]);
+        expect(pureCircuits.U129_sqrt(value)).toBe(isqrt(value));
+        expect(pureCircuits.U129_verifySqrt(value, isqrt(value))).toStrictEqual(
+          [],
+        );
       }),
       { numRuns: PURE_RUNS },
     );
@@ -764,106 +723,71 @@ describe('UintN property: Uint<64>, Uint<247> and Uint<248>, impure wrappers', (
   }
 });
 
-/** The largest `Uint<n>` whose `e`-th power fits a `Uint<w>`. */
-const largestFittingBase = (n: bigint, e: bigint, w: bigint): bigint => {
-  let low = 0n;
-  let high = (1n << n) - 1n;
-  while (low < high) {
-    const mid = (low + high + 1n) / 2n;
-    if (mid ** e < 1n << w) low = mid;
-    else high = mid - 1n;
-  }
-  return low;
-};
-
 describe('UintN property: pow', () => {
-  const POW_CASES = [
-    { n: 7n, e: 36n, w: 248n, pow: pureCircuits.U7_pow_36_248 },
-    { n: 8n, e: 2n, w: 8n, pow: pureCircuits.U8_pow_2_8 },
-    { n: 8n, e: 31n, w: 248n, pow: pureCircuits.U8_pow_31_248 },
-    { n: 64n, e: 2n, w: 128n, pow: pureCircuits.U64_pow_2_128 },
-    { n: 64n, e: 3n, w: 192n, pow: pureCircuits.U64_pow_3_192 },
-    { n: 64n, e: 3n, w: 100n, pow: pureCircuits.U64_pow_3_100 },
-    { n: 248n, e: 1n, w: 248n, pow: pureCircuits.U248_pow_1_248 },
+  for (const { n, pow } of [
+    { n: 7n, pow: pureCircuits.U7_pow },
+    { n: 8n, pow: pureCircuits.U8_pow },
+  ]) {
+    const M = 1n << n;
+
+    it(`should return base^exponent from UintN<${n}>.pow, or fail above Uint<${n}>, for every base and exponent`, () => {
+      const failing = domain(M).flatMap((base) =>
+        domain(256n)
+          .filter((exponent) =>
+            base ** exponent < M
+              ? pow(base, exponent) !== base ** exponent
+              : !throwsOneOf(() => pow(base, exponent), [CAST]),
+          )
+          .map((exponent) => `${base}^${exponent}`),
+      );
+
+      expect(failing).toStrictEqual([]);
+    }, 60_000);
+  }
+
+  // `pow` checks each step with one cast up to 84 bits, and with two `mul`
+  // above. The fixed widths are in `UintNFixedWidth.property.test.ts`.
+  const POW_WIDTHS = [
+    { n: 84n, pow: pureCircuits.U84_pow },
+    { n: 85n, pow: pureCircuits.U85_pow },
+    { n: 129n, pow: pureCircuits.U129_pow },
   ];
 
-  for (const { n, e, w, pow } of POW_CASES) {
-    // Half the draws fit Uint<w>, so a narrow W still exercises both outcomes.
-    const base = fc.oneof(
-      fc.bigInt({ min: 0n, max: largestFittingBase(n, e, w) }),
-      fc.bigInt({ min: 0n, max: (1n << n) - 1n }),
-    );
+  for (const { n, pow } of POW_WIDTHS) {
+    const MAX = (1n << n) - 1n;
 
-    it(`should return base^${e} from UintN<${n}>.pow<${w}>(base, ${e}), or reject it beyond Uint<${w}>`, () => {
+    // Half the bases are drawn below the largest that fits, so both outcomes
+    // come up at every exponent.
+    const power = fc
+      .bigInt({ min: 1n, max: 255n })
+      .chain((exponent) =>
+        fc.tuple(
+          fc.oneof(
+            fc.bigInt({ min: 0n, max: nthRoot(MAX, exponent) }),
+            fc.bigInt({ min: 0n, max: MAX }),
+          ),
+          fc.constant(exponent),
+        ),
+      );
+
+    it(`should return base^exponent from UintN<${n}>.pow, or fail above Uint<${n}>`, () => {
       fc.assert(
-        fc.property(base, (b) => {
-          const power = b ** e;
-          if (power < 1n << w) {
-            expect(pow(b)).toBe(power);
+        fc.property(power, ([base, exponent]) => {
+          if (base ** exponent <= MAX) {
+            expect(pow(base, exponent)).toBe(base ** exponent);
           } else {
-            expect(() => pow(b)).toThrow(CAST);
+            expect(
+              throwsOneOf(
+                () => pow(base, exponent),
+                n < 128n ? [CAST] : ['UintN: multiplication overflow', CAST],
+              ),
+            ).toBe(true);
           }
         }),
         { numRuns: PURE_RUNS },
       );
-    });
+    }, 60_000);
   }
-});
-
-describe('UintN property: pow, exponent at run time', () => {
-  const POW_GUARD = 'UintN: exponent * N must be at most 254';
-
-  it('should return base^exponent from UintN<8>.pow<248> for every base and exponent up to 31', () => {
-    const wrong = domain(256n).flatMap((base) =>
-      domain(32n)
-        .filter(
-          (exponent) =>
-            pureCircuits.U8_powTo248(base, exponent) !== base ** exponent,
-        )
-        .map((exponent) => `${base}^${exponent}`),
-    );
-
-    expect(wrong).toStrictEqual([]);
-  });
-
-  it('should reject every exponent of UintN<8>.pow<248> above 31', () => {
-    fc.assert(
-      fc.property(
-        fc.bigInt({ min: 0n, max: 255n }),
-        fc.bigInt({ min: 32n, max: 255n }),
-        (base, exponent) => {
-          expect(() => pureCircuits.U8_powTo248(base, exponent)).toThrow(
-            POW_GUARD,
-          );
-        },
-      ),
-      { numRuns: PURE_RUNS },
-    );
-  });
-
-  it('should return base^exponent from UintN<64>.pow<128>, reject it beyond Uint<128>, or reject the exponent', () => {
-    // Bases of every bit length, so an exponent of 3 exercises both outcomes.
-    const base = fc
-      .tuple(
-        fc.bigInt({ min: 0n, max: (1n << 64n) - 1n }),
-        fc.bigInt({ min: 0n, max: 63n }),
-      )
-      .map(([b, drop]) => b >> drop);
-
-    fc.assert(
-      fc.property(base, fc.bigInt({ min: 0n, max: 6n }), (b, exponent) => {
-        const pow = () => pureCircuits.U64_powTo128(b, exponent);
-        if (exponent > 3n) {
-          expect(pow).toThrow(POW_GUARD);
-        } else if (b ** exponent < 1n << 128n) {
-          expect(pow()).toBe(b ** exponent);
-        } else {
-          expect(pow).toThrow(CAST);
-        }
-      }),
-      { numRuns: PURE_RUNS },
-    );
-  });
 });
 
 describe('UintN property: pow, impure wrappers', () => {
@@ -871,28 +795,20 @@ describe('UintN property: pow, impure wrappers', () => {
     uintNSimulator = await UintNSimulator.create();
   });
 
-  const IMPURE_POW_CASES = [
-    {
-      n: 64n,
-      e: 3n,
-      w: 192n,
-      pow: (b: bigint) => uintNSimulator.pow64_3_192(b),
-    },
-    {
-      n: 64n,
-      e: 3n,
-      w: 100n,
-      pow: (b: bigint) => uintNSimulator.pow64_3_100(b),
-    },
-  ];
+  for (const { n, exponent, pow } of [
+    { n: 64n, exponent: 3n, pow: (b: bigint) => uintNSimulator.pow64_3(b) },
+    { n: 64n, exponent: 18n, pow: (b: bigint) => uintNSimulator.pow64_18(b) },
+    { n: 85n, exponent: 3n, pow: (b: bigint) => uintNSimulator.pow85_3(b) },
+  ]) {
+    const base = fc.bigInt({
+      min: 0n,
+      max: nthRoot((1n << n) - 1n, exponent),
+    });
 
-  for (const { n, e, w, pow } of IMPURE_POW_CASES) {
-    const base = fc.bigInt({ min: 0n, max: largestFittingBase(n, e, w) });
-
-    it(`should return base^${e} from UintN<${n}>.pow<${w}>(base, ${e})`, async () => {
+    it(`should return base^${exponent} from UintN<${n}>.pow(base, ${exponent})`, async () => {
       await fc.assert(
         fc.asyncProperty(base, async (b) => {
-          expect(await pow(b)).toBe(b ** e);
+          expect(await pow(b)).toBe(b ** exponent);
         }),
         { numRuns: PROPERTY_RUNS },
       );
@@ -900,16 +816,21 @@ describe('UintN property: pow, impure wrappers', () => {
   }
 
   it('should agree with the pure circuit on an exponent at run time', async () => {
+    const power = fc
+      .bigInt({ min: 1n, max: 255n })
+      .chain((exponent) =>
+        fc.tuple(
+          fc.bigInt({ min: 0n, max: nthRoot(255n, exponent) }),
+          fc.constant(exponent),
+        ),
+      );
+
     await fc.assert(
-      fc.asyncProperty(
-        fc.bigInt({ min: 0n, max: 255n }),
-        fc.bigInt({ min: 0n, max: 31n }),
-        async (base, exponent) => {
-          expect(await uintNSimulator.pow8To248(base, exponent)).toBe(
-            pureCircuits.U8_powTo248(base, exponent),
-          );
-        },
-      ),
+      fc.asyncProperty(power, async ([base, exponent]) => {
+        expect(await uintNSimulator.pow8(base, exponent)).toBe(
+          pureCircuits.U8_pow(base, exponent),
+        );
+      }),
       { numRuns: PROPERTY_RUNS },
     );
   });

@@ -3,9 +3,10 @@
 // WARNING: FOR TESTING PURPOSES ONLY.
 // This contract exposes the UintN module's circuits at degenerate,
 // non-byte-aligned, byte-aligned and maximum widths so they can be driven
-// directly from off-chain tests. `MockUintN64`, `MockUintN128` and
-// `MockUintN248` expose the whole module at one width each. DO NOT deploy or
-// use this contract in any production application.
+// directly from off-chain tests. `pow<N>_<e>` fixes the exponent, `pow<N>`
+// takes it at run time. `MockUintN64`, `MockUintN128` and `MockUintN248`
+// expose the whole module at one width each. DO NOT deploy or use this
+// contract in any production application.
 
 pragma language_version >= 0.28.0;
 
@@ -19,9 +20,29 @@ import "../../UintN"<7> prefix U7_;
 
 import "../../UintN"<8> prefix U8_;
 
+import "../../UintN"<9> prefix U9_;
+
+import "../../UintN"<16> prefix U16_;
+
+import "../../UintN"<17> prefix U17_;
+
+import "../../UintN"<32> prefix U32_;
+
+import "../../UintN"<33> prefix U33_;
+
 import "../../UintN"<64> prefix U64_;
 
+import "../../UintN"<65> prefix U65_;
+
+import "../../UintN"<84> prefix U84_;
+
+import "../../UintN"<85> prefix U85_;
+
 import "../../UintN"<129> prefix U129_;
+
+import "../../UintN"<166> prefix U166_;
+
+import "../../UintN"<170> prefix U170_;
 
 import "../../UintN"<247> prefix U247_;
 
@@ -30,261 +51,55 @@ import "../../UintN"<248> prefix U248_;
 export { Maybe };
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
+// There is no `U1_pow`: coverage would count the arm it never takes, for
+// `N == 0`, as a missed branch.
 export {
-  U1_MODULUS, U1_MAX, U1_min, U1_max, U1_add, U1_sub, U1_wrappingAdd, U1_wrappingSub,
-  U1_wideningMul, U1_verifyWideningMul, U1_divRem, U1_verifyDivRem, U1_div, U1_verifyDiv, U1_rem
+  U1_MAX, U1_min, U1_max, U1_add, U1_sub, U1_wrappingAdd, U1_wrappingSub, U1_mul, U1_tryMul,
+  U1_wideningMul, U1_verifyWideningMul, U1_divRem, U1_verifyDivRem, U1_div, U1_verifyDiv, U1_rem,
+  U1_sqrt, U1_verifySqrt
 };
 export {
-  U7_MODULUS, U7_MAX, U7_min, U7_max, U7_add, U7_sub, U7_wrappingAdd, U7_wrappingSub,
-  U7_wideningMul, U7_verifyWideningMul, U7_divRem, U7_verifyDivRem, U7_div, U7_verifyDiv, U7_rem
+  U7_MAX, U7_min, U7_max, U7_add, U7_sub, U7_wrappingAdd, U7_wrappingSub, U7_mul, U7_tryMul,
+  U7_wideningMul, U7_verifyWideningMul, U7_divRem, U7_verifyDivRem, U7_div, U7_verifyDiv, U7_rem,
+  U7_pow, U7_sqrt, U7_verifySqrt
 };
 export {
-  U8_MODULUS, U8_MAX, U8_min, U8_max, U8_add, U8_sub, U8_wrappingAdd, U8_wrappingSub,
-  U8_wideningMul, U8_verifyWideningMul, U8_divRem, U8_verifyDivRem, U8_div, U8_verifyDiv, U8_rem
+  U8_MAX, U8_min, U8_max, U8_add, U8_sub, U8_wrappingAdd, U8_wrappingSub, U8_mul, U8_tryMul,
+  U8_wideningMul, U8_verifyWideningMul, U8_divRem, U8_verifyDivRem, U8_div, U8_verifyDiv, U8_rem,
+  U8_pow, U8_sqrt, U8_verifySqrt
 };
 export {
-  U64_MODULUS, U64_MAX, U64_min, U64_max, U64_add, U64_sub, U64_wrappingAdd, U64_wrappingSub
+  U64_MAX, U64_min, U64_max, U64_add, U64_sub, U64_wrappingAdd, U64_wrappingSub, U64_pow
 };
 // One above 128, where `divRem` and `wideningMul` change algorithm.
 export {
-  U129_MODULUS, U129_MAX, U129_min, U129_max, U129_add, U129_sub, U129_wrappingAdd,
-  U129_wrappingSub, U129_wideningMul, U129_verifyWideningMul, U129_divRem, U129_verifyDivRem,
-  U129_div, U129_verifyDiv, U129_rem
+  U129_MAX, U129_min, U129_max, U129_add, U129_sub, U129_wrappingAdd, U129_wrappingSub, U129_mul,
+  U129_tryMul, U129_wideningMul, U129_verifyWideningMul, U129_divRem, U129_verifyDivRem, U129_div,
+  U129_verifyDiv, U129_rem, U129_pow, U129_sqrt, U129_verifySqrt
 };
 export {
-  U247_MODULUS, U247_MAX, U247_min, U247_max, U247_add, U247_sub, U247_wrappingAdd,
-  U247_wrappingSub
+  U247_MAX, U247_min, U247_max, U247_add, U247_sub, U247_wrappingAdd, U247_wrappingSub
 };
 export {
-  U248_MODULUS, U248_MAX, U248_min, U248_max, U248_add, U248_sub, U248_wrappingAdd,
-  U248_wrappingSub
+  U248_MAX, U248_min, U248_max, U248_add, U248_sub, U248_wrappingAdd, U248_wrappingSub, U248_pow
+};
+// The widest `N` whose `pow` checks a square and a product with one cast, and
+// the next one.
+export { U84_pow, U85_pow };
+// The narrowest `N` at which `tryMul` and `mul` count leading zeros.
+export { U166_tryMul, U170_mul };
+// The narrowest and widest `N` of each root size `sqrt` picks from.
+export {
+  U9_sqrt, U9_verifySqrt, U16_sqrt, U16_verifySqrt, U17_sqrt, U17_verifySqrt, U32_sqrt,
+  U32_verifySqrt, U33_sqrt, U33_verifySqrt, U65_sqrt, U65_verifySqrt
 };
 // Last: coverage reports the copy exported first, and `Uint<0>` cannot take
 // both arms of `min` or `max`.
 export {
-  U0_MODULUS, U0_MAX, U0_min, U0_max, U0_add, U0_sub, U0_wrappingAdd, U0_wrappingSub,
-  U0_wideningMul, U0_verifyWideningMul, U0_divRem, U0_verifyDivRem, U0_div, U0_verifyDiv, U0_rem
+  U0_MAX, U0_min, U0_max, U0_add, U0_sub, U0_wrappingAdd, U0_wrappingSub, U0_mul, U0_tryMul,
+  U0_wideningMul, U0_verifyWideningMul, U0_divRem, U0_verifyDivRem, U0_div, U0_verifyDiv, U0_rem,
+  U0_pow, U0_sqrt, U0_verifySqrt
 };
-
-// `mul`, `tryMul`, `sqrt` and `verifySqrt` are generic in R: `U<N>_mul_<R>`.
-export pure circuit U0_mul_0(a: Uint<0>, b: Uint<0>): Uint<0> {
-  return U0_mul<0>(a, b);
-}
-
-export pure circuit U0_tryMul_0(a: Uint<0>, b: Uint<0>): Maybe<Uint<0>> {
-  return U0_tryMul<0>(a, b);
-}
-
-export pure circuit U0_mul_8(a: Uint<0>, b: Uint<0>): Uint<8> {
-  return U0_mul<8>(a, b);
-}
-
-export pure circuit U0_tryMul_8(a: Uint<0>, b: Uint<0>): Maybe<Uint<8>> {
-  return U0_tryMul<8>(a, b);
-}
-
-export pure circuit U0_sqrt_0(n: Uint<0>): Uint<0> {
-  return U0_sqrt<0>(n);
-}
-
-export pure circuit U0_verifySqrt_0(n: Uint<0>, root: Uint<0>): [] {
-  U0_verifySqrt<0>(n, root);
-}
-
-export pure circuit U1_mul_1(a: Uint<1>, b: Uint<1>): Uint<1> {
-  return U1_mul<1>(a, b);
-}
-
-export pure circuit U1_tryMul_1(a: Uint<1>, b: Uint<1>): Maybe<Uint<1>> {
-  return U1_tryMul<1>(a, b);
-}
-
-export pure circuit U1_mul_2(a: Uint<1>, b: Uint<1>): Uint<2> {
-  return U1_mul<2>(a, b);
-}
-
-export pure circuit U1_tryMul_2(a: Uint<1>, b: Uint<1>): Maybe<Uint<2>> {
-  return U1_tryMul<2>(a, b);
-}
-
-export pure circuit U1_sqrt_1(n: Uint<1>): Uint<1> {
-  return U1_sqrt<1>(n);
-}
-
-export pure circuit U1_verifySqrt_1(n: Uint<1>, root: Uint<1>): [] {
-  U1_verifySqrt<1>(n, root);
-}
-
-export pure circuit U7_mul_7(a: Uint<7>, b: Uint<7>): Uint<7> {
-  return U7_mul<7>(a, b);
-}
-
-export pure circuit U7_tryMul_7(a: Uint<7>, b: Uint<7>): Maybe<Uint<7>> {
-  return U7_tryMul<7>(a, b);
-}
-
-export pure circuit U7_mul_5(a: Uint<7>, b: Uint<7>): Uint<5> {
-  return U7_mul<5>(a, b);
-}
-
-export pure circuit U7_tryMul_5(a: Uint<7>, b: Uint<7>): Maybe<Uint<5>> {
-  return U7_tryMul<5>(a, b);
-}
-
-export pure circuit U7_sqrt_4(n: Uint<7>): Uint<4> {
-  return U7_sqrt<4>(n);
-}
-
-export pure circuit U7_verifySqrt_4(n: Uint<7>, root: Uint<4>): [] {
-  U7_verifySqrt<4>(n, root);
-}
-
-export pure circuit U8_mul_4(a: Uint<8>, b: Uint<8>): Uint<4> {
-  return U8_mul<4>(a, b);
-}
-
-export pure circuit U8_tryMul_4(a: Uint<8>, b: Uint<8>): Maybe<Uint<4>> {
-  return U8_tryMul<4>(a, b);
-}
-
-export pure circuit U8_mul_8(a: Uint<8>, b: Uint<8>): Uint<8> {
-  return U8_mul<8>(a, b);
-}
-
-export pure circuit U8_tryMul_8(a: Uint<8>, b: Uint<8>): Maybe<Uint<8>> {
-  return U8_tryMul<8>(a, b);
-}
-
-export pure circuit U8_mul_16(a: Uint<8>, b: Uint<8>): Uint<16> {
-  return U8_mul<16>(a, b);
-}
-
-export pure circuit U8_tryMul_16(a: Uint<8>, b: Uint<8>): Maybe<Uint<16>> {
-  return U8_tryMul<16>(a, b);
-}
-
-// Too narrow for the root of a `Uint<8>`, so both always fail.
-export pure circuit U8_sqrt_3(n: Uint<8>): Uint<3> {
-  return U8_sqrt<3>(n);
-}
-
-export pure circuit U8_verifySqrt_3(n: Uint<8>, root: Uint<3>): [] {
-  U8_verifySqrt<3>(n, root);
-}
-
-export pure circuit U8_sqrt_4(n: Uint<8>): Uint<4> {
-  return U8_sqrt<4>(n);
-}
-
-export pure circuit U8_verifySqrt_4(n: Uint<8>, root: Uint<4>): [] {
-  U8_verifySqrt<4>(n, root);
-}
-
-export pure circuit U8_sqrt_124(n: Uint<8>): Uint<124> {
-  return U8_sqrt<124>(n);
-}
-
-export pure circuit U8_verifySqrt_124(n: Uint<8>, root: Uint<124>): [] {
-  U8_verifySqrt<124>(n, root);
-}
-
-export pure circuit U129_mul_129(a: Uint<129>, b: Uint<129>): Uint<129> {
-  return U129_mul<129>(a, b);
-}
-
-export pure circuit U129_tryMul_129(a: Uint<129>, b: Uint<129>): Maybe<Uint<129>> {
-  return U129_tryMul<129>(a, b);
-}
-
-export pure circuit U129_mul_248(a: Uint<129>, b: Uint<129>): Uint<248> {
-  return U129_mul<248>(a, b);
-}
-
-export pure circuit U129_tryMul_248(a: Uint<129>, b: Uint<129>): Maybe<Uint<248>> {
-  return U129_tryMul<248>(a, b);
-}
-
-export pure circuit U129_sqrt_65(n: Uint<129>): Uint<65> {
-  return U129_sqrt<65>(n);
-}
-
-export pure circuit U129_verifySqrt_65(n: Uint<129>, root: Uint<65>): [] {
-  U129_verifySqrt<65>(n, root);
-}
-
-// `pow` is generic in W, so each specialization gets its own wrapper.
-// `U<N>_pow_<e>_<W>` fixes the exponent, `U<N>_powTo<W>` takes it at run time.
-export pure circuit U0_pow_3_0(base: Uint<0>): Uint<0> {
-  return U0_pow<0>(base, 3);
-}
-
-export pure circuit U0_pow_0_1(base: Uint<0>): Uint<1> {
-  return U0_pow<1>(base, 0);
-}
-
-export pure circuit U1_pow_254_248(base: Uint<1>): Uint<248> {
-  return U1_pow<248>(base, 254);
-}
-
-export pure circuit U1_pow_255_248(base: Uint<1>): Uint<248> {
-  return U1_pow<248>(base, 255);
-}
-
-export pure circuit U7_pow_36_248(base: Uint<7>): Uint<248> {
-  return U7_pow<248>(base, 36);
-}
-
-export pure circuit U8_pow_0_8(base: Uint<8>): Uint<8> {
-  return U8_pow<8>(base, 0);
-}
-
-export pure circuit U8_pow_1_8(base: Uint<8>): Uint<8> {
-  return U8_pow<8>(base, 1);
-}
-
-export pure circuit U8_pow_2_16(base: Uint<8>): Uint<16> {
-  return U8_pow<16>(base, 2);
-}
-
-export pure circuit U8_pow_2_8(base: Uint<8>): Uint<8> {
-  return U8_pow<8>(base, 2);
-}
-
-export pure circuit U8_pow_31_248(base: Uint<8>): Uint<248> {
-  return U8_pow<248>(base, 31);
-}
-
-export pure circuit U8_pow_32_248(base: Uint<8>): Uint<248> {
-  return U8_pow<248>(base, 32);
-}
-
-export pure circuit U8_powTo248(base: Uint<8>, exponent: Uint<8>): Uint<248> {
-  return U8_pow<248>(base, exponent);
-}
-
-export pure circuit U64_pow_2_128(base: Uint<64>): Uint<128> {
-  return U64_pow<128>(base, 2);
-}
-
-export pure circuit U64_pow_3_192(base: Uint<64>): Uint<192> {
-  return U64_pow<192>(base, 3);
-}
-
-export pure circuit U64_pow_3_100(base: Uint<64>): Uint<100> {
-  return U64_pow<100>(base, 3);
-}
-
-export pure circuit U64_pow_4_248(base: Uint<64>): Uint<248> {
-  return U64_pow<248>(base, 4);
-}
-
-export pure circuit U64_powTo128(base: Uint<64>, exponent: Uint<8>): Uint<128> {
-  return U64_pow<128>(base, exponent);
-}
-
-export pure circuit U248_pow_1_248(base: Uint<248>): Uint<248> {
-  return U248_pow<248>(base, 1);
-}
 
 // Keeps every circuit below impure. Without a ledger write the compiler
 // promotes them to pure, and the artifact ships without ZKIR or proving keys,
@@ -294,11 +109,6 @@ ledger _invocations: Counter;
 ////////////////////////////////////////////////////////////////
 // N = 0
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS0(): Field {
-  _invocations.increment(1);
-  return U0_MODULUS();
-}
 
 export circuit MAX_0(): Uint<0> {
   _invocations.increment(1);
@@ -335,24 +145,19 @@ export circuit max0(a: Uint<0>, b: Uint<0>): Uint<0> {
   return U0_max(a, b);
 }
 
-export circuit pow0_3_0(base: Uint<0>): Uint<0> {
+export circuit pow0_0(base: Uint<0>): Uint<0> {
   _invocations.increment(1);
-  return U0_pow<0>(base, 3);
+  return U0_pow(base, 0);
 }
 
-export circuit pow0_0_1(base: Uint<0>): Uint<1> {
+export circuit pow0_3(base: Uint<0>): Uint<0> {
   _invocations.increment(1);
-  return U0_pow<1>(base, 0);
+  return U0_pow(base, 3);
 }
 
 ////////////////////////////////////////////////////////////////
 // N = 1
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS1(): Field {
-  _invocations.increment(1);
-  return U1_MODULUS();
-}
 
 export circuit MAX_1(): Uint<1> {
   _invocations.increment(1);
@@ -389,24 +194,9 @@ export circuit max1(a: Uint<1>, b: Uint<1>): Uint<1> {
   return U1_max(a, b);
 }
 
-export circuit pow1_254_248(base: Uint<1>): Uint<248> {
-  _invocations.increment(1);
-  return U1_pow<248>(base, 254);
-}
-
-export circuit pow1_255_248(base: Uint<1>): Uint<248> {
-  _invocations.increment(1);
-  return U1_pow<248>(base, 255);
-}
-
 ////////////////////////////////////////////////////////////////
 // N = 7
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS7(): Field {
-  _invocations.increment(1);
-  return U7_MODULUS();
-}
 
 export circuit MAX_7(): Uint<7> {
   _invocations.increment(1);
@@ -443,19 +233,14 @@ export circuit max7(a: Uint<7>, b: Uint<7>): Uint<7> {
   return U7_max(a, b);
 }
 
-export circuit pow7_36_248(base: Uint<7>): Uint<248> {
+export circuit pow7_3(base: Uint<7>): Uint<7> {
   _invocations.increment(1);
-  return U7_pow<248>(base, 36);
+  return U7_pow(base, 3);
 }
 
 ////////////////////////////////////////////////////////////////
 // N = 8
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS8(): Field {
-  _invocations.increment(1);
-  return U8_MODULUS();
-}
 
 export circuit MAX_8(): Uint<8> {
   _invocations.increment(1);
@@ -492,49 +277,34 @@ export circuit max8(a: Uint<8>, b: Uint<8>): Uint<8> {
   return U8_max(a, b);
 }
 
-export circuit pow8_0_8(base: Uint<8>): Uint<8> {
+export circuit pow8_0(base: Uint<8>): Uint<8> {
   _invocations.increment(1);
-  return U8_pow<8>(base, 0);
+  return U8_pow(base, 0);
 }
 
-export circuit pow8_1_8(base: Uint<8>): Uint<8> {
+export circuit pow8_1(base: Uint<8>): Uint<8> {
   _invocations.increment(1);
-  return U8_pow<8>(base, 1);
+  return U8_pow(base, 1);
 }
 
-export circuit pow8_2_16(base: Uint<8>): Uint<16> {
+export circuit pow8_2(base: Uint<8>): Uint<8> {
   _invocations.increment(1);
-  return U8_pow<16>(base, 2);
+  return U8_pow(base, 2);
 }
 
-export circuit pow8_2_8(base: Uint<8>): Uint<8> {
+export circuit pow8_5(base: Uint<8>): Uint<8> {
   _invocations.increment(1);
-  return U8_pow<8>(base, 2);
+  return U8_pow(base, 5);
 }
 
-export circuit pow8_31_248(base: Uint<8>): Uint<248> {
+export circuit pow8(base: Uint<8>, exponent: Uint<8>): Uint<8> {
   _invocations.increment(1);
-  return U8_pow<248>(base, 31);
-}
-
-export circuit pow8_32_248(base: Uint<8>): Uint<248> {
-  _invocations.increment(1);
-  return U8_pow<248>(base, 32);
-}
-
-export circuit pow8To248(base: Uint<8>, exponent: Uint<8>): Uint<248> {
-  _invocations.increment(1);
-  return U8_pow<248>(base, exponent);
+  return U8_pow(base, exponent);
 }
 
 ////////////////////////////////////////////////////////////////
 // N = 64
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS64(): Field {
-  _invocations.increment(1);
-  return U64_MODULUS();
-}
 
 export circuit MAX_64(): Uint<64> {
   _invocations.increment(1);
@@ -571,39 +341,42 @@ export circuit max64(a: Uint<64>, b: Uint<64>): Uint<64> {
   return U64_max(a, b);
 }
 
-export circuit pow64_2_128(base: Uint<64>): Uint<128> {
+export circuit pow64_2(base: Uint<64>): Uint<64> {
   _invocations.increment(1);
-  return U64_pow<128>(base, 2);
+  return U64_pow(base, 2);
 }
 
-export circuit pow64_3_192(base: Uint<64>): Uint<192> {
+export circuit pow64_3(base: Uint<64>): Uint<64> {
   _invocations.increment(1);
-  return U64_pow<192>(base, 3);
+  return U64_pow(base, 3);
 }
 
-export circuit pow64_3_100(base: Uint<64>): Uint<100> {
+export circuit pow64_18(base: Uint<64>): Uint<64> {
   _invocations.increment(1);
-  return U64_pow<100>(base, 3);
+  return U64_pow(base, 18);
 }
 
-export circuit pow64_4_248(base: Uint<64>): Uint<248> {
+////////////////////////////////////////////////////////////////
+// N = 84
+////////////////////////////////////////////////////////////////
+
+export circuit pow84_3(base: Uint<84>): Uint<84> {
   _invocations.increment(1);
-  return U64_pow<248>(base, 4);
+  return U84_pow(base, 3);
 }
 
-export circuit pow64To128(base: Uint<64>, exponent: Uint<8>): Uint<128> {
+////////////////////////////////////////////////////////////////
+// N = 85
+////////////////////////////////////////////////////////////////
+
+export circuit pow85_3(base: Uint<85>): Uint<85> {
   _invocations.increment(1);
-  return U64_pow<128>(base, exponent);
+  return U85_pow(base, 3);
 }
 
 ////////////////////////////////////////////////////////////////
 // N = 247
 ////////////////////////////////////////////////////////////////
-
-export circuit MODULUS247(): Field {
-  _invocations.increment(1);
-  return U247_MODULUS();
-}
 
 export circuit MAX_247(): Uint<247> {
   _invocations.increment(1);
@@ -644,11 +417,6 @@ export circuit max247(a: Uint<247>, b: Uint<247>): Uint<247> {
 // N = 248
 ////////////////////////////////////////////////////////////////
 
-export circuit MODULUS248(): Field {
-  _invocations.increment(1);
-  return U248_MODULUS();
-}
-
 export circuit MAX_248(): Uint<248> {
   _invocations.increment(1);
   return U248_MAX();
@@ -684,7 +452,12 @@ export circuit max248(a: Uint<248>, b: Uint<248>): Uint<248> {
   return U248_max(a, b);
 }
 
-export circuit pow248_1_248(base: Uint<248>): Uint<248> {
+export circuit pow248_1(base: Uint<248>): Uint<248> {
   _invocations.increment(1);
-  return U248_pow<248>(base, 1);
+  return U248_pow(base, 1);
+}
+
+export circuit pow248_2(base: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_pow(base, 2);
 }

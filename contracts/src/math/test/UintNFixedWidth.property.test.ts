@@ -16,7 +16,7 @@
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FIELD_MODULUS, isqrt } from '#test-utils/fixtures/math.js';
+import { FIELD_MODULUS, isqrt, nthRoot } from '#test-utils/fixtures/math.js';
 import { pureCircuits as pure64 } from '../../../artifacts/math/test/mocks/MockUintN64/contract/index.js';
 import { pureCircuits as pure128 } from '../../../artifacts/math/test/mocks/MockUintN128/contract/index.js';
 import { pureCircuits as pure248 } from '../../../artifacts/math/test/mocks/MockUintN248/contract/index.js';
@@ -42,36 +42,18 @@ const NONE = { is_some: false, value: 0n };
 const WIDTHS = [
   {
     n: 64n,
-    pure: {
-      ...pure64,
-      mul: pure64.UintN_mul_64,
-      tryMul: pure64.UintN_tryMul_64,
-      sqrt: pure64.UintN_sqrt_32,
-      verifySqrt: pure64.UintN_verifySqrt_32,
-    },
+    pure: pure64,
     create: async () =>
       (await UintN64Simulator.create()) as unknown as Simulator,
   },
   {
     n: 128n,
-    pure: {
-      ...pure128,
-      mul: pure128.UintN_mul_128,
-      tryMul: pure128.UintN_tryMul_128,
-      sqrt: pure128.UintN_sqrt_64,
-      verifySqrt: pure128.UintN_verifySqrt_64,
-    },
+    pure: pure128,
     create: () => UintN128Simulator.create(),
   },
   {
     n: 248n,
-    pure: {
-      ...pure248,
-      mul: pure248.UintN_mul_248,
-      tryMul: pure248.UintN_tryMul_248,
-      sqrt: pure248.UintN_sqrt_124,
-      verifySqrt: pure248.UintN_verifySqrt_124,
-    },
+    pure: pure248,
     create: async () =>
       (await UintN248Simulator.create()) as unknown as Simulator,
   },
@@ -123,8 +105,7 @@ for (const { n, pure, create } of WIDTHS) {
 
   describe(`UintN<${n}> property`, () => {
     describe('constants, order and sums', () => {
-      it('should bound every operand with MAX, one below MODULUS', () => {
-        expect(pure.UintN_MODULUS()).toBe(M);
+      it('should return the largest operand from MAX', () => {
         expect(pure.UintN_MAX()).toBe(MAX);
       });
 
@@ -167,8 +148,8 @@ for (const { n, pure, create } of WIDTHS) {
               [a, b],
               [b, a],
             ]) {
-              expect(pure.mul(x, y)).toBe(a * b);
-              expect(pure.tryMul(x, y)).toStrictEqual({
+              expect(pure.UintN_mul(x, y)).toBe(a * b);
+              expect(pure.UintN_tryMul(x, y)).toStrictEqual({
                 is_some: true,
                 value: a * b,
               });
@@ -186,13 +167,13 @@ for (const { n, pure, create } of WIDTHS) {
               [b, a],
             ]) {
               expectThrowsOneOf(
-                () => pure.mul(x, y),
+                () => pure.UintN_mul(x, y),
                 [
                   'UintN: multiplication overflow',
                   `${CAST}: ${a * b} is greater than ${MAX}`,
                 ],
               );
-              expect(pure.tryMul(x, y)).toStrictEqual(NONE);
+              expect(pure.UintN_tryMul(x, y)).toStrictEqual(NONE);
             }
           }),
           { numRuns: PURE_RUNS },
@@ -329,13 +310,57 @@ for (const { n, pure, create } of WIDTHS) {
       }
     });
 
+    describe('power', () => {
+      const exponent = fc.bigInt({ min: 0n, max: 255n });
+
+      it('should return a power that fits', () => {
+        const fitting = exponent.chain((e) =>
+          fc.tuple(
+            fc.bigInt({ min: 0n, max: e === 0n ? MAX : nthRoot(MAX, e) }),
+            fc.constant(e),
+          ),
+        );
+
+        fc.assert(
+          fc.property(fitting, ([base, e]) => {
+            expect(pure.UintN_pow(base, e)).toBe(base ** e);
+          }),
+          { numRuns: PURE_RUNS },
+        );
+      }, 60_000);
+
+      it('should fail on a power that does not', () => {
+        const overflowing = fc
+          .bigInt({ min: 2n, max: 255n })
+          .chain((e) =>
+            fc.tuple(
+              fc.oneof(
+                fc.constant(nthRoot(MAX, e) + 1n),
+                fc.bigInt({ min: nthRoot(MAX, e) + 1n, max: MAX }),
+              ),
+              fc.constant(e),
+            ),
+          );
+
+        fc.assert(
+          fc.property(overflowing, ([base, e]) => {
+            expectThrowsOneOf(
+              () => pure.UintN_pow(base, e),
+              n < 128n ? [CAST] : ['UintN: multiplication overflow', CAST],
+            );
+          }),
+          { numRuns: PURE_RUNS },
+        );
+      }, 60_000);
+    });
+
     describe('square root', () => {
       it('should return the integer square root and accept it', () => {
         fc.assert(
           fc.property(operand, (value) => {
-            const root = pure.sqrt(value);
+            const root = pure.UintN_sqrt(value);
             expect(root).toBe(isqrt(value));
-            expect(pure.verifySqrt(value, root)).toStrictEqual([]);
+            expect(pure.UintN_verifySqrt(value, root)).toStrictEqual([]);
           }),
           { numRuns: PURE_RUNS },
         );
@@ -344,8 +369,8 @@ for (const { n, pure, create } of WIDTHS) {
       it('should step at every square', () => {
         fc.assert(
           fc.property(fc.bigInt({ min: 1n, max: ROOT_MAX }), (root) => {
-            expect(pure.sqrt(root * root)).toBe(root);
-            expect(pure.sqrt(root * root - 1n)).toBe(root - 1n);
+            expect(pure.UintN_sqrt(root * root)).toBe(root);
+            expect(pure.UintN_sqrt(root * root - 1n)).toBe(root - 1n);
           }),
           { numRuns: PURE_RUNS },
         );
@@ -356,15 +381,21 @@ for (const { n, pure, create } of WIDTHS) {
           fc.property(
             operand,
             fc.bigInt({ min: 0n, max: ROOT_MAX }),
-            (value, root) => {
-              const lies = [root, isqrt(value) - 1n, isqrt(value) + 1n].filter(
-                (lie) => lie >= 0n && lie <= ROOT_MAX && lie !== isqrt(value),
-              );
+            long,
+            (value, root, any) => {
+              const lies = [
+                root,
+                any,
+                isqrt(value) - 1n,
+                isqrt(value) + 1n,
+              ].filter((lie) => lie >= 0n && lie !== isqrt(value));
               for (const lie of lies) {
-                expect(() => pure.verifySqrt(value, lie)).toThrow(
-                  lie > isqrt(value)
-                    ? 'UintN: sqrt overestimate'
-                    : 'UintN: sqrt underestimate',
+                expect(() => pure.UintN_verifySqrt(value, lie)).toThrow(
+                  lie >= 1n << 124n
+                    ? CAST
+                    : lie > isqrt(value)
+                      ? 'UintN: sqrt overestimate'
+                      : 'UintN: sqrt underestimate',
                 );
               }
             },
@@ -389,6 +420,18 @@ for (const { n, pure, create } of WIDTHS) {
             expect(await uint.tryMul(a, b)).toStrictEqual(
               product < M ? { is_some: true, value: product } : NONE,
             );
+          }),
+          { numRuns: PROPERTY_RUNS },
+        );
+      });
+
+      it('should raise to a power through the wrapper a live run proves', async () => {
+        const exponent = fc.bigInt({ min: 1n, max: 18n });
+
+        await fc.assert(
+          fc.asyncProperty(operand, exponent, async (value, e) => {
+            const base = value % (nthRoot(MAX, e) + 1n);
+            expect(await uint.pow(base, e)).toBe(base ** e);
           }),
           { numRuns: PROPERTY_RUNS },
         );

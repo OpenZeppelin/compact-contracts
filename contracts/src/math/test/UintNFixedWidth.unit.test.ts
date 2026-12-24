@@ -16,7 +16,7 @@ import {
   readContractInfo,
   type StructTypeInfo,
 } from '#test-utils/compiler/contractInfo.js';
-import { FIELD_MODULUS, isqrt } from '#test-utils/fixtures/math.js';
+import { FIELD_MODULUS, isqrt, nthRoot } from '#test-utils/fixtures/math.js';
 import {
   UintN64Simulator,
   UintN128Simulator,
@@ -29,8 +29,6 @@ type Simulator = Awaited<ReturnType<typeof UintN128Simulator.create>>;
 
 type Width = {
   n: bigint;
-  /** The names of the wrappers for `mul`, `tryMul`, `sqrt` and `verifySqrt`. */
-  sizes: { products: bigint[]; roots: bigint[] };
   create: () => Promise<Simulator>;
 };
 
@@ -38,18 +36,15 @@ type Width = {
 const WIDTHS: Width[] = [
   {
     n: 64n,
-    sizes: { products: [32n, 64n, 128n, 248n], roots: [32n, 124n] },
     create: async () =>
       (await UintN64Simulator.create()) as unknown as Simulator,
   },
   {
     n: 128n,
-    sizes: { products: [64n, 128n, 248n], roots: [64n, 124n] },
     create: () => UintN128Simulator.create(),
   },
   {
     n: 248n,
-    sizes: { products: [12n, 13n, 124n, 247n, 248n], roots: [124n] },
     create: async () =>
       (await UintN248Simulator.create()) as unknown as Simulator,
   },
@@ -64,6 +59,9 @@ const castFailed = (value: bigint, max: bigint): string =>
 /** The bindings' type error for an argument of `M`, one past its `Uint`. */
 const outOfRange = (M: bigint): string =>
   `expected value of type Uint<0..${M}> but received ${M}n`;
+
+/** `mul` and `pow`'s errors for a result that does not fit. */
+const OVERFLOW = 'UintN: multiplication overflow';
 
 /** `tryMul`'s result for a product that does not fit. */
 const NONE = { is_some: false, value: 0n };
@@ -140,6 +138,44 @@ const factors = (n: bigint): (readonly [bigint, bigint])[] => {
     MAX,
   );
 };
+
+/** `[base, exponent]`, powers on both sides of `2^n`. */
+const powers = (n: bigint): (readonly [bigint, bigint])[] => {
+  const { MAX } = bounds(n);
+  return distinct(
+    [
+      [0n, 0n],
+      [0n, 255n],
+      [1n, 255n],
+      [MAX, 0n],
+      [MAX, 1n],
+      [2n, n - 1n],
+      // The largest base whose power fits, and the next one.
+      ...[2n, 3n, 5n, 18n].flatMap((exponent) => {
+        const edge = nthRoot(MAX, exponent);
+        return [
+          [edge, exponent],
+          [edge + 1n, exponent],
+        ] as const;
+      }),
+      [2n, n],
+      [2n, 255n],
+      [MAX, 2n],
+      [MAX, 3n],
+      [MAX, 255n],
+    ],
+    MAX,
+  );
+};
+
+/**
+ * `[base, exponent]`: powers just above the field modulus, so each wraps to a
+ * value a `Uint<248>` holds. Only a check made before the multiplication can
+ * tell.
+ */
+const WRAPPING_POWERS = [2n, 3n, 4n, 5n, 18n].map(
+  (exponent) => [nthRoot(FIELD_MODULUS, exponent) + 1n, exponent] as const,
+);
 
 /**
  * `[a, b]`, dividend and divisor. The divisors sit on both sides of `2^64`
@@ -282,7 +318,7 @@ const rootLies = (n: bigint, max: bigint): (readonly [bigint, string])[] => {
   ]);
 };
 
-for (const { n, sizes, create } of WIDTHS) {
+for (const { n, create } of WIDTHS) {
   const { M, MAX, half, H } = bounds(n);
 
   describe(`UintN<${n}>`, () => {
@@ -297,8 +333,7 @@ for (const { n, sizes, create } of WIDTHS) {
     });
 
     describe('constants', () => {
-      it(`should return 2^${n} from MODULUS and 2^${n} - 1 from MAX`, async () => {
-        expect(await uint.MODULUS()).toBe(M);
+      it(`should return 2^${n} - 1 from MAX`, async () => {
         expect(await uint.maxValue()).toBe(MAX);
       });
     });
@@ -405,7 +440,7 @@ for (const { n, sizes, create } of WIDTHS) {
         } else {
           it(`should fail on ${a} * ${b}`, async () => {
             await expectRejectionWithOneOf(uint.mul(a, b), [
-              'UintN: multiplication overflow',
+              OVERFLOW,
               castFailed(a * b, MAX),
             ]);
           });
@@ -433,59 +468,43 @@ for (const { n, sizes, create } of WIDTHS) {
       });
     });
 
-    describe('mul and tryMul, by result size', () => {
-      for (const r of sizes.products) {
-        const top = (1n << r) - 1n;
+    describe('mul and tryMul, on both sides of the largest product', () => {
+      // For each `a`, the last `b` whose product fits, and the next one.
+      for (const [a] of distinct(
+        [[1n], [3n], [H - 1n], [H + 1n], [MAX]],
+        MAX,
+      )) {
+        const last = MAX / a;
 
-        // For each `a`, the last `b` whose product fits, and the next one.
-        for (const a of distinct([[1n], [3n], [H - 1n], [H + 1n], [MAX]], MAX)
-          .map(([value]) => value)
-          .filter((value) => top / value <= MAX)) {
-          it(`should return the largest multiple of ${a} below 2^${r} from mul<${r}> and tryMul<${r}>`, async () => {
-            const b = top / a;
-
-            expect(await pure[`UintN_mul_${r}`](a, b)).toBe(a * b);
-            expect(await pure[`UintN_tryMul_${r}`](a, b)).toStrictEqual({
-              is_some: true,
-              value: a * b,
-            });
+        it(`should return the largest multiple of ${a} below 2^${n}`, async () => {
+          expect(await pure.UintN_mul(a, last)).toBe(a * last);
+          expect(await pure.UintN_tryMul(a, last)).toStrictEqual({
+            is_some: true,
+            value: a * last,
           });
-
-          if (top / a < MAX) {
-            it(`should fail from mul<${r}> and return none from tryMul<${r}> on the next multiple of ${a}`, async () => {
-              const b = top / a + 1n;
-
-              await expectRejectionWithOneOf(pure[`UintN_mul_${r}`](a, b), [
-                'UintN: multiplication overflow',
-                castFailed(a * b, top),
-              ]);
-              expect(await pure[`UintN_tryMul_${r}`](a, b)).toStrictEqual(NONE);
-            });
-          }
-        }
-
-        // Two bits past the result, where a size check one bit too loose would
-        // let the product reach a cast that cannot hold it.
-        const long = (1n << ((r + 1n) / 2n + 1n)) - 1n;
-        const short = (1n << (r / 2n + 1n)) - 1n;
-        if (long <= MAX) {
-          it(`should fail from mul<${r}> and return none from tryMul<${r}> on ${long} * ${short}`, async () => {
-            await expectRejectionWithOneOf(
-              pure[`UintN_mul_${r}`](long, short),
-              ['UintN: multiplication overflow', castFailed(long * short, top)],
-            );
-            expect(await pure[`UintN_tryMul_${r}`](long, short)).toStrictEqual(
-              NONE,
-            );
-          });
-        }
-      }
-
-      if (2n * n <= 248n) {
-        it(`should never fail from mul<${2n * n}>`, async () => {
-          expect(await pure[`UintN_mul_${2n * n}`](MAX, MAX)).toBe(MAX * MAX);
         });
+
+        if (last < MAX) {
+          it(`should fail from mul and return none from tryMul on the next multiple of ${a}`, async () => {
+            await expectRejectionWithOneOf(pure.UintN_mul(a, last + 1n), [
+              OVERFLOW,
+              castFailed(a * (last + 1n), MAX),
+            ]);
+            expect(await pure.UintN_tryMul(a, last + 1n)).toStrictEqual(NONE);
+          });
+        }
       }
+
+      // Two bits past the type, where a size check one bit too loose would let
+      // the product reach a cast that cannot hold it.
+      const wide = 2n * H - 1n;
+      it(`should fail from mul and return none from tryMul on ${wide} * ${wide}`, async () => {
+        await expectRejectionWithOneOf(pure.UintN_mul(wide, wide), [
+          OVERFLOW,
+          castFailed(wide * wide, MAX),
+        ]);
+        expect(await pure.UintN_tryMul(wide, wide)).toStrictEqual(NONE);
+      });
     });
 
     describe('wideningMul', () => {
@@ -708,18 +727,39 @@ for (const { n, sizes, create } of WIDTHS) {
       });
     });
 
-    // More exponents and result sizes are in `UintN.unit.test.ts`.
+    // Literal exponents and more widths are in `UintN.unit.test.ts`.
     describe('pow', () => {
-      it('should return the base for an exponent of 1', async () => {
-        expect(await uint.pow(MAX, 0n)).toBe(1n);
-        expect(await uint.pow(MAX, 1n)).toBe(MAX);
-      });
+      for (const [base, exponent] of powers(n)) {
+        if (base ** exponent < M) {
+          it(`should return ${base}^${exponent}`, async () => {
+            expect(await uint.pow(base, exponent)).toBe(base ** exponent);
+          });
+        } else {
+          it(`should fail on ${base}^${exponent}`, async () => {
+            await expectRejectionWithOneOf(
+              uint.pow(base, exponent),
+              n < 128n ? [CAST] : [OVERFLOW, CAST],
+            );
+          });
+        }
+      }
 
-      it(`should reject an exponent above ${254n / n}`, async () => {
-        await expectRejection(
-          uint.pow(1n, 254n / n + 1n),
-          'UintN: exponent * N must be at most 254',
-        );
+      if (n === 248n) {
+        for (const [base, exponent] of WRAPPING_POWERS) {
+          it(`should fail on ${base}^${exponent}, which wraps the field to a Uint<248>`, async () => {
+            const power = base ** exponent;
+            expect(power > FIELD_MODULUS && power % FIELD_MODULUS < M).toBe(
+              true,
+            );
+
+            await expectRejection(uint.pow(base, exponent), OVERFLOW);
+          });
+        }
+      }
+
+      it(`should reject 2^${n} as the base and 256 as the exponent`, async () => {
+        await expectRejection(uint.pow(M, 1n), outOfRange(M));
+        await expectRejection(uint.pow(1n, 256n), outOfRange(256n));
       });
     });
 
@@ -750,30 +790,21 @@ for (const { n, sizes, create } of WIDTHS) {
         }
       }
 
-      it(`should reject a root outside Uint<${n / 2n}>`, async () => {
-        await expectRejection(uint.verifySqrt(MAX, H), outOfRange(H));
-      });
-    });
-
-    describe('sqrt and verifySqrt, by root size', () => {
-      for (const r of sizes.roots) {
-        it(`should root and verify ${MAX} as a Uint<${r}>`, async () => {
-          expect(await pure[`UintN_sqrt_${r}`](MAX)).toBe(H - 1n);
-          expect(
-            await pure[`UintN_verifySqrt_${r}`](MAX, H - 1n),
-          ).toStrictEqual([]);
+      // A root of 2^124 or more fails the cast to the widest right root.
+      for (const lie of [H, MAX]) {
+        it(`should reject ${lie}, a root above every right one`, async () => {
           await expectRejection(
-            pure[`UintN_verifySqrt_${r}`](MAX, H - 2n),
-            'UintN: sqrt underestimate',
+            uint.verifySqrt(MAX, lie),
+            lie < 1n << 124n
+              ? 'UintN: sqrt overestimate'
+              : castFailed(lie, (1n << 124n) - 1n),
           );
-          if (r > n / 2n) {
-            await expectRejection(
-              pure[`UintN_verifySqrt_${r}`](MAX, H),
-              'UintN: sqrt overestimate',
-            );
-          }
         });
       }
+
+      it(`should reject 2^${n} as the root`, async () => {
+        await expectRejection(uint.verifySqrt(MAX, M), outOfRange(M));
+      });
     });
 
     describe('surface', () => {
@@ -806,7 +837,6 @@ for (const { n, sizes, create } of WIDTHS) {
 
         expect(wrappers).toStrictEqual(
           [
-            'MODULUS',
             'add',
             'div',
             'divRem',

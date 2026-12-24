@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';
+import { isqrt, nthRoot } from '#test-utils/fixtures/math.js';
+import { pureCircuits } from '../../../artifacts/math/test/mocks/MockUintN/contract/index.js';
 import { UintNSimulator } from './simulators/UintNSimulator.js';
 
 let uintNSimulator: UintNSimulator;
@@ -7,7 +9,6 @@ let uintNSimulator: UintNSimulator;
 /** The mock's wrappers for one instantiation `UintN<n>`. */
 type Width = {
   n: bigint;
-  modulus: () => Promise<bigint>;
   maxValue: () => Promise<bigint>;
   add: (a: bigint, b: bigint) => Promise<bigint>;
   sub: (a: bigint, b: bigint) => Promise<bigint>;
@@ -20,7 +21,6 @@ type Width = {
 const WIDTHS: Width[] = [
   {
     n: 7n,
-    modulus: () => uintNSimulator.MODULUS7(),
     maxValue: () => uintNSimulator.MAX_7(),
     add: (a, b) => uintNSimulator.add7(a, b),
     sub: (a, b) => uintNSimulator.sub7(a, b),
@@ -31,7 +31,6 @@ const WIDTHS: Width[] = [
   },
   {
     n: 8n,
-    modulus: () => uintNSimulator.MODULUS8(),
     maxValue: () => uintNSimulator.MAX_8(),
     add: (a, b) => uintNSimulator.add8(a, b),
     sub: (a, b) => uintNSimulator.sub8(a, b),
@@ -42,7 +41,6 @@ const WIDTHS: Width[] = [
   },
   {
     n: 64n,
-    modulus: () => uintNSimulator.MODULUS64(),
     maxValue: () => uintNSimulator.MAX_64(),
     add: (a, b) => uintNSimulator.add64(a, b),
     sub: (a, b) => uintNSimulator.sub64(a, b),
@@ -53,7 +51,6 @@ const WIDTHS: Width[] = [
   },
   {
     n: 247n,
-    modulus: () => uintNSimulator.MODULUS247(),
     maxValue: () => uintNSimulator.MAX_247(),
     add: (a, b) => uintNSimulator.add247(a, b),
     sub: (a, b) => uintNSimulator.sub247(a, b),
@@ -64,7 +61,6 @@ const WIDTHS: Width[] = [
   },
   {
     n: 248n,
-    modulus: () => uintNSimulator.MODULUS248(),
     maxValue: () => uintNSimulator.MAX_248(),
     add: (a, b) => uintNSimulator.add248(a, b),
     sub: (a, b) => uintNSimulator.sub248(a, b),
@@ -87,7 +83,6 @@ const DEGENERATE: (Width & {
 })[] = [
   {
     n: 0n,
-    modulus: () => uintNSimulator.MODULUS0(),
     maxValue: () => uintNSimulator.MAX_0(),
     add: (a, b) => uintNSimulator.add0(a, b),
     sub: (a, b) => uintNSimulator.sub0(a, b),
@@ -102,7 +97,6 @@ const DEGENERATE: (Width & {
   },
   {
     n: 1n,
-    modulus: () => uintNSimulator.MODULUS1(),
     maxValue: () => uintNSimulator.MAX_1(),
     add: (a, b) => uintNSimulator.add1(a, b),
     sub: (a, b) => uintNSimulator.sub1(a, b),
@@ -141,7 +135,6 @@ const DEGENERATE: (Width & {
 const PURE_REEXPORTS: Width[] = [
   {
     n: 0n,
-    modulus: () => uintNSimulator.circuits.pure.U0_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U0_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U0_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U0_sub(a, b),
@@ -152,7 +145,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 1n,
-    modulus: () => uintNSimulator.circuits.pure.U1_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U1_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U1_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U1_sub(a, b),
@@ -163,7 +155,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 7n,
-    modulus: () => uintNSimulator.circuits.pure.U7_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U7_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U7_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U7_sub(a, b),
@@ -174,7 +165,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 8n,
-    modulus: () => uintNSimulator.circuits.pure.U8_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U8_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U8_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U8_sub(a, b),
@@ -185,7 +175,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 64n,
-    modulus: () => uintNSimulator.circuits.pure.U64_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U64_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U64_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U64_sub(a, b),
@@ -196,7 +185,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 247n,
-    modulus: () => uintNSimulator.circuits.pure.U247_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U247_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U247_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U247_sub(a, b),
@@ -207,7 +195,6 @@ const PURE_REEXPORTS: Width[] = [
   },
   {
     n: 248n,
-    modulus: () => uintNSimulator.circuits.pure.U248_MODULUS(),
     maxValue: () => uintNSimulator.circuits.pure.U248_MAX(),
     add: (a, b) => uintNSimulator.circuits.pure.U248_add(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U248_sub(a, b),
@@ -249,23 +236,17 @@ const orderedPairs = (n: bigint): OrderedPairs => {
 const outOfRange = (M: bigint): string =>
   `expected value of type Uint<0..${M}> but received ${M}n`;
 
+const CAST = 'cast from Field or Uint value to smaller Uint value failed';
+
 /** The runtime's error for a cast of `value` to a `Uint` that cannot hold it. */
 const castFailed = (value: bigint, max: bigint): string =>
-  `cast from Field or Uint value to smaller Uint value failed: ${value} is greater than ${max}`;
+  `${CAST}: ${value} is greater than ${max}`;
 
 const UNDERFLOW = 'UintN: subtraction underflow';
 
 describe('UintN', () => {
   beforeAll(async () => {
     uintNSimulator = await UintNSimulator.create();
-  });
-
-  describe('MODULUS', () => {
-    for (const { n, modulus } of WIDTHS) {
-      it(`should return 2^${n} for Uint<${n}>`, async () => {
-        expect(await modulus()).toBe(1n << n);
-      });
-    }
   });
 
   describe('MAX', () => {
@@ -528,7 +509,6 @@ describe('UintN: Uint<0> and Uint<1>, whole domain', () => {
 
   for (const {
     n,
-    modulus,
     maxValue,
     add,
     sub,
@@ -544,10 +524,6 @@ describe('UintN: Uint<0> and Uint<1>, whole domain', () => {
     const M = 1n << n;
 
     describe(`Uint<${n}>`, () => {
-      it(`should return 2^${n} from MODULUS`, async () => {
-        expect(await modulus()).toBe(M);
-      });
-
       it(`should return ${M - 1n} from MAX`, async () => {
         expect(await maxValue()).toBe(M - 1n);
       });
@@ -654,7 +630,6 @@ describe('UintN: pure re-exports', () => {
 
   for (const {
     n,
-    modulus,
     maxValue,
     add,
     sub,
@@ -667,10 +642,6 @@ describe('UintN: pure re-exports', () => {
     const MAX = M - 1n;
 
     describe(`Uint<${n}>`, () => {
-      it(`should return 2^${n} from MODULUS`, async () => {
-        expect(await modulus()).toBe(M);
-      });
-
       it(`should return 2^${n} - 1 from MAX`, async () => {
         expect(await maxValue()).toBe(MAX);
       });
@@ -727,11 +698,10 @@ describe('UintN: pure re-exports', () => {
   }
 });
 
-/** One `UintN<n>.pow<w>(base, e)`, `e` a literal, through its impure and pure wrappers. */
+/** `UintN<n>.pow(base, e)`, through the wrapper that fixes `e` and the pure circuit. */
 type PowCase = {
   n: bigint;
   e: bigint;
-  w: bigint;
   impure: (base: bigint) => Promise<bigint>;
   pure: (base: bigint) => Promise<bigint>;
 };
@@ -739,210 +709,137 @@ type PowCase = {
 const POW_CASES: PowCase[] = [
   {
     n: 0n,
-    e: 3n,
-    w: 0n,
-    impure: (base) => uintNSimulator.pow0_3_0(base),
-    pure: (base) => uintNSimulator.circuits.pure.U0_pow_3_0(base),
+    e: 0n,
+    impure: (base) => uintNSimulator.pow0_0(base),
+    pure: (base) => uintNSimulator.circuits.pure.U0_pow(base, 0n),
   },
   {
     n: 0n,
-    e: 0n,
-    w: 1n,
-    impure: (base) => uintNSimulator.pow0_0_1(base),
-    pure: (base) => uintNSimulator.circuits.pure.U0_pow_0_1(base),
-  },
-  {
-    n: 1n,
-    e: 254n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow1_254_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U1_pow_254_248(base),
-  },
-  {
-    n: 1n,
-    e: 255n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow1_255_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U1_pow_255_248(base),
+    e: 3n,
+    impure: (base) => uintNSimulator.pow0_3(base),
+    pure: (base) => uintNSimulator.circuits.pure.U0_pow(base, 3n),
   },
   {
     n: 7n,
-    e: 36n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow7_36_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U7_pow_36_248(base),
+    e: 3n,
+    impure: (base) => uintNSimulator.pow7_3(base),
+    pure: (base) => uintNSimulator.circuits.pure.U7_pow(base, 3n),
   },
   {
     n: 8n,
     e: 0n,
-    w: 8n,
-    impure: (base) => uintNSimulator.pow8_0_8(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_0_8(base),
+    impure: (base) => uintNSimulator.pow8_0(base),
+    pure: (base) => uintNSimulator.circuits.pure.U8_pow(base, 0n),
   },
   {
     n: 8n,
     e: 1n,
-    w: 8n,
-    impure: (base) => uintNSimulator.pow8_1_8(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_1_8(base),
+    impure: (base) => uintNSimulator.pow8_1(base),
+    pure: (base) => uintNSimulator.circuits.pure.U8_pow(base, 1n),
   },
   {
     n: 8n,
     e: 2n,
-    w: 16n,
-    impure: (base) => uintNSimulator.pow8_2_16(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_2_16(base),
+    impure: (base) => uintNSimulator.pow8_2(base),
+    pure: (base) => uintNSimulator.circuits.pure.U8_pow(base, 2n),
   },
   {
     n: 8n,
-    e: 2n,
-    w: 8n,
-    impure: (base) => uintNSimulator.pow8_2_8(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_2_8(base),
-  },
-  {
-    n: 8n,
-    e: 31n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow8_31_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_31_248(base),
-  },
-  {
-    n: 8n,
-    e: 32n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow8_32_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U8_pow_32_248(base),
+    e: 5n,
+    impure: (base) => uintNSimulator.pow8_5(base),
+    pure: (base) => uintNSimulator.circuits.pure.U8_pow(base, 5n),
   },
   {
     n: 64n,
     e: 2n,
-    w: 128n,
-    impure: (base) => uintNSimulator.pow64_2_128(base),
-    pure: (base) => uintNSimulator.circuits.pure.U64_pow_2_128(base),
+    impure: (base) => uintNSimulator.pow64_2(base),
+    pure: (base) => uintNSimulator.circuits.pure.U64_pow(base, 2n),
   },
   {
     n: 64n,
     e: 3n,
-    w: 192n,
-    impure: (base) => uintNSimulator.pow64_3_192(base),
-    pure: (base) => uintNSimulator.circuits.pure.U64_pow_3_192(base),
+    impure: (base) => uintNSimulator.pow64_3(base),
+    pure: (base) => uintNSimulator.circuits.pure.U64_pow(base, 3n),
   },
   {
     n: 64n,
+    e: 18n,
+    impure: (base) => uintNSimulator.pow64_18(base),
+    pure: (base) => uintNSimulator.circuits.pure.U64_pow(base, 18n),
+  },
+  {
+    n: 84n,
     e: 3n,
-    w: 100n,
-    impure: (base) => uintNSimulator.pow64_3_100(base),
-    pure: (base) => uintNSimulator.circuits.pure.U64_pow_3_100(base),
+    impure: (base) => uintNSimulator.pow84_3(base),
+    pure: (base) => uintNSimulator.circuits.pure.U84_pow(base, 3n),
   },
   {
-    n: 64n,
-    e: 4n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow64_4_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U64_pow_4_248(base),
+    n: 85n,
+    e: 3n,
+    impure: (base) => uintNSimulator.pow85_3(base),
+    pure: (base) => uintNSimulator.circuits.pure.U85_pow(base, 3n),
   },
   {
     n: 248n,
     e: 1n,
-    w: 248n,
-    impure: (base) => uintNSimulator.pow248_1_248(base),
-    pure: (base) => uintNSimulator.circuits.pure.U248_pow_1_248(base),
+    impure: (base) => uintNSimulator.pow248_1(base),
+    pure: (base) => uintNSimulator.circuits.pure.U248_pow(base, 1n),
+  },
+  {
+    n: 248n,
+    e: 2n,
+    impure: (base) => uintNSimulator.pow248_2(base),
+    pure: (base) => uintNSimulator.circuits.pure.U248_pow(base, 2n),
   },
 ];
 
-const POW_GUARD = 'UintN: exponent * N must be at most 254';
-
-/** The cast's error when `base^e` exceeds `Uint<w>`. */
-const powOverflow = (power: bigint, w: bigint): string =>
-  castFailed(power, (1n << w) - 1n);
-
-/** The largest `Uint<n>` whose `e`-th power fits a `Uint<w>`. */
-const largestFittingBase = (n: bigint, e: bigint, w: bigint): bigint => {
-  let low = 0n;
-  let high = (1n << n) - 1n;
-  while (low < high) {
-    const mid = (low + high + 1n) / 2n;
-    if (mid ** e < 1n << w) low = mid;
-    else high = mid - 1n;
-  }
-  return low;
-};
-
-/** A `Uint<64>` whose 4th power exceeds the field modulus by less than `2^248`. */
-const FIELD_WRAPPING_BASE = 15132376222941642752n;
+/**
+ * The error for a power of a `Uint<n>` that does not fit. At 248 bits the size
+ * check catches every square that overflows. Up to 127 bits the cast does.
+ */
+const powOverflow = (n: bigint): string =>
+  n === 248n ? 'UintN: multiplication overflow' : CAST;
 
 describe('UintN: pow', () => {
   beforeAll(async () => {
     uintNSimulator = await UintNSimulator.create();
   });
 
-  for (const { n, e, w, impure, pure } of POW_CASES) {
+  for (const { n, e, impure, pure } of POW_CASES) {
     const M = 1n << n;
     const MAX = M - 1n;
-    const bases = (
-      [
-        ['0', 0n],
-        ['1', 1n],
-        ['2', 2n],
-        ['3', 3n],
-        [`(2^${n} / 3)`, M / 3n],
-        ['(MAX - 1)', MAX - 1n],
-        ['MAX', MAX],
-      ] as const
-    ).filter(
-      ([, base], index, all) =>
-        base >= 0n &&
-        base <= MAX &&
-        all.findIndex(([, other]) => other === base) === index,
+    // The largest base whose power fits, and the next one.
+    const edge = e === 0n ? MAX : nthRoot(MAX, e);
+    const bases = [
+      0n,
+      1n,
+      2n,
+      3n,
+      M / 3n,
+      edge,
+      edge + 1n,
+      MAX - 1n,
+      MAX,
+    ].filter(
+      (base, index, all) =>
+        base >= 0n && base <= MAX && all.indexOf(base) === index,
     );
 
     for (const [backend, pow] of [
       ['impure', impure],
       ['pure', pure],
     ] as const) {
-      describe(`UintN<${n}>.pow<${w}>(base, ${e}), ${backend}`, () => {
-        if (n * e > 254n) {
-          for (const [name, base] of bases) {
-            it(`should reject ${name} on the exponent * N guard`, async () => {
-              await expectRejection(pow(base), POW_GUARD);
-            });
-          }
-
-          if (n === 64n) {
-            it('should reject a base whose power wraps the field below 2^248', async () => {
-              await expectRejection(pow(FIELD_WRAPPING_BASE), POW_GUARD);
-            });
-          }
-          return;
-        }
-
-        for (const [name, base] of bases) {
-          const power = base ** e;
-          if (power < 1n << w) {
-            it(`should return ${name}^${e}`, async () => {
-              expect(await pow(base)).toBe(power);
+      describe(`UintN<${n}>.pow(base, ${e}), ${backend}`, () => {
+        for (const base of bases) {
+          if (base ** e < M) {
+            it(`should return ${base}^${e}`, async () => {
+              expect(await pow(base)).toBe(base ** e);
             });
           } else {
-            it(`should reject ${name}^${e} as wider than Uint<${w}>`, async () => {
-              await expectRejection(pow(base), powOverflow(power, w));
+            it(`should fail on ${base}^${e}`, async () => {
+              await expectRejection(pow(base), powOverflow(n));
             });
           }
-        }
-
-        if (MAX ** e >= 1n << w) {
-          const fits = largestFittingBase(n, e, w);
-
-          it(`should return the power of the largest base that fits Uint<${w}>`, async () => {
-            expect(await pow(fits)).toBe(fits ** e);
-          });
-
-          it(`should reject the power of the next base as wider than Uint<${w}>`, async () => {
-            await expectRejection(
-              pow(fits + 1n),
-              powOverflow((fits + 1n) ** e, w),
-            );
-          });
         }
 
         it(`should reject 2^${n} as the base`, async () => {
@@ -953,83 +850,42 @@ describe('UintN: pow', () => {
   }
 });
 
-/** The circuits that take the exponent at run time. */
-type RunTimePow = {
-  backend: string;
-  pow8To248: (base: bigint, exponent: bigint) => Promise<bigint>;
-  pow64To128: (base: bigint, exponent: bigint) => Promise<bigint>;
-};
-
-const RUN_TIME_POWS: RunTimePow[] = [
-  {
-    backend: 'impure',
-    pow8To248: (base, exponent) => uintNSimulator.pow8To248(base, exponent),
-    pow64To128: (base, exponent) => uintNSimulator.pow64To128(base, exponent),
-  },
-  {
-    backend: 'pure',
-    pow8To248: (base, exponent) =>
-      uintNSimulator.circuits.pure.U8_powTo248(base, exponent),
-    pow64To128: (base, exponent) =>
-      uintNSimulator.circuits.pure.U64_powTo128(base, exponent),
-  },
-];
-
+// Run-time exponents at 64, 128 and 248 bits are in
+// `UintNFixedWidth.unit.test.ts`.
 describe('UintN: pow, exponent at run time', () => {
   beforeAll(async () => {
     uintNSimulator = await UintNSimulator.create();
   });
 
-  for (const { backend, pow8To248, pow64To128 } of RUN_TIME_POWS) {
-    describe(`UintN<8>.pow<248>, ${backend}`, () => {
-      for (const exponent of [0n, 1n, 2n, 17n, 31n]) {
-        for (const base of [0n, 1n, 2n, 255n]) {
-          it(`should return ${base}^${exponent}`, async () => {
-            expect(await pow8To248(base, exponent)).toBe(base ** exponent);
-          });
+  for (const [backend, pow] of [
+    [
+      'impure',
+      (base: bigint, exponent: bigint) => uintNSimulator.pow8(base, exponent),
+    ],
+    [
+      'pure',
+      (base: bigint, exponent: bigint) =>
+        uintNSimulator.circuits.pure.U8_pow(base, exponent),
+    ],
+  ] as const) {
+    describe(`UintN<8>.pow, ${backend}`, () => {
+      for (const exponent of [0n, 1n, 2n, 7n, 8n, 128n, 255n]) {
+        for (const base of [0n, 1n, 2n, 15n, 255n]) {
+          if (base ** exponent < 256n) {
+            it(`should return ${base}^${exponent}`, async () => {
+              expect(await pow(base, exponent)).toBe(base ** exponent);
+            });
+          } else {
+            it(`should fail on ${base}^${exponent}`, async () => {
+              await expectRejection(pow(base, exponent), powOverflow(8n));
+            });
+          }
         }
       }
 
-      // The guard reads the exponent alone, so it also rejects 0 and 1.
-      for (const exponent of [32n, 255n]) {
-        for (const base of [0n, 1n, 255n]) {
-          it(`should reject ${base}^${exponent} on the exponent * N guard`, async () => {
-            await expectRejection(pow8To248(base, exponent), POW_GUARD);
-          });
-        }
-      }
-
-      it('should reject 256 as the exponent', async () => {
-        await expectRejection(pow8To248(2n, 256n), outOfRange(256n));
-      });
-    });
-
-    describe(`UintN<64>.pow<128>, ${backend}`, () => {
-      const MAX = (1n << 64n) - 1n;
-
-      for (const [base, exponent] of [
-        [MAX, 0n],
-        [MAX, 1n],
-        [MAX, 2n],
-        [largestFittingBase(64n, 3n, 128n), 3n],
-      ] as const) {
-        it(`should return ${base}^${exponent}`, async () => {
-          expect(await pow64To128(base, exponent)).toBe(base ** exponent);
-        });
-      }
-
-      it('should reject a cube wider than Uint<128>', async () => {
-        const base = largestFittingBase(64n, 3n, 128n) + 1n;
-
-        await expectRejection(
-          pow64To128(base, 3n),
-          powOverflow(base ** 3n, 128n),
-        );
-      });
-
-      it('should reject a 4th power on the exponent * N guard', async () => {
-        await expectRejection(pow64To128(2n, 4n), POW_GUARD);
-        await expectRejection(pow64To128(FIELD_WRAPPING_BASE, 4n), POW_GUARD);
+      it('should reject 256 as the base and as the exponent', async () => {
+        await expectRejection(pow(256n, 1n), outOfRange(256n));
+        await expectRejection(pow(1n, 256n), outOfRange(256n));
       });
     });
   }
@@ -1049,13 +905,8 @@ describe('UintN: products, divisions and roots at the edge widths', () => {
     const NOTHING = { low: 0n, high: 0n };
 
     it('should return 0 from every product', async () => {
-      expect(await pure.U0_mul_0(0n, 0n)).toBe(0n);
-      expect(await pure.U0_mul_8(0n, 0n)).toBe(0n);
-      expect(await pure.U0_tryMul_0(0n, 0n)).toStrictEqual({
-        is_some: true,
-        value: 0n,
-      });
-      expect(await pure.U0_tryMul_8(0n, 0n)).toStrictEqual({
+      expect(await pure.U0_mul(0n, 0n)).toBe(0n);
+      expect(await pure.U0_tryMul(0n, 0n)).toStrictEqual({
         is_some: true,
         value: 0n,
       });
@@ -1079,8 +930,8 @@ describe('UintN: products, divisions and roots at the edge widths', () => {
     });
 
     it('should return 0 from sqrt and accept it', async () => {
-      expect(await pure.U0_sqrt_0(0n)).toBe(0n);
-      expect(await pure.U0_verifySqrt_0(0n, 0n)).toStrictEqual([]);
+      expect(await pure.U0_sqrt(0n)).toBe(0n);
+      expect(await pure.U0_verifySqrt(0n, 0n)).toStrictEqual([]);
     });
   });
 
@@ -1140,14 +991,100 @@ describe('UintN: products, divisions and roots at the edge widths', () => {
     });
   });
 
-  describe('a root size below N / 2', () => {
-    const TOO_NARROW = 'UintN: R must be at least N / 2';
+  // From these widths up a product can fit without either factor being short
+  // enough to prove it, so `mul` and `tryMul` count leading zeros.
+  describe('Uint<166> and Uint<170>, two factors of the same length', () => {
+    it('should return 2^168 from mul for 2^84 * 2^84 at 170 bits', async () => {
+      const factor = 1n << 84n;
 
-    for (const radicand of [0n, 1n, 49n, 255n]) {
-      it(`should fail from UintN<8>.sqrt<3> and verifySqrt<3> on ${radicand}`, async () => {
-        await expectRejection(pure.U8_sqrt_3(radicand), TOO_NARROW);
-        await expectRejection(pure.U8_verifySqrt_3(radicand, 0n), TOO_NARROW);
+      expect(await pure.U170_mul(factor, factor)).toBe(1n << 168n);
+    });
+
+    it('should fail from mul on 2^85 * 2^85 at 170 bits', async () => {
+      const factor = 1n << 85n;
+
+      await expectRejection(
+        pure.U170_mul(factor, factor),
+        'UintN: multiplication overflow',
+      );
+    });
+
+    it('should return some 2^164 from tryMul for 2^82 * 2^82 at 166 bits', async () => {
+      const factor = 1n << 82n;
+
+      expect(await pure.U166_tryMul(factor, factor)).toStrictEqual({
+        is_some: true,
+        value: 1n << 164n,
       });
+    });
+
+    it('should return none from tryMul for 2^83 * 2^83 at 166 bits', async () => {
+      const factor = 1n << 83n;
+
+      expect(await pure.U166_tryMul(factor, factor)).toStrictEqual({
+        is_some: false,
+        value: 0n,
+      });
+    });
+  });
+
+  // `sqrt` picks its loop from six root sizes by `N`.
+  describe('sqrt and verifySqrt at the edges of each root size', () => {
+    const EDGES = [
+      { n: 8n, sqrt: pureCircuits.U8_sqrt, verify: pureCircuits.U8_verifySqrt },
+      { n: 9n, sqrt: pureCircuits.U9_sqrt, verify: pureCircuits.U9_verifySqrt },
+      {
+        n: 16n,
+        sqrt: pureCircuits.U16_sqrt,
+        verify: pureCircuits.U16_verifySqrt,
+      },
+      {
+        n: 17n,
+        sqrt: pureCircuits.U17_sqrt,
+        verify: pureCircuits.U17_verifySqrt,
+      },
+      {
+        n: 32n,
+        sqrt: pureCircuits.U32_sqrt,
+        verify: pureCircuits.U32_verifySqrt,
+      },
+      {
+        n: 33n,
+        sqrt: pureCircuits.U33_sqrt,
+        verify: pureCircuits.U33_verifySqrt,
+      },
+      {
+        n: 65n,
+        sqrt: pureCircuits.U65_sqrt,
+        verify: pureCircuits.U65_verifySqrt,
+      },
+      {
+        n: 129n,
+        sqrt: pureCircuits.U129_sqrt,
+        verify: pureCircuits.U129_verifySqrt,
+      },
+    ];
+
+    for (const { n, sqrt, verify } of EDGES) {
+      const { MAX } = bounds(n);
+      const top = isqrt(MAX);
+
+      for (const radicand of [0n, 1n, top * top - 1n, top * top, MAX]) {
+        const root = isqrt(radicand);
+
+        it(`should return ${root} for the Uint<${n}> ${radicand} and accept it alone`, () => {
+          expect(sqrt(radicand)).toBe(root);
+          expect(verify(radicand, root)).toStrictEqual([]);
+          expect(() => verify(radicand, root + 1n)).toThrow(
+            'UintN: sqrt overestimate',
+          );
+          if (root > 0n) {
+            expect(() => verify(radicand, root - 1n)).toThrow(
+              'UintN: sqrt underestimate',
+            );
+          }
+        });
+      }
     }
   });
 });

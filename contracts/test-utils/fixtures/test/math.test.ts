@@ -3,7 +3,7 @@ import {
   FIELD_MODULUS as RUNTIME_FIELD_MODULUS,
 } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';
-import { FIELD_MODULUS, isqrt } from '../math.js';
+import { FIELD_MODULUS, isqrt, nthRoot } from '../math.js';
 
 const LIMB_MODULUS = 1n << 128n;
 const MAX_LIMB = LIMB_MODULUS - 1n;
@@ -66,5 +66,39 @@ describe('isqrt', () => {
 
   it('should throw on a negative argument', () => {
     expect(() => isqrt(-1n)).toThrow(new RangeError('isqrt: -1 is negative'));
+  });
+});
+
+describe('nthRoot', () => {
+  for (const [n, root] of ROOTS) {
+    it(`should return ${root} for the square root of ${n}`, () => {
+      expect(nthRoot(n, 2n)).toBe(root);
+    });
+  }
+
+  for (const [n, degree, root] of [
+    [0n, 3n, 0n],
+    [1n, 255n, 1n],
+    [7n, 1n, 7n],
+    [26n, 3n, 2n],
+    [27n, 3n, 3n],
+    [255n, 8n, 1n],
+    [256n, 8n, 2n],
+    [MAX_UINT256, 1n, MAX_UINT256],
+    [MAX_UINT256, 255n, 2n],
+    [MAX_UINT256, 256n, 1n],
+  ]) {
+    it(`should return ${root} for the root of degree ${degree} of ${n}`, () => {
+      expect(nthRoot(n, degree)).toBe(root);
+    });
+  }
+
+  it('should throw on a negative argument and on a degree of 0', () => {
+    expect(() => nthRoot(-1n, 2n)).toThrow(
+      new RangeError('nthRoot: no root of degree 2 of -1'),
+    );
+    expect(() => nthRoot(4n, 0n)).toThrow(
+      new RangeError('nthRoot: no root of degree 0 of 4'),
+    );
   });
 });

@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (math/Fq.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module Fq
+ * @description Arithmetic on the native `Field` that the language does not
+ * provide. `Fq` is the scalar field of BLS12-381, the integers modulo
+ * `p = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001`.
+ * Every circuit is pure and the module declares no witness.
+ *
+ * ```compact
+ * import "../math/Fq" prefix Fq_;
+ *
+ * export circuit cube(x: Field): Field {
+ *   return Fq_pow(x, 3);
+ * }
+ * ```
+ *
+ * @dev `TWO_INV` and `pow` are named as in the `PrimeField` and `Field` traits
+ * of Rust's `ff` crate, and `Fq` as in Midnight's curves library.
+ * The ledger calls this field `Fr`.
+ *
+ * @notice Security:
+ * - `pow` wraps modulo `p` and never fails. Keep amounts in a `Uint`.
+ *
+ * @notice Caller duties:
+ * - Pass the exponent as a literal where it is known. The circuit then holds
+ *   only the multiplications it needs, one row each.
+ *
+ * @dev No ledger state.
+ *
+ * Supported Operations:
+ * - TWO_INV(): the inverse of 2.
+ * - pow(base, exponent): `base^exponent mod p`.
+ * - exp2(exponent): `2^exponent`, exact.
+ */
+module Fq {
+  /**
+   * @description The inverse of 2: `TWO_INV * 2 == 1`. Multiplying by it halves
+   * an even value. An odd value wraps to `(value + p) / 2`.
+   *
+   * @constraints k=6, rows=31
+   *
+   * @returns {Field} `(p + 1) / 2`.
+   */
+  export pure circuit TWO_INV(): Field {
+    return 0x39f6d3a994cebea4199cec0404d0ec02a9ded2017fff2dff7fffffff80000001 as Field;
+  }
+
+  /**
+   * @description `base^exponent mod p`, by square and multiply. `pow(0, 0)`
+   * is 1.
+   *
+   * @constraints depends on the exponent:
+   * - pow(base, 2): k=6, rows=54
+   * - pow(base, 5): k=6, rows=56
+   * - pow(base, 255): k=7, rows=67
+   * - pow(base, exponent), `exponent` at run time: k=9, rows=162
+   *
+   * @param {Field} base - The base.
+   * @param {Uint<8>} exponent - The exponent.
+   * @returns {Field} `base^exponent mod p`.
+   */
+  export pure circuit pow(base: Field, exponent: Uint<8>): Field {
+    return fold((state: [Uint<8>, Field], weight: Uint<8>): [Uint<8>, Field] => powStep(base, state, weight),
+                [exponent, 1 as Field],
+                [128, 64, 32, 16, 8, 4, 2, 1])[1];
+  }
+
+  /**
+   * @description One bit of the exponent, most significant first: squares, then
+   * multiplies by `base` when `rest` reaches `weight`.
+   *
+   * @param {Field} base - The base.
+   * @param {[Uint<8>, Field]} state - `[rest, power]` before the bit.
+   * @param {Uint<8>} weight - The place value of the bit.
+   * @returns {[Uint<8>, Field]} The state after the bit.
+   */
+  pure circuit powStep(base: Field, state: [Uint<8>, Field], weight: Uint<8>): [Uint<8>, Field] {
+    const [rest, power] = state;
+    const bit = rest >= weight;
+    const square = power * power;
+    return [bit ? rest - weight : rest, bit ? square * base : square];
+  }
+
+  /**
+   * @description `2^exponent`, which `Field` holds up to an exponent of 254.
+   *
+   * @constraints k=6, rows=31 with a literal exponent; k=9, rows=169 with an
+   * exponent known at run time
+   *
+   * Requirements:
+   *
+   * - `exponent` is at most 254.
+   *
+   * @param {Uint<8>} exponent - The exponent.
+   * @returns {Field} `2^exponent`.
+   */
+  export pure circuit exp2(exponent: Uint<8>): Field {
+    assert(exponent <= 254, "Fq: exponent must be at most 254");
+    return pow(2 as Field, exponent);
+  }
+}

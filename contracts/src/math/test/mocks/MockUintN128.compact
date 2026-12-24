@@ -16,65 +16,16 @@ export { Maybe };
 
 // Pure, so a spec can sweep inputs without a ledger round trip per call.
 export {
-  UintN_MODULUS, UintN_MAX, UintN_min, UintN_max, UintN_add, UintN_sub, UintN_wrappingAdd,
-  UintN_wrappingSub, UintN_wideningMul, UintN_verifyWideningMul, UintN_divRem, UintN_verifyDivRem,
-  UintN_div, UintN_verifyDiv, UintN_rem
+  UintN_MAX, UintN_min, UintN_max, UintN_add, UintN_sub, UintN_wrappingAdd, UintN_wrappingSub,
+  UintN_mul, UintN_tryMul, UintN_wideningMul, UintN_verifyWideningMul, UintN_divRem,
+  UintN_verifyDivRem, UintN_div, UintN_verifyDiv, UintN_rem, UintN_pow, UintN_sqrt,
+  UintN_verifySqrt
 };
-
-// A generic circuit needs a wrapper per result size, `UintN_mul_<R>`.
-export pure circuit UintN_mul_64(a: Uint<128>, b: Uint<128>): Uint<64> {
-  return UintN_mul<64>(a, b);
-}
-
-export pure circuit UintN_tryMul_64(a: Uint<128>, b: Uint<128>): Maybe<Uint<64>> {
-  return UintN_tryMul<64>(a, b);
-}
-
-export pure circuit UintN_mul_128(a: Uint<128>, b: Uint<128>): Uint<128> {
-  return UintN_mul<128>(a, b);
-}
-
-export pure circuit UintN_tryMul_128(a: Uint<128>, b: Uint<128>): Maybe<Uint<128>> {
-  return UintN_tryMul<128>(a, b);
-}
-
-export pure circuit UintN_mul_248(a: Uint<128>, b: Uint<128>): Uint<248> {
-  return UintN_mul<248>(a, b);
-}
-
-export pure circuit UintN_tryMul_248(a: Uint<128>, b: Uint<128>): Maybe<Uint<248>> {
-  return UintN_tryMul<248>(a, b);
-}
-
-export pure circuit UintN_pow_128(base: Uint<128>, exponent: Uint<8>): Uint<128> {
-  return UintN_pow<128>(base, exponent);
-}
-
-export pure circuit UintN_sqrt_64(n: Uint<128>): Uint<64> {
-  return UintN_sqrt<64>(n);
-}
-
-export pure circuit UintN_verifySqrt_64(n: Uint<128>, root: Uint<64>): [] {
-  UintN_verifySqrt<64>(n, root);
-}
-
-export pure circuit UintN_sqrt_124(n: Uint<128>): Uint<124> {
-  return UintN_sqrt<124>(n);
-}
-
-export pure circuit UintN_verifySqrt_124(n: Uint<128>, root: Uint<124>): [] {
-  UintN_verifySqrt<124>(n, root);
-}
 
 // Keeps every circuit below impure. Without a ledger write the compiler
 // promotes them to pure, and the artifact ships without ZKIR or proving keys,
 // leaving the circuits evaluated but never proven.
 ledger _invocations: Counter;
-
-export circuit MODULUS(): Field {
-  _invocations.increment(1);
-  return UintN_MODULUS();
-}
 
 // Not `MAX`: two contract circuits cannot differ by case alone.
 export circuit maxValue(): Uint<128> {
@@ -114,12 +65,12 @@ export circuit wrappingSub(a: Uint<128>, b: Uint<128>): Uint<128> {
 
 export circuit mul(a: Uint<128>, b: Uint<128>): Uint<128> {
   _invocations.increment(1);
-  return UintN_mul<128>(a, b);
+  return UintN_mul(a, b);
 }
 
 export circuit tryMul(a: Uint<128>, b: Uint<128>): Maybe<Uint<128>> {
   _invocations.increment(1);
-  return UintN_tryMul<128>(a, b);
+  return UintN_tryMul(a, b);
 }
 
 export circuit wideningMul(a: Uint<128>, b: Uint<128>): WideUint {
@@ -159,15 +110,15 @@ export circuit rem(a: Uint<128>, b: Uint<128>): Uint<128> {
 
 export circuit pow(base: Uint<128>, exponent: Uint<8>): Uint<128> {
   _invocations.increment(1);
-  return UintN_pow<128>(base, exponent);
+  return UintN_pow(base, exponent);
 }
 
-export circuit sqrt(n: Uint<128>): Uint<64> {
+export circuit sqrt(n: Uint<128>): Uint<128> {
   _invocations.increment(1);
-  return UintN_sqrt<64>(n);
+  return UintN_sqrt(n);
 }
 
-export circuit verifySqrt(n: Uint<128>, root: Uint<64>): [] {
+export circuit verifySqrt(n: Uint<128>, root: Uint<128>): [] {
   _invocations.increment(1);
-  UintN_verifySqrt<64>(n, root);
+  UintN_verifySqrt(n, root);
 }

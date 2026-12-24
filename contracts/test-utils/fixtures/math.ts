@@ -1,6 +1,5 @@
 /**
- * Bigint references for the math specs: the field modulus and the integer square
- * root.
+ * Bigint references for the math specs: the field modulus and integer roots.
  *
  * Written out here, not read from the runtime, so a spec compares a circuit
  * against a value the circuit did not produce.
@@ -31,4 +30,27 @@ export function isqrt(n: bigint): bigint {
     }
     x = y;
   }
+}
+
+/**
+ * The floor of the `degree`-th root of `n`.
+ *
+ * @throws {RangeError} When `n` is negative or `degree` is below 1.
+ */
+export function nthRoot(n: bigint, degree: bigint): bigint {
+  if (n < 0n || degree < 1n) {
+    throw new RangeError(`nthRoot: no root of degree ${degree} of ${n}`);
+  }
+  // `n < 2^length`, so the root is below `2^(length / degree + 1)`.
+  let low = 0n;
+  let above = 1n << (BigInt(n.toString(2).length) / degree + 1n);
+  while (above - low > 1n) {
+    const mid = (low + above) / 2n;
+    if (mid ** degree <= n) {
+      low = mid;
+    } else {
+      above = mid;
+    }
+  }
+  return low;
 }
