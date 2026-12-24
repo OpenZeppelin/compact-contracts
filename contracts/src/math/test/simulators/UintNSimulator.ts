@@ -56,10 +56,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   // N = 0
   ////////////////////////////////////////////////////////////////
 
-  public MODULUS0(): Promise<bigint> {
-    return this.circuits.impure.MODULUS0();
-  }
-
   public wrappingAdd0(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd0(a, b);
   }
@@ -71,10 +67,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   ////////////////////////////////////////////////////////////////
   // N = 1
   ////////////////////////////////////////////////////////////////
-
-  public MODULUS1(): Promise<bigint> {
-    return this.circuits.impure.MODULUS1();
-  }
 
   public wrappingAdd1(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd1(a, b);
@@ -88,10 +80,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   // N = 7
   ////////////////////////////////////////////////////////////////
 
-  public MODULUS7(): Promise<bigint> {
-    return this.circuits.impure.MODULUS7();
-  }
-
   public wrappingAdd7(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd7(a, b);
   }
@@ -103,10 +91,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   ////////////////////////////////////////////////////////////////
   // N = 8
   ////////////////////////////////////////////////////////////////
-
-  public MODULUS8(): Promise<bigint> {
-    return this.circuits.impure.MODULUS8();
-  }
 
   public wrappingAdd8(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd8(a, b);
@@ -120,10 +104,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   // N = 64
   ////////////////////////////////////////////////////////////////
 
-  public MODULUS64(): Promise<bigint> {
-    return this.circuits.impure.MODULUS64();
-  }
-
   public wrappingAdd64(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd64(a, b);
   }
@@ -136,10 +116,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   // N = 247
   ////////////////////////////////////////////////////////////////
 
-  public MODULUS247(): Promise<bigint> {
-    return this.circuits.impure.MODULUS247();
-  }
-
   public wrappingAdd247(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd247(a, b);
   }
@@ -151,10 +127,6 @@ export class UintNSimulator extends UintNSimulatorBase {
   ////////////////////////////////////////////////////////////////
   // N = 248
   ////////////////////////////////////////////////////////////////
-
-  public MODULUS248(): Promise<bigint> {
-    return this.circuits.impure.MODULUS248();
-  }
 
   public wrappingAdd248(a: bigint, b: bigint): Promise<bigint> {
     return this.circuits.impure.wrappingAdd248(a, b);
