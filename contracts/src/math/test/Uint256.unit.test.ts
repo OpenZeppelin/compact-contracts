@@ -643,6 +643,7 @@ describe('Uint256', () => {
       const names = [
         'add',
         'eq',
+        'fromField',
         'fromUint128',
         'gt',
         'gte',
@@ -654,9 +655,12 @@ describe('Uint256', () => {
         'mulChecked',
         'sub',
         'toBytes32',
+        'toField',
         'verifyDivRem',
+        'verifyFromField',
         'verifyMulChecked',
         'verifySqrt',
+        'verifyToBytes32',
       ];
 
       expect(circuitSurface(readContractInfo(ARTIFACT))).toStrictEqual([
@@ -674,6 +678,146 @@ describe('Uint256', () => {
       await uint256.add(u(1n), u(2n));
 
       expect(await uint256.getPublicState()).toStrictEqual({});
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Conversions to and from Field, and the check of a byte encoding
+// ---------------------------------------------------------------------------
+
+/** `n` as 32 little-endian bytes. */
+const le = (n: bigint): Uint8Array => {
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    bytes[i] = Number((n >> BigInt(8 * i)) & 0xffn);
+  }
+  return bytes;
+};
+
+/** Field elements that cross the limb boundary and the top of the field. */
+const FIELD_VALUES: readonly bigint[] = [
+  0n,
+  1n,
+  MAX128,
+  M128,
+  M128 + 1n,
+  1n << 248n,
+  (1n << 248n) + 1n,
+  P - 1n,
+];
+
+/** Values at or above the field modulus. */
+const ABOVE_FIELD: readonly bigint[] = [P, P + 1n, 1n << 255n, MAX256];
+
+/** Values whose byte encodings exercise every limb and the top byte. */
+const BYTE_VALUES: readonly bigint[] = [
+  0n,
+  1n,
+  255n,
+  256n,
+  MAX128,
+  M128,
+  M128 + 1n,
+  1n << 248n,
+  P,
+  MAX256 - 1n,
+  MAX256,
+];
+
+describe('Uint256 conversions', () => {
+  describe('toField', () => {
+    for (const f of FIELD_VALUES) {
+      it(`should return ${f}`, async () => {
+        expect(await uint256.toField(u(f))).toBe(f);
+      });
+    }
+
+    for (const x of ABOVE_FIELD) {
+      it(`should fail on ${x}`, async () => {
+        await expectRejection(
+          uint256.toField(u(x)),
+          'Uint256: value exceeds field modulus',
+        );
+      });
+    }
+  });
+
+  describe('fromField', () => {
+    for (const f of FIELD_VALUES) {
+      it(`should split ${f}`, async () => {
+        expect(await uint256.fromField(f)).toStrictEqual(u(f));
+      });
+    }
+
+    it('should reject the modulus as a Field argument', async () => {
+      await expectRejection(
+        uint256.fromField(P),
+        'expected value of type Field',
+      );
+    });
+  });
+
+  describe('verifyFromField', () => {
+    for (const f of FIELD_VALUES) {
+      it(`should accept the limbs of ${f}`, async () => {
+        expect(await uint256.verifyFromField(f, u(f))).toStrictEqual([]);
+      });
+
+      // The limbs of `f + p` satisfy the Field equation and fit a Uint256.
+      it(`should reject the limbs of ${f} + p`, async () => {
+        await expectRejection(
+          uint256.verifyFromField(f, u(f + P)),
+          'Uint256: field limbs exceed modulus',
+        );
+      });
+
+      if (f + 1n < P) {
+        it(`should reject the limbs of ${f} + 1 for ${f}`, async () => {
+          await expectRejection(
+            uint256.verifyFromField(f, u(f + 1n)),
+            'Uint256: invalid field limbs',
+          );
+        });
+      }
+    }
+
+    it('should reject swapped limbs', async () => {
+      // 2^192 + 1 has the limbs { low: 1, high: 2^64 }.
+      await expectRejection(
+        uint256.verifyFromField((1n << 192n) + 1n, {
+          low: 1n << 64n,
+          high: 1n,
+        }),
+        'Uint256: invalid field limbs',
+      );
+    });
+  });
+
+  describe('verifyToBytes32', () => {
+    for (const n of BYTE_VALUES) {
+      it(`should accept the encoding of ${n}`, async () => {
+        expect(await uint256.verifyToBytes32(u(n), le(n))).toStrictEqual([]);
+      });
+
+      if (n < MAX256) {
+        it(`should reject the encoding of ${n} + 1 for ${n}`, async () => {
+          await expectRejection(
+            uint256.verifyToBytes32(u(n), le(n + 1n)),
+            'Uint256: invalid bytes',
+          );
+        });
+      }
+    }
+
+    it('should reject the halves swapped', async () => {
+      const n = (3n << 128n) + 5n;
+      const swapped = le((5n << 128n) + 3n);
+
+      await expectRejection(
+        uint256.verifyToBytes32(u(n), swapped),
+        'Uint256: invalid bytes',
+      );
     });
   });
 });
