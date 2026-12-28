@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/Ecdsa.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/signature/Secp256k1Ecdsa.compact)
 
 pragma language_version >= 0.28.0;
 
 /**
- * @module Ecdsa
+ * @module Secp256k1Ecdsa
  * @description The low-s rule for secp256k1 ECDSA signatures.
  *
  * `secp256k1EcdsaVerify` accepts both `(r, s)` and `(r, n - s)`, so every valid
@@ -13,8 +13,26 @@ pragma language_version >= 0.28.0;
  * This module is that constraint: reject `s > n / 2` and each signature has one
  * encoding, which is what replay sets, nullifiers, and signature-derived
  * identifiers rely on.
+ *
+ * @see https://www.secg.org/sec1-v2.pdf#page=52 SEC 1 v2.0 §4.1.4, Verifying Operation
+ * @see https://www.secg.org/sec1-v2.pdf#page=94 SEC 1 v2.0 §B.3.1, Commentary on the Elliptic Curve Digital Signature Algorithm, malleable signatures
+ * @see https://www.secg.org/sec2-v2.pdf#page=13 SEC 2 v2.0 §2.4.1, Recommended Parameters secp256k1, the order `n`
+ * @see https://github.com/bitcoin/bips/blob/master/bip-0146.mediawiki Lau and Wuille, BIP-146 Dealing with signature encoding malleability, LOW_S
+ * @see https://eips.ethereum.org/EIPS/eip-2 Buterin, EIP-2 Homestead Hard-fork Changes, Specification item 2
+ *
+ * @dev Bound. `n` is the group order of SEC 2 §2.4.1. `isLowS` checks
+ * `s <= n / 2`, with `n / 2` rounded down: the inclusive bound of BIP-146 and
+ * EIP-2, which rejects the SEC 1 §B.3.1 malleable twin `(r, n - s)` of every
+ * low-s signature. `isLowS` accepts `s = 0`, which SEC 1 §4.1.4 action 1 and
+ * BIP-146 exclude: `secp256k1EcdsaVerify` aborts on it, so `verifyLowS` never
+ * returns true for it.
+ *
+ * @dev Verification. `secp256k1EcdsaVerify` runs SEC 1 §4.1.4 and departs from
+ * it in one way: where §4.1.4 outputs "invalid" for `s = 0` (action 1) or an
+ * identity recomputed point (action 5), it aborts. It also aborts on an
+ * identity `pk`.
  */
-module Ecdsa {
+module Secp256k1Ecdsa {
   import CompactStandardLibrary;
 
   /**
@@ -37,6 +55,10 @@ module Ecdsa {
    * comparison at the most significant byte where `s` and `n / 2` differ. All
    * pairs equal leaves the seed untouched, which is what makes the comparison
    * inclusive.
+   *
+   * Requirements:
+   *
+   * - The caller folds the pairs least significant first, seeded with `true`.
    *
    * @param {Boolean} isLow - Result from the less significant bytes.
    * @param {Uint<8>} sByte - Byte of `s`.
@@ -82,31 +104,38 @@ module Ecdsa {
    * @returns {[]} Empty tuple.
    */
   export pure circuit assertLowS(sig: Secp256k1EcdsaSignature): [] {
-    assert(isLowS(sig.s), "Ecdsa: high-s signature");
+    assert(isLowS(sig.s), "Secp256k1Ecdsa: high-s signature");
   }
 
   /**
    * @description Verifies `sig` over `msgHash` under `pk`, accepting only the
    * low-s encoding. Reports the result instead of asserting, so a caller can
-   * fold it into a count or a threshold. The one exception is the identity
-   * point as `pk`: since toolchain 0.35.0 the standard library's
-   * `secp256k1EcdsaVerify` fails the circuit on it instead of returning false.
+   * fold it into a count or a threshold. It aborts instead of returning false
+   * when a requirement fails.
+   *
+   * @notice The result constrains nothing unless the caller asserts it or
+   * folds it into a check.
    *
    * @constraints k=16, rows=50859
+   *
+   * Requirements:
+   *
+   * - `sig.s` must not be zero.
+   * - `pk` must not be the identity point.
+   * - `u1 * G + u2 * pk` must not be the identity point, where `u1 = z / s`,
+   *   `u2 = r / s` and `z` is `msgHash` as a scalar.
    *
    * @param {Bytes<32>} msgHash - The digest that was signed.
    * @param {Secp256k1EcdsaSignature} sig - The signature over `msgHash`.
    * @param {Secp256k1Point} pk - The signer's public key.
    * @returns {Boolean} True if the signature is valid and canonical.
    */
-  export pure circuit secp256k1EcdsaVerifyLowS(
+  export pure circuit verifyLowS(
     msgHash: Bytes<32>,
     sig: Secp256k1EcdsaSignature,
     pk: Secp256k1Point
   ): Boolean {
-    // TODO: inline into the return once a guarded stdlib verify compiles.
-    // Short-circuiting `&&` puts it behind a guard, which trips an internal
-    // error in the compiler's missing-guard-workarounds pass.
+    // TODO: inline once a guarded verify proves on every input where the runtime returns false.
     const verified = secp256k1EcdsaVerify(msgHash, sig, pk);
     return isLowS(sig.s) && verified;
   }
