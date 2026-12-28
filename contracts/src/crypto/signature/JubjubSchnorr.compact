@@ -113,8 +113,11 @@ pragma language_version >= 0.28.0;
  *   guessed message.
  *
  * @notice Signer:
- * - Key: `sk` uniform in `[1, r_J)`, `pk = sk * G`. `G` is not the base
- *   point of every Jubjub library.
+ * - Key: `sk` uniform in `[1, r_J)`, `pk = sk * G`. `G = (x, y)` is not the
+ *   base point of every Jubjub library:
+ *   - `x = 0x3ea5c4673a121ca35ed37ee3b172f5ee04315c657fbe375f512dfea318d56fe5`
+ *   - `y = 0x57137b83ea6edb4f78f7d30d3f616cb3b9aa6e8e40808413c10cea38d50c55cb`
+ * - `r_J = 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7`
  * - Signing: draw `k` in `[1, r_J)` and set `R = k * G`. Hash with
  *   `grindNonce = 0, 1, ...` and stop at the first `c < r_J` (about 18
  *   attempts on average). Then `s = (k + c * sk) mod r_J`.
