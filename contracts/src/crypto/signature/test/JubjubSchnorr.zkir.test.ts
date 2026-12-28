@@ -142,13 +142,17 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
         .filter((name) => name !== response);
       const keyIndex = signed.indexOf(String(keyInput));
       const [grindNonce, ...message] = signed.slice(keyIndex + 2);
+      const nonceCoordinates = circuit.coordinates(noncePointInput);
+      const keyCoordinates = circuit.coordinates(keyInput);
 
       expect(digest?.op).toBe('persistent_hash');
       expect(message).toHaveLength(messageInputs);
+      expect(nonceCoordinates).toHaveLength(2);
+      expect(keyCoordinates).toHaveLength(2);
       expect(circuit.hashed(digest)).toStrictEqual([
         ...signed.slice(0, keyIndex),
-        ...circuit.coordinates(noncePointInput),
-        ...circuit.coordinates(keyInput),
+        ...nonceCoordinates,
+        ...keyCoordinates,
         ...message,
         grindNonce,
       ]);
