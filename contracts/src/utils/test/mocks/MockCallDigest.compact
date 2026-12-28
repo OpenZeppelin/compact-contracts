@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Exposes the CallDigest module's circuits so they can be driven from
+// off-chain tests. DO NOT deploy or use this contract in any production
+// application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../CallDigest" prefix CallDigest_;
+
+// A nonce that carries a deadline and a generation beside the single-use
+// value, and the arguments as a struct.
+struct ExpiringNonce {
+  value: Bytes<32>;
+  deadline: Uint<64>;
+  generation: Uint<64>;
+}
+
+struct Withdrawal {
+  to: Bytes<32>;
+  amount: Uint<128>;
+}
+
+// Exported circuits cannot be generic: one wrapper per pair of types.
+// `digest` and `digestForThisContract` fix a counter nonce, `Uint<64>`, and
+// a tuple of arguments of different widths.
+
+export pure circuit digest(
+                      operation: Bytes<32>,
+                      salt: Bytes<32>,
+                      nonce: Uint<64>,
+                      args: [Bytes<32>, Uint<128>]
+                      ): Bytes<32> {
+  return CallDigest_digest<Uint<64>, [Bytes<32>, Uint<128>]>(
+           operation, salt, nonce, args
+         );
+}
+
+export circuit digestForThisContract(
+                 operation: Bytes<32>,
+                 nonce: Uint<64>,
+                 args: [Bytes<32>, Uint<128>]
+                 ): Bytes<32> {
+  return CallDigest_digestForThisContract<Uint<64>, [Bytes<32>, Uint<128>]>(
+           operation, nonce, args
+         );
+}
+
+export pure circuit digestOfStructs(
+                      operation: Bytes<32>,
+                      salt: Bytes<32>,
+                      nonce: ExpiringNonce,
+                      args: Withdrawal
+                      ): Bytes<32> {
+  return CallDigest_digest<ExpiringNonce, Withdrawal>(
+           operation, salt, nonce, args
+         );
+}

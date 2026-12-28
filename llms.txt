@@ -29,7 +29,7 @@ describes the layout of each module directory.
 - [multisig](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/multisig): signer registry, threshold approvals, proposals, treasuries, forwarders, presets
 - [security](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/security): initialization, pausing, allowlists and blocklists
 - [token](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/token): transparent, confidential and native shielded tokens, extensions, presets
-- [utils](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/utils): shared helpers and EVM ABI word encoding
+- [utils](https://github.com/OpenZeppelin/compact-contracts/tree/main/contracts/src/utils): shared helpers, EVM ABI word encoding and the digest a signer approves for a call
 
 ## Examples and API reference
 
