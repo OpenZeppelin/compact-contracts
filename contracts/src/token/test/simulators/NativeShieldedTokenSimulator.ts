@@ -6,7 +6,6 @@ import {
   ledger,
   type Maybe,
   Contract as MockNativeShieldedToken,
-  type QualifiedShieldedCoinInfo,
   type ShieldedCoinInfo,
   type ZswapCoinPublicKey,
 } from '../../../../artifacts/token/test/mocks/MockNativeShieldedToken/contract/index.js';
@@ -125,18 +124,6 @@ export class NativeShieldedTokenSimulator extends NativeShieldedTokenSimulatorBa
   }
 
   /**
-   * @description Mints `amount` to the contract itself, claimed in the same
-   * call.
-   * @returns The newly created coin's info (nonce, color, value).
-   */
-  public _mintToSelf(
-    amount: bigint,
-    nonce: Uint8Array,
-  ): Promise<ShieldedCoinInfo> {
-    return this.circuits.impure._mintToSelf(amount, nonce);
-  }
-
-  /**
    * @description Burns `amount` from a same-tx `coin`, routing change to
    * `refundTo`.
    * @returns The refund coin created for `refundTo`, or `none` on a full burn.
@@ -149,23 +136,17 @@ export class NativeShieldedTokenSimulator extends NativeShieldedTokenSimulatorBa
     return this.circuits.impure._burn(coin, amount, refundTo);
   }
 
-  /**
-   * @description Burns `amount` from a contract-held `coin` (Merkle spend).
-   * @returns The change coin retained by the contract, or `none` on a full burn.
-   */
-  public _burnFromSelf(
-    coin: QualifiedShieldedCoinInfo,
-    amount: bigint,
-  ): Promise<Maybe<ShieldedCoinInfo>> {
-    return this.circuits.impure._burnFromSelf(coin, amount);
-  }
-
   ///
-  /// State reads
+  /// State reads and guards
   ///
 
   /** @description Whether the token module has been initialized. */
   public isInitialized(): Promise<boolean> {
     return this.circuits.impure.isInitialized();
+  }
+
+  /** @description Reverts unless the token module has been initialized. */
+  public assertInitialized(): Promise<[]> {
+    return this.circuits.impure.assertInitialized();
   }
 }

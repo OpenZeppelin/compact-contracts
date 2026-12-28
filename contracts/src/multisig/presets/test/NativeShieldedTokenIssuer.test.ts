@@ -1408,7 +1408,7 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('NativeShieldedToken: wrong token');
+        ).rejects.toThrow('NativeShieldedTokenCustody: wrong token');
       });
 
       it('should reject insufficient coin value', async () => {
@@ -1421,7 +1421,9 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+        ).rejects.toThrow(
+          'NativeShieldedTokenCustody: insufficient coin value',
+        );
       });
 
       it('should reject when amount exceeds value by 1', async () => {
@@ -1434,7 +1436,9 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+        ).rejects.toThrow(
+          'NativeShieldedTokenCustody: insufficient coin value',
+        );
       });
 
       it('checks an amount above Uint<64> against the coin value', async () => {
@@ -1447,7 +1451,9 @@ describe('NativeShieldedTokenIssuer', () => {
             [S1.publicKey, S2.publicKey],
             [sign(S1, digest), sign(S2, digest)],
           ),
-        ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+        ).rejects.toThrow(
+          'NativeShieldedTokenCustody: insufficient coin value',
+        );
       });
     });
 

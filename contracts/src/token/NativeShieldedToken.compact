@@ -20,9 +20,9 @@ pragma language_version >= 0.28.0;
  * share one set of core state (a single init flag and one name/symbol/decimals).
  * Pick one flavor per contract.
  *
- * @notice Recipients must be coin public keys: contract-addressed recipients
- * are not supported at this layer. For a coin the contract holds itself, use
- * `_mintToSelf`, which mints to `kernel.self()` and claims it in the same call.
+ * @notice Recipients must be coin public keys: this module never pays a
+ * contract address, so a contract built on it holds none of its own coins. To
+ * hold them, compose the optional `NativeShieldedTokenCustody` extension.
  *
  * @notice This module exposes composable building blocks for minting and
  * burning native shielded coins. It does NOT include access control: consuming
@@ -38,8 +38,7 @@ pragma language_version >= 0.28.0;
  * (ERC-20) convention (contract-wide `name`, `symbol`, `decimals`, fixed at
  * construction). Mint amounts are `Uint<64>`, burn amounts `Uint<128>` — an
  * asymmetry imposed by the protocol primitives, not a module choice. The
- * mint/burn mechanics and the `_burn` vs `_burnFromSelf` spend paths live in
- * `NativeShieldedTokenCore`.
+ * mint/burn mechanics live in `NativeShieldedTokenCore`.
  *
  * @notice With a secret, cryptographically random `_mint` nonce the mint is
  * recipient-private; the caller is responsible for nonce uniqueness (a reused
@@ -119,6 +118,23 @@ module NativeShieldedToken {
   }
 
   /**
+   * @description Asserts that the contract has been initialized, throwing an
+   * error if not. An extension that cannot read this module's initialization
+   * flag relies on its consumer calling this first.
+   *
+   * @constraints k=6, rows=35
+   *
+   * Requirements:
+   *
+   * - Contract must be initialized.
+   *
+   * @return {[]} - Empty tuple.
+   */
+  export circuit assertInitialized(): [] {
+    Core_assertInitialized();
+  }
+
+  /**
    * @description Returns the token name.
    *
    * @constraints k=6, rows=45
@@ -194,7 +210,7 @@ module NativeShieldedToken {
    * recipient; callers SHOULD deliver it out of band. Wallets cannot detect
    * contract-minted coins by scanning the chain.
    *
-   * @constraints k=14, rows=9787
+   * @constraints k=14, rows=9775
    *
    * Requirements:
    *
@@ -212,53 +228,7 @@ module NativeShieldedToken {
                    amount: Uint<64>,
                    nonce: Bytes<32>
                    ): ShieldedCoinInfo {
-    return Core__mint(
-      _domain,
-      left<ZswapCoinPublicKey, ContractAddress>(recipient),
-      amount,
-      nonce
-    );
-  }
-
-  /**
-   * @description Mints `amount` to this contract itself, claiming the coin in
-   * the same call. Forwards to `NativeShieldedTokenCore._mint` with
-   * `right(kernel.self())`.
-   *
-   * @dev Nonce uniqueness is the caller's responsibility, as in `_mint`. Spend
-   * the coin later with `_burnFromSelf`, once it carries an `mt_index`.
-   *
-   * @notice The consumer SHOULD persist the returned coin info in its own
-   * ledger state: it is the contract's holding and is not otherwise
-   * recoverable. The coin is already claimed as a receive by the mint, so a
-   * custody module must record it without calling `receiveShielded` on it
-   * again (see the recipient-arm note in `NativeShieldedTokenCore`).
-   * `ShieldedTreasury._deposit` claims on the way in and is not that path;
-   * a record-only circuit is tracked in compact-contracts#1112. Until a
-   * custody module is composed, the only spend of a contract-held coin is
-   * `_burnFromSelf`.
-   *
-   * @constraints k=14, rows=9750
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   *
-   * @param {Uint<64>} amount - Quantity to mint. Capped at `Uint<64>` by the protocol.
-   * @param {Bytes<32>} nonce - Caller-supplied nonce. Must be unique for this
-   * contract's color.
-   * @return {ShieldedCoinInfo} - The newly created coin's info (nonce, color, value).
-   */
-  export circuit _mintToSelf(
-                   amount: Uint<64>,
-                   nonce: Bytes<32>
-                   ): ShieldedCoinInfo {
-    return Core__mint(
-      _domain,
-      right<ZswapCoinPublicKey, ContractAddress>(kernel.self()),
-      amount,
-      nonce
-    );
+    return Core__mint(_domain, recipient, amount, nonce);
   }
 
   /**
@@ -273,7 +243,7 @@ module NativeShieldedToken {
    * @dev The coin is received by the contract and spent in the same
    * transaction, so the spend goes through `sendImmediateShielded` (the
    * transient path). For coins the contract already holds, use
-   * `_burnFromSelf` instead.
+   * `NativeShieldedTokenCustody._burnFromSelf` instead.
    *
    * @notice The returned refund coin info is the only copy available to
    * `refundTo`; callers SHOULD deliver it out of band. Wallets cannot detect
@@ -301,42 +271,6 @@ module NativeShieldedToken {
                    amount: Uint<128>,
                    refundTo: ZswapCoinPublicKey
                    ): Maybe<ShieldedCoinInfo> {
-    return Core__burn(
-      _domain,
-      coin,
-      amount,
-      left<ZswapCoinPublicKey, ContractAddress>(refundTo)
-    );
-  }
-
-  /**
-   * @description Burns `amount` from `coin`, a coin this contract already
-   * holds (a Merkle-tree entry with a valid `mt_index`). Any change is
-   * auto-received by the contract and returned.
-   *
-   * @dev The consumer SHOULD persist the returned change coin info in its own
-   * ledger state: the change replaces `coin` as the contract's holding, and
-   * its info is not otherwise recoverable. Like a `_mintToSelf` coin, the
-   * change is already claimed as a receive, so a custody module must record
-   * it without a second `receiveShielded`.
-   *
-   * @constraints k=15, rows=21519
-   *
-   * Requirements:
-   *
-   * - Contract is initialized.
-   * - `coin.color` is this contract's token color.
-   * - `amount` is less than or equal to `coin.value`.
-   *
-   * @param {QualifiedShieldedCoinInfo} coin - The contract-held coin to burn from.
-   * @param {Uint<128>} amount - Value to destroy. Must be <= `coin.value`.
-   * @return {Maybe<ShieldedCoinInfo>} - The change coin retained by the
-   * contract, or `none` if the coin was burned in full.
-   */
-  export circuit _burnFromSelf(
-                   coin: QualifiedShieldedCoinInfo,
-                   amount: Uint<128>
-                   ): Maybe<ShieldedCoinInfo> {
-    return Core__burnFromSelf(_domain, coin, amount);
+    return Core__burn(_domain, coin, amount, refundTo);
   }
 }

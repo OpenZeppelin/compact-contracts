@@ -12,7 +12,7 @@ import CompactStandardLibrary;
 import "../../NativeShieldedTokenCore" prefix NativeShieldedTokenCore_;
 
 export { ZswapCoinPublicKey, ContractAddress, Either, Maybe };
-export { ShieldedCoinInfo, QualifiedShieldedCoinInfo };
+export { ShieldedCoinInfo };
 
 // Surface the core ledger state unprefixed so tests can read it via
 // `getPublicState()` and assert the metadata getters return it verbatim.
@@ -22,8 +22,8 @@ export { _name, _symbol, _decimals, _isInitialized };
 // Unit mock for the bare NativeShieldedTokenCore module in isolation: the
 // domain-parameterized base shared by the single-token and family flavors, with
 // no wrapper, no supply accounting, and no derived-nonce extension. It also
-// surfaces the raw init assertions (`assertInitialized` / `assertNotInitialized`)
-// that the flavor wrappers do not expose, so the base guards are pinned directly.
+// surfaces the raw init assertions (`assertInitialized` / `assertNotInitialized`),
+// so the base guards are pinned directly.
 
 /**
  * @description `init` is a test-only flag. When true, the constructor
@@ -73,7 +73,7 @@ export circuit tokenColor(domain: Bytes<32>): Bytes<32> {
 
 export circuit _mint(
   domain: Bytes<32>,
-  recipient: Either<ZswapCoinPublicKey, ContractAddress>,
+  recipient: ZswapCoinPublicKey,
   amount: Uint<64>,
   nonce: Bytes<32>
 ): ShieldedCoinInfo {
@@ -84,15 +84,7 @@ export circuit _burn(
   domain: Bytes<32>,
   coin: ShieldedCoinInfo,
   amount: Uint<128>,
-  refundTo: Either<ZswapCoinPublicKey, ContractAddress>
+  refundTo: ZswapCoinPublicKey
 ): Maybe<ShieldedCoinInfo> {
   return NativeShieldedTokenCore__burn(domain, coin, amount, refundTo);
-}
-
-export circuit _burnFromSelf(
-  domain: Bytes<32>,
-  coin: QualifiedShieldedCoinInfo,
-  amount: Uint<128>
-): Maybe<ShieldedCoinInfo> {
-  return NativeShieldedTokenCore__burnFromSelf(domain, coin, amount);
 }
