@@ -36,18 +36,18 @@ import {
 
 const ARTIFACT = 'crypto/signature/test/mocks/MockJubjubSchnorr';
 
-/** Each verifying circuit and the number of inputs its message takes. */
+/** Each verifying circuit and the number of inputs its domain and message take. */
 const VERIFY_CIRCUITS = [
-  ['verifyOfBytes32', 2],
-  ['verifyWithBytes21Domain', 2],
-  ['verifyWithAddressDomain', 2],
-  ['verifyWithNoDomain', 2],
-  ['verifyOfDigestAndNonceWithAddressDomain', 3],
-  ['verifyOfEncodingSample', 18],
+  ['verifyOfBytes32', 2, 2],
+  ['verifyWithBytes21Domain', 1, 2],
+  ['verifyWithAddressDomain', 4, 2],
+  ['verifyWithNoDomain', 0, 2],
+  ['verifyOfDigestAndNonceWithAddressDomain', 4, 3],
+  ['verifyOfEncodingSample', 2, 18],
 ] as const;
 
 describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
-  describe.each(VERIFY_CIRCUITS)('%s', (circuitName, messageInputs) => {
+  describe.each(VERIFY_CIRCUITS)('%s', (name, domainInputs, messageInputs) => {
     let circuit: Circuit;
     let equations: Equation[];
     let equation: Equation | undefined;
@@ -55,7 +55,7 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
     let noncePointInput: string | undefined;
 
     beforeAll(() => {
-      circuit = readCircuit(ARTIFACT, circuitName);
+      circuit = readCircuit(ARTIFACT, name);
       equations = circuit.equations();
       [equation] = equations;
       // `verify(domain, pk, signature, message)` declares pk before signature.r.
@@ -141,16 +141,18 @@ describe.skipIf(isLiveBackend())('JubjubSchnorr ZKIR', () => {
         .map(({ name }) => name)
         .filter((name) => name !== response);
       const keyIndex = signed.indexOf(String(keyInput));
+      const domain = signed.slice(0, keyIndex);
       const [grindNonce, ...message] = signed.slice(keyIndex + 2);
       const nonceCoordinates = circuit.coordinates(noncePointInput);
       const keyCoordinates = circuit.coordinates(keyInput);
 
       expect(digest?.op).toBe('persistent_hash');
+      expect(domain).toHaveLength(domainInputs);
       expect(message).toHaveLength(messageInputs);
       expect(nonceCoordinates).toHaveLength(2);
       expect(keyCoordinates).toHaveLength(2);
       expect(circuit.hashed(digest)).toStrictEqual([
-        ...signed.slice(0, keyIndex),
+        ...domain,
         ...nonceCoordinates,
         ...keyCoordinates,
         ...message,
