@@ -113,15 +113,19 @@ pragma language_version >= 0.28.0;
  *   guessed message.
  *
  * @notice Signer:
- * - Key: `sk` uniform in `[1, r_J)`, `pk = sk * G`. `G` is not the base
- *   point of every Jubjub library.
+ * - Key: `sk` uniform in `[1, r_J)`, `pk = sk * G`. `G = (x, y)` is not the
+ *   base point of every Jubjub library:
+ *   - `x = 0x3ea5c4673a121ca35ed37ee3b172f5ee04315c657fbe375f512dfea318d56fe5`
+ *   - `y = 0x57137b83ea6edb4f78f7d30d3f616cb3b9aa6e8e40808413c10cea38d50c55cb`
+ * - `r_J = 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7`
  * - Signing: draw `k` in `[1, r_J)` and set `R = k * G`. Hash with
  *   `grindNonce = 0, 1, ...` and stop at the first `c < r_J` (about 18
  *   attempts on average). Then `s = (k + c * sk) mod r_J`.
- * - `k` must be fresh, secret and unbiased for every signature, and the
- *   signer must release one `s` per `R`: two responses for one `k` reveal
- *   `sk`. Signing must run in constant time, and `sk` must sign for this
- *   scheme only. The circuit checks none of this.
+ * - `k` must be fresh, secret and unbiased for every signature: MIP-0013
+ *   §5.3 recommends deriving it as RFC 6979 does, hedged with randomness.
+ *   The signer must release one `s` per `R`: two responses for one `k`
+ *   reveal `sk`. Signing must run in constant time, and `sk` must sign for
+ *   this scheme only. The circuit checks none of this.
  * - Any `grindNonce` with `c < r_J` that the signer signed over verifies,
  *   the first or a later one.
  * - Encoding of each preimage element, concatenated with no framing:
@@ -145,7 +149,7 @@ pragma language_version >= 0.28.0;
  * @dev Standard library verifier:
  * `jubjubSchnorrVerify` is a different scheme with a transient-hash
  * challenge. It returns a `Boolean` that constrains nothing unless the caller
- * asserts it, and it reduces the challenge and the response.
+ * asserts it, and it reduces the challenge.
  */
 module JubjubSchnorr {
   import CompactStandardLibrary;
@@ -174,10 +178,10 @@ module JubjubSchnorr {
    * signature.r, pk, message, signature.grindNonce)`.
    *
    * @constraints depends on D and M:
-   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=11248
-   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=11198
+   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=10594
+   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=10544
    * - `D = { tag: Bytes<32>, contractAddress: ContractAddress }`,
-   *   `M = Bytes<32>`: k=14, rows=11354
+   *   `M = Bytes<32>`: k=14, rows=10700
    *
    * Requirements:
    *
@@ -298,7 +302,7 @@ module JubjubSchnorr {
    *
    * @notice It does not show that anyone holds the secret key of `pk`.
    *
-   * @constraints k=10, rows=775
+   * @constraints k=7, rows=96
    *
    * Requirements:
    *
@@ -313,8 +317,11 @@ module JubjubSchnorr {
     // This order keeps every message reachable: an identity alias such as
     // `(2, 1)` fails the small-order check before the encoding check.
     assert(pk != default<JubjubPoint>, "JubjubSchnorr: identity public key");
-    assert(ecMul(pk, 8 as JubjubScalar) != default<JubjubPoint>,
-           "JubjubSchnorr: small-order public key");
+    // `[8]pk` by doubling takes fewer rows than an `ecMul` by 8.
+    const doubledKey = ecAdd(pk, pk);
+    const quadrupledKey = ecAdd(doubledKey, doubledKey);
+    const octupledKey = ecAdd(quadrupledKey, quadrupledKey);
+    assert(octupledKey != default<JubjubPoint>, "JubjubSchnorr: small-order public key");
     assert(ecAdd(pk, default<JubjubPoint>) == pk, "JubjubSchnorr: non-canonical public key");
   }
 }

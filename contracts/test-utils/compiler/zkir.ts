@@ -138,17 +138,20 @@ export class Circuit {
     );
   }
 
-  /** Whether `[8]point != O` is asserted. */
+  /** Every `add(point, point)`. */
+  private doublingsOf(point: unknown): ZkirInstruction[] {
+    const operand = this.resolve(point);
+    return this.withOp('add').filter(
+      ({ a, b }) => this.resolve(a) === operand && this.resolve(b) === operand,
+    );
+  }
+
+  /** Whether `[8]point != O` is asserted, with `[8]point` as three doublings. */
   assertsNotSmallOrder(point: unknown): boolean {
-    return this.withOp('ec_mul').some((product) => {
-      const cofactor = this.producerOf(product.scalar);
-      return (
-        this.resolve(product.a) === this.resolve(point) &&
-        cofactor?.op === 'jubjub_scalar_from_native' &&
-        numeric(this.resolve(cofactor.native)) === 8n &&
-        this.assertsNotIdentity(product.output)
-      );
-    });
+    return this.doublingsOf(point)
+      .flatMap(({ output }) => this.doublingsOf(output))
+      .flatMap(({ output }) => this.doublingsOf(output))
+      .some(({ output }) => this.assertsNotIdentity(output));
   }
 
   /** Whether `point + O == point` is asserted, either operand order. */
