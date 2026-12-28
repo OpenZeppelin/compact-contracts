@@ -145,7 +145,7 @@ pragma language_version >= 0.28.0;
  * @dev Standard library verifier:
  * `jubjubSchnorrVerify` is a different scheme with a transient-hash
  * challenge. It returns a `Boolean` that constrains nothing unless the caller
- * asserts it, and it reduces the challenge and the response.
+ * asserts it, and it reduces the challenge.
  */
 module JubjubSchnorr {
   import CompactStandardLibrary;
