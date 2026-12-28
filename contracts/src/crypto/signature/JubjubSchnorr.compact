@@ -178,10 +178,10 @@ module JubjubSchnorr {
    * signature.r, pk, message, signature.grindNonce)`.
    *
    * @constraints depends on D and M:
-   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=11248
-   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=11198
+   * - `D = Bytes<32>`, `M = Bytes<32>`: k=14, rows=10594
+   * - `D = Bytes<21>`, `M = Bytes<32>`: k=14, rows=10544
    * - `D = { tag: Bytes<32>, contractAddress: ContractAddress }`,
-   *   `M = Bytes<32>`: k=14, rows=11354
+   *   `M = Bytes<32>`: k=14, rows=10700
    *
    * Requirements:
    *
@@ -302,7 +302,7 @@ module JubjubSchnorr {
    *
    * @notice It does not show that anyone holds the secret key of `pk`.
    *
-   * @constraints k=10, rows=775
+   * @constraints k=7, rows=96
    *
    * Requirements:
    *
@@ -317,8 +317,11 @@ module JubjubSchnorr {
     // This order keeps every message reachable: an identity alias such as
     // `(2, 1)` fails the small-order check before the encoding check.
     assert(pk != default<JubjubPoint>, "JubjubSchnorr: identity public key");
-    assert(ecMul(pk, 8 as JubjubScalar) != default<JubjubPoint>,
-           "JubjubSchnorr: small-order public key");
+    // `[8]pk` by doubling takes fewer rows than an `ecMul` by 8.
+    const doubledKey = ecAdd(pk, pk);
+    const quadrupledKey = ecAdd(doubledKey, doubledKey);
+    const octupledKey = ecAdd(quadrupledKey, quadrupledKey);
+    assert(octupledKey != default<JubjubPoint>, "JubjubSchnorr: small-order public key");
     assert(ecAdd(pk, default<JubjubPoint>) == pk, "JubjubSchnorr: non-canonical public key");
   }
 }
