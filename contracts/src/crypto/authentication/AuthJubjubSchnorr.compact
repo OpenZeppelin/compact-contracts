@@ -203,7 +203,7 @@ module AuthJubjubSchnorr {
    * in.
    *
    * @constraints depends on M:
-   * - `M = Bytes<32>`: k=15, rows=17207
+   * - `M = Bytes<32>`: k=15, rows=16555
    *
    * @warning Shared salt:
    * Two contracts with the same salt give one key the same account on both,
@@ -287,7 +287,7 @@ module AuthJubjubSchnorr {
    * argument.
    *
    * @constraints depends on M:
-   * - `M = Bytes<32>`: k=15, rows=17131
+   * - `M = Bytes<32>`: k=15, rows=16479
    *
    * @warning Not for constructor-named accounts:
    * The address does not exist while the deploy transaction is built, so no
@@ -347,7 +347,7 @@ module AuthJubjubSchnorr {
    * account `authenticate` returns for `pk` under `salt`. Pure, so a wallet
    * or a deploy script computes it off-chain with no proof.
    *
-   * @constraints k=13, rows=6784
+   * @constraints k=13, rows=6130
    *
    * @warning Not an authenticator:
    * `pk` is public, so a `Caller` built from this value authenticates anyone
