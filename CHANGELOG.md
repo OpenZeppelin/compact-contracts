@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `math/Uint64`: every circuit is pure and the module declares no witness. `divRem`, `div`, `rem` and `sqrt` compute their result in-circuit; `verifyDivRem`, `verifyDiv` and `verifySqrt` take the result as an argument and check it (`Uint64: division by zero`, `Uint64: invalid remainder`, `Uint64: invalid quotient`, `Uint64: sqrt overestimate`, `Uint64: sqrt underestimate`); `min` and `max` select an operand. (#1313)
+- Add `math/Uint128`: every circuit is pure and the module declares no witness. `toLimbs`, `mul`, `divRem`, `div`, `rem` and `sqrt` compute their result in-circuit, `mul` returning the full product as a `Uint256`, the two-limb type declared here and re-exported by `math/Uint256`; `verifyLimbs`, `verifyMul`, `verifyDivRem`, `verifyDiv` and `verifySqrt` take the result as an argument and check it (`Uint128: invalid limbs`, `Uint128: invalid product`, `Uint128: division by zero`, `Uint128: invalid remainder`, `Uint128: invalid quotient`, `Uint128: sqrt overestimate`, `Uint128: sqrt underestimate`); `mulChecked` multiplies and fails on overflow (`Uint128: multiplication overflow`, or the compiler's cast error when one factor is below `2^64`); `min` and `max` select an operand. (#1314)
+- Add arithmetic to `math/Uint256`, which held only `toBytes32`: `fromUint128`, `isZero`, `eq`, `lt`, `lte`, `gt`, `gte`, `min` and `max`; checked `add`, `sub` and `mulChecked` (`Uint256: addition overflow`, `Uint256: subtraction underflow`, `Uint256: multiplication overflow`); `verifyMulChecked`, `verifyDivRem` and `verifySqrt` take the result as an argument and check it (`Uint256: invalid product`, `Uint256: division by zero`, `Uint256: invalid remainder`, `Uint256: invalid quotient`, `Uint256: sqrt overestimate`, `Uint256: sqrt underestimate`, or `Uint128: invalid product` when the full product of two limbs is wrong). Every circuit is pure and the module declares no witness. Division and square root have no in-circuit form at this width. `toField` converts to `Field` (`Uint256: value exceeds field modulus`), `fromField` and `verifyFromField` convert from it (`Uint256: field limbs exceed modulus`, `Uint256: invalid field limbs`), and `verifyToBytes32` checks a `toBytes32` encoding for about half its rows (`Uint256: invalid bytes`). (#1323)
 - Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 - Add `crypto/signature/JubjubSchnorr`: `verify<D, M>(domain, pk, signature, message)` aborts unless `signature` is a Schnorr signature over Jubjub under the challenge `persistentHash([domain, R, pk, message, grindNonce])`, which the module derives. `validatePublicKey(pk)` runs the key checks alone, and `challenge<D, M>` returns the digest a signer grinds below the subgroup order. (#1394)
@@ -20,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
 
+### Changed
+
+- `math/Uint256` re-exports its `Uint256` type from `math/Uint128`, which declares it as the result of the full product, so the two modules share one type. A consumer imports it from either module as before. (#1314)
+
 ### Removed
 
 - The archived `ShieldedToken` module, its tests and the `compile:archive` script. It no longer compiled on Compact 0.36.0 (#1360)
@@ -28,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
+- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 
