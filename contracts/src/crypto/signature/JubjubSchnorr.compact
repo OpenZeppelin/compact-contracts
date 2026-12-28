@@ -121,10 +121,11 @@ pragma language_version >= 0.28.0;
  * - Signing: draw `k` in `[1, r_J)` and set `R = k * G`. Hash with
  *   `grindNonce = 0, 1, ...` and stop at the first `c < r_J` (about 18
  *   attempts on average). Then `s = (k + c * sk) mod r_J`.
- * - `k` must be fresh, secret and unbiased for every signature, and the
- *   signer must release one `s` per `R`: two responses for one `k` reveal
- *   `sk`. Signing must run in constant time, and `sk` must sign for this
- *   scheme only. The circuit checks none of this.
+ * - `k` must be fresh, secret and unbiased for every signature: MIP-0013
+ *   §5.3 recommends deriving it as RFC 6979 does, hedged with randomness.
+ *   The signer must release one `s` per `R`: two responses for one `k`
+ *   reveal `sk`. Signing must run in constant time, and `sk` must sign for
+ *   this scheme only. The circuit checks none of this.
  * - Any `grindNonce` with `c < r_J` that the signer signed over verifies,
  *   the first or a later one.
  * - Encoding of each preimage element, concatenated with no framing:
