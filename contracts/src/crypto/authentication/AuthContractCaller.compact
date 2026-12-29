@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/authentication/AuthContractCaller.compact)
+
+pragma language_version >= 0.30.0;
+
+/**
+ * @module AuthContractCaller
+ * @description Authenticates a calling contract by its address. The account
+ * is a contract address, which the runtime supplies: there is no secret, no
+ * salt and nothing to derive off-chain.
+ *
+ * The composing contract exports one entry point per kind of caller:
+ *
+ * ```compact
+ * witness wit_SecretKey(): Bytes<32>;
+ *
+ * export circuit setFee(fee: Uint<64>): [] {
+ *   const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+ *   Ownable_assertOnlyOwner(caller);
+ *   _fee = disclose(fee);
+ * }
+ *
+ * export circuit setFeeAsContract(fee: Uint<64>): [] {
+ *   Ownable_assertOnlyOwner(AuthContractCaller_authenticate());
+ *   _fee = disclose(fee);
+ * }
+ * ```
+ *
+ * @warning One entry point, one kind of caller:
+ * `authenticate` fails for every caller that is not a contract, so a circuit
+ * that calls it serves contracts only. Read no caller in an entry point for
+ * keys, not even to choose between two authenticators: a call that reads the
+ * caller is valid only under the caller it was built with.
+ *
+ * @warning The immediate caller only:
+ * The account is the contract that made this call, not the user or contract
+ * that called it. An owner contract is as strong as its own entry points:
+ * whoever can make it call holds its authority.
+ *
+ * @warning The contract-facing signature is permanent:
+ * A calling contract compiles in the name, the parameter types and the return
+ * type of the entry point. Changing any of them breaks every deployed caller
+ * that declares it.
+ *
+ * @notice Entry points for contracts:
+ * - Invoke no witness in them: the user behind the call may not hold it.
+ * - Take no secret in them: it passes for whoever supplies it, through any
+ *   contract.
+ *
+ * @notice Privacy:
+ * The address of the calling contract is public.
+ */
+module AuthContractCaller {
+  import CompactStandardLibrary;
+
+  import { Caller } from "../../identifier/Identifier";
+
+  /**
+   * @description Returns the calling contract as a `Caller`. The account is
+   * canonical: the `left` arm is zero.
+   *
+   * @constraints k=8, rows=130
+   *
+   * Requirements:
+   *
+   * - The immediate caller is a contract.
+   * - Its address is not zero.
+   *
+   * @return {Caller} - The calling contract.
+   */
+  export circuit authenticate(): Caller {
+    const caller = kernel.caller();
+    // `is_some` stays: the payload of an absent caller is unspecified.
+    assert(
+      caller.is_some && caller.value.is_left,
+      "AuthContractCaller: caller is not a contract"
+    );
+    assert(caller.value.left != default<ContractAddress>, "AuthContractCaller: zero caller");
+    return Caller { identifier: right<Bytes<32>, ContractAddress>(caller.value.left) };
+  }
+}

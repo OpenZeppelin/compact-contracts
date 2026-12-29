@@ -5,7 +5,7 @@
 // blinding factor as circuit arguments, so anyone can act as any account. DO
 // NOT deploy or use this contract in any production application.
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

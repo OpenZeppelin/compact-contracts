@@ -11,7 +11,7 @@
 // `authenticatedShieldedAccessControl` spec asserts what only the composition
 // can show: the key and blinding behind a granted commitment pass, any other
 // key or blinding fails, and the salt separates instances.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

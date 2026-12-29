@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/ElGamal.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ElGamal
@@ -57,16 +57,17 @@ pragma language_version >= 0.28.0;
  * `ℓ*P == O` is unavailable anyway because `ecMul` by `ℓ` is out of scalar
  * range. The homomorphic algebra depends on this holding.
  *
- * Basis (and its limits): source-verified against `midnight-circuits` 6.0.0 —
- * the version vendored by the Midnight onchain-runtime we compile against —
- * specifically `ecc::native::edwards_chip`, where `assign` cofactor-clears the
- * point and `q_mem`'s `create_membership_gate` enforces on-curve, reached from
- * the ZKIR `ec_mul`/`ec_add` lowering via `ecc_from_parts`. This is NOT a
- * team-confirmed or audited guarantee: compactc and midnight-ledger are
- * unaudited, so treat it as a substantiated-but-unaudited assumption. It is
- * pinned against regression by `crypto/test/CurveRuntimeInvariants.test.ts` (a
- * runtime behavior canary) and MUST be re-verified in source on any Midnight
- * runtime / circuits version bump.
+ * Basis (and its limits): source-verified against `midnight-circuits` 7.3.0
+ * and `midnight-zkir` at tag `zkir-3.2.1`, the source of the `zkir-v3` in
+ * compactc 0.38.0 (it prints 3.2.0). In `ecc::native::edwards_chip`, `assign`
+ * cofactor-clears the point and `q_mem`'s `create_membership_gate` enforces
+ * on-curve. In ZKIR every circuit input, witness value and ledger read reaches
+ * `assign`, and `from_coordinates` reaches it through `point_from_coordinates`.
+ * This is NOT a team-confirmed or audited guarantee: treat it as a
+ * substantiated but unaudited assumption. `CurveRuntimeInvariants.test.ts` pins
+ * only the runtime's rejection of such points, not the constraints, so this
+ * MUST be re-verified in source on any Midnight runtime, circuits or ZKIR
+ * version bump.
  *
  * @dev Weak keys. Encrypting under the identity point yields `c2 = m` with no
  * masking (the plaintext is exposed), and the identity is a valid subgroup
@@ -109,21 +110,6 @@ pragma language_version >= 0.28.0;
  * enumerate that among its own disclosures. A zero reached by homomorphic
  * subtraction is randomized only when the inputs' randomizers differ: `sub(ct,
  * ct)` cancels both components and yields `(O, O)` again.
- *
- * @dev ZKIR v3 key generation. The `zkir-v3` binary shipped with toolchain
- * 0.36.0 enables its Jubjub gadget only for a circuit whose inputs include a
- * `JubjubScalar` or a `JubjubPoint`: a circuit argument, a witness value or a
- * ledger read. An exported circuit that only produces points or scalars from
- * bytes, through `secretToScalar`, `derivePk`, `expandRandomness` or
- * `encryptZero`, has no such input and fails key generation with
- * `ZkStdLibArch must enable jubjub`
- * ([LFDT-Minokawa/compact#616](https://github.com/LFDT-Minokawa/compact/issues/616)).
- * For key setup, take the derived key as an argument and check it with
- * `assertKeyPair` rather than deriving and storing it;
- * `ConfidentialFungibleToken.registerWithKey` is the worked example. An
- * otherwise unused `JubjubScalar` argument or witness value also suffices.
- * Nothing in this module can change the outcome: the inputs that matter are
- * the exported circuit's, not this module's.
  */
 module ElGamal {
   import CompactStandardLibrary;
@@ -171,12 +157,6 @@ module ElGamal {
    * tag means reproducing this output through `expandRandomness` would require
    * passing the domain constant as the *seed*. Do not normalise the orderings.
    *
-   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
-   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
-   * argument, witness value or ledger read, fails key generation with
-   * `ZkStdLibArch must enable jubjub`. See the module header and
-   * `ConfidentialFungibleToken.registerWithKey`.
-   *
    * @param secret - The 32-byte secret to map.
    * @return A valid Jubjub scalar.
    */
@@ -192,12 +172,6 @@ module ElGamal {
    * @description Derives the ElGamal public key `pk = g^secretToScalar(ek)`
    * from a secret `ek`.
    *
-   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
-   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
-   * argument, witness value or ledger read, fails key generation with
-   * `ZkStdLibArch must enable jubjub`. See the module header and
-   * `ConfidentialFungibleToken.registerWithKey`.
-   *
    * @param ek - The 32-byte encryption secret.
    * @return The corresponding public key point.
    */
@@ -211,12 +185,6 @@ module ElGamal {
    * distinct randomness values within one circuit invocation. Distinct tags
    * always produce distinct outputs (collision resistance of the hash); the
    * caller is responsible for using distinct tags.
-   *
-   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
-   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
-   * argument, witness value or ledger read, fails key generation with
-   * `ZkStdLibArch must enable jubjub`. See the module header and
-   * `ConfidentialFungibleToken.registerWithKey`.
    *
    * @param seed - The seed to expand.
    * @param tag - A 32-byte tag distinguishing this expansion from its siblings.
@@ -242,12 +210,6 @@ module ElGamal {
    * encryption. It is publicly recognizable, so a slot holding `encryptZero` is
    * distinguishable as zero by construction (never written, or reset to it).
    * Rerandomize (or credit with fresh `r`) before treating it as private.
-   *
-   * @dev ZKIR v3 key generation (toolchain 0.36.0): an exported circuit that
-   * reaches this and takes no `JubjubScalar` or `JubjubPoint` input, as an
-   * argument, witness value or ledger read, fails key generation with
-   * `ZkStdLibArch must enable jubjub`. See the module header and
-   * `ConfidentialFungibleToken.registerWithKey`.
    */
   export pure circuit encryptZero(): Ciphertext {
     const id = ecMulGenerator(0 as JubjubScalar);

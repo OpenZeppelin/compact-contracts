@@ -7,12 +7,26 @@
  * `src/utils/test/DryReplayHarness.contract.test.ts`, in the `unit` project.
  */
 
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import {
+  type AlignedValue,
+  ChargedState,
+  type CircuitContext,
+  type CircuitResults,
+  CompactTypeUnsignedInteger,
+  ContractState,
+  finalizeCallProofData,
+  type Op,
+  type PublicAddress,
+  queryLedgerState,
+  StateValue,
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
+import { contractCaller, userCaller } from '../../c2c/caller.js';
 import { createConcurrencyHarness } from '../backend.js';
 import { createDryHarness, DryReplayHarness } from '../DryReplayHarness.js';
-import type { ReplayableContract } from '../types.js';
+import { race } from '../race.js';
+import type { Call, ReplayableContract } from '../types.js';
 
 /** A contract that deploys to a blank ledger and exposes one circuit name. */
 const stubContract = (): ReplayableContract<Record<string, never>> =>
@@ -170,5 +184,159 @@ describe('DryReplayHarness deployer', () => {
     ).rejects.toThrow("concurrency harness: unknown deployer 'carol'");
     // Nothing deployed: the name is checked before a constructor runs.
     expect(deployed).toStrictEqual([]);
+  });
+});
+
+type PrivateState = Record<string, never>;
+
+const uint8 = new CompactTypeUnsignedInteger(255n, 1);
+
+const small = (value: bigint): AlignedValue => ({
+  value: uint8.toValue(value),
+  alignment: uint8.alignment(),
+});
+
+const cell = (value: bigint) => StateValue.newCell(small(value));
+
+const read = (depth: number, index: bigint, cached: boolean): Op<null>[] => [
+  { dup: { n: depth } },
+  {
+    idx: {
+      cached,
+      pushPath: false,
+      path: [{ tag: 'value', value: small(index) }],
+    },
+  },
+  { popeq: { cached, result: null } },
+];
+
+const READ_CALLER = read(2, 6n, true);
+const READ_FIELD = read(0, 0n, false);
+
+const WRITE_FIELD: Op<null>[] = [
+  { push: { storage: false, value: cell(0n).encode() } },
+  { push: { storage: true, value: cell(5n).encode() } },
+  { ins: { cached: false, n: 1 } },
+];
+
+/** A circuit that runs each program in turn and returns what the first one read. */
+const circuitOf =
+  (...programs: Op<null>[][]) =>
+  async (
+    context: CircuitContext<PrivateState>,
+  ): Promise<CircuitResults<PrivateState, unknown>> => {
+    const proofData = {
+      input: { value: [], alignment: [] },
+      output: { value: [], alignment: [] },
+      publicTranscript: [],
+      privateTranscriptOutputs: [],
+    };
+    const [result] = programs.map((program) =>
+      queryLedgerState(context, proofData, program),
+    );
+    finalizeCallProofData(context, proofData);
+    return { result, context, gasCost: context.callContext.currentGasCost };
+  };
+
+/** One ledger field, and circuits that pin the caller, or the caller and the field. */
+const callerReadingContract = (): ReplayableContract<PrivateState> =>
+  ({
+    initialState: () => {
+      const state = new ContractState();
+      state.data = new ChargedState(StateValue.newArray().arrayPush(cell(0n)));
+      return {
+        currentPrivateState: {},
+        currentContractState: state,
+        currentZswapLocalState: '0'.repeat(64),
+      };
+    },
+    impureCircuits: {
+      readCaller: circuitOf(READ_CALLER),
+      readCallerAndField: circuitOf(READ_CALLER, READ_FIELD),
+      writeField: circuitOf(WRITE_FIELD),
+    },
+  }) as unknown as ReplayableContract<PrivateState>;
+
+describe.skipIf(isLiveBackend())('DryReplayHarness caller', () => {
+  const VAULT = 'c7'.repeat(32);
+  const OTHER_VAULT = '5a'.repeat(32);
+
+  const deploy = () =>
+    createDryHarness<PrivateState>({
+      contracts: { alice: callerReadingContract() },
+      privateState: {},
+    });
+
+  const callAs = (circuitId: string, caller?: PublicAddress): Call => ({
+    actor: 'alice',
+    circuitId,
+    args: [],
+    caller,
+  });
+
+  it('reaches the circuit when a call is built', async () => {
+    const harness = await deploy();
+    const callerRead = async (caller: PublicAddress) =>
+      (
+        await harness.build<AlignedValue>(
+          callAs('readCaller', caller),
+          await harness.snapshot(),
+        )
+      ).result.value;
+    const vault = new Uint8Array(32).fill(0xc7);
+    const none = new Uint8Array();
+
+    // Each value as `[is_left, contract, user]`, trailing zeros dropped.
+    expect(await callerRead(contractCaller(VAULT))).toStrictEqual([
+      new Uint8Array([1]),
+      vault,
+      none,
+    ]);
+    expect(await callerRead(userCaller(VAULT))).toStrictEqual([
+      none,
+      none,
+      vault,
+    ]);
+  });
+
+  it('is none at build when a call names none', async () => {
+    const harness = await deploy();
+
+    await expect(
+      harness.build(callAs('readCaller'), await harness.snapshot()),
+    ).rejects.toThrow('expected a cell, received null');
+  });
+
+  it('is the one the replay runs under', async () => {
+    const harness = await deploy();
+    const pending = await harness.build(
+      callAs('readCaller', contractCaller(VAULT)),
+      await harness.snapshot(),
+    );
+
+    expect(await harness.attempt(pending)).toStrictEqual({ outcome: 'landed' });
+    await expect(
+      harness.land({
+        ...pending,
+        call: callAs('readCaller', contractCaller(OTHER_VAULT)),
+      }),
+    ).rejects.toThrow('mismatch between expected');
+  });
+
+  // The verdict replays the call on its own snapshot. Without the caller that
+  // replay fails too, and the conflict is thrown as a harness bug.
+  it('is kept when a rejected call is classified as a conflict', async () => {
+    const harness = await deploy();
+
+    expect(
+      await race(
+        harness,
+        callAs('writeField'),
+        callAs('readCallerAndField', contractCaller(VAULT)),
+      ),
+    ).toStrictEqual({
+      outcome: 'second-rejected',
+      reason: expect.stringContaining('mismatch between expected'),
+    });
   });
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (access/ShieldedAccessControl.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ShieldedAccessControl
@@ -33,9 +33,10 @@ pragma language_version >= 0.28.0;
  *     and gives it to the admin. It does not bind the contract instance: the same account and blinding
  *     in two instances give both admins the same value. This module derives no caller. Every
  *     authenticating circuit takes a `Caller`, see `Caller` in the `Identifier` module.
- *     The caller must be a key caller: a contract caller is rejected. A zero account and a zero
- *     blinding are rejected. One `accountCommitment` can hold several roles within the same contract
- *     instance.
+ *     The caller must be a key caller: a contract caller is rejected, because its address is public
+ *     whenever it acts, which defeats the commitment. For contract role holders, use `AccessControl`.
+ *     A zero account and a zero blinding are rejected. One `accountCommitment` can hold several roles
+ *     within the same contract instance.
  *  - `roleNullifier` is a one-time burn token inserted into `_roleCommitmentNullifiers` on
  *     revocation. Its presence permanently invalidates the corresponding role commitment,
  *     making re-grant under the same `accountCommitment` impossible.

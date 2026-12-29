@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 // Compact's byte-encoded coin representation (the one the compiled circuits
 // accept) — distinct from the runtime `ShieldedCoinInfo`, whose fields are
 // `type`/`string`.
-import type { EncodedShieldedCoinInfo } from '@midnight-ntwrk/compact-runtime';
+import type { EncodedShieldedCoinInfo } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 
 /**
@@ -18,7 +18,7 @@ import { isLiveBackend } from '@openzeppelin/compact-simulator';
 
 /**
  * A shielded token color the dev-preset genesis mints to every deployer wallet
- * (seeds `0x..0001`–`0x..0004`): colors `0x..01` and `0x..02` each carry ~5e13.
+ * (seeds `0x..0001`–`0x..0003`): colors `0x..01` and `0x..02` each carry ~5e13.
  * On the live backend `_deposit` / `_send` can only fund a color the wallet
  * actually holds, so specs must build coins with these — `new Uint8Array(32).fill(1)`
  * (`0x0101..01`) is a different, unfunded color. On dry the color is arbitrary, so
@@ -36,7 +36,7 @@ export const genesisNativeShieldedTokenColor = (
 
 /**
  * The canonical set of shielded token colors the dev-preset genesis actually funds
- * on every deployer wallet (seeds `0x..0001`–`0x..0004`). These are the only
+ * on every deployer wallet (seeds `0x..0001`–`0x..0003`). These are the only
  * colors a live `_deposit` / `_send` can draw on — any other color is unfunded
  * and reverts — so specs pick from here instead of guessing a `lastByte`.
  */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (identifier/Identifier.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module Identifier
@@ -36,13 +36,15 @@ pragma language_version >= 0.28.0;
  * - `identifier`: the field of a `Caller`, who the caller is.
  *
  * @dev Authenticators:
- * An authenticator is a module that produces a `Caller`. By convention it
- * exports:
- * - `authenticate(salt, secretKey): Caller`, which derives the caller's
- *   account under `salt`. The salt is per deployment, never per module, so
- *   one deployment gives one account to every module that takes a caller.
- * - A pure `deriveIdentifier`, so a client computes the same identifier
- *   off-chain.
+ * An authenticator is a module that produces a `Caller`. It exports
+ * `authenticate`, and one circuit of a deployed contract uses one
+ * authenticator.
+ * - For a key: `authenticate(salt, secretKey)` derives the account under
+ *   `salt`, and a pure `deriveIdentifier` gives a client the same account
+ *   off-chain. The salt is per deployment, never per module, so one
+ *   deployment gives one account to every module that takes a caller.
+ * - For a contract: `authenticate()` returns the address of the calling
+ *   contract. There is nothing to derive.
  *
  * The account it returns is canonical: the inactive arm is zero. A module
  * may compare the account as a whole.

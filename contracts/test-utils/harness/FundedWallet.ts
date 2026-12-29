@@ -1,4 +1,4 @@
-import { unshieldedToken } from '@midnight-ntwrk/midnight-js-protocol/ledger';
+import { unshieldedToken } from '@midnightntwrk/ledger-v9';
 import {
   DEFAULT_DUST_OPTIONS,
   FluentWalletBuilder,
@@ -6,8 +6,7 @@ import {
   MidnightWalletProvider,
   syncWallet,
   waitForFunds,
-} from '@midnight-ntwrk/testkit-js';
-import { DustSecretKey, ZswapSecretKeys } from '@midnightntwrk/ledger-v9';
+} from '@midnightntwrk/testkit-js';
 import { MIN_WALLET_NIGHT, UNDEPLOYED_FEE_OVERHEAD } from './dust.js';
 import type { PooledWallet } from './WalletPool.js';
 
@@ -96,8 +95,7 @@ export class FundedWallet implements PooledWallet {
       logger,
       env,
       wallet,
-      ZswapSecretKeys.fromSeed(seeds.shielded),
-      DustSecretKey.fromSeed(seeds.dust),
+      seeds,
       keystore,
     );
 

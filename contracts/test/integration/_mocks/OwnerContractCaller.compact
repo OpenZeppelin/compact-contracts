@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// The forwarder is ungated. DO NOT deploy or use this contract in any
+// production application.
+
+// Calls `OwnerContract` from another contract, for
+// `specs/dualCallerOwnable/callTree.spec.ts`: the immediate caller of
+// `DualCallerOwnable` is then not the contract the user calls.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+
+contract OwnerContract {
+  circuit callAssertOnlyOwnerAsContract(): [];
+}
+
+export sealed ledger _ownerContract: OwnerContract;
+
+constructor(ownerContract: OwnerContract) {
+  _ownerContract = disclose(ownerContract);
+}
+
+export circuit relayAssertOnlyOwnerAsContract(): [] {
+  _ownerContract.callAssertOnlyOwnerAsContract();
+}

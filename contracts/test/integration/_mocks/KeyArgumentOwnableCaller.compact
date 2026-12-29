@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Discloses the secret key it forwards. DO NOT deploy or use this contract in
+// any production application.
+
+// Calls `KeyArgumentOwnable` from another contract, for the
+// `keyArgumentOwnable` spec. It is never the owner.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+
+contract KeyArgumentOwnable {
+  circuit setFee(fee: Uint<64>, secretKey: Bytes<32>): [];
+}
+
+export sealed ledger _ownable: KeyArgumentOwnable;
+
+constructor(ownable: KeyArgumentOwnable) {
+  _ownable = disclose(ownable);
+}
+
+export circuit callSetFee(fee: Uint<64>, secretKey: Bytes<32>): [] {
+  _ownable.setFee(disclose(fee), disclose(secretKey));
+}

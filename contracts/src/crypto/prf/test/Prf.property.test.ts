@@ -10,7 +10,7 @@
  * so each call is a transaction on live, and the properties run twice there.
  */
 
-import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { degradeToTransient } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';

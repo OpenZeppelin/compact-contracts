@@ -12,6 +12,8 @@ import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
 import {
   bytesToHex,
   isNonceSpent,
+  LAST_COIN_INDEX,
+  setNextCoinIndex,
   zswapDelta,
   zswapSnapshot,
 } from '#test-utils/fixtures/zswap.js';
@@ -24,6 +26,14 @@ import { ShieldedTreasurySimulator } from './simulators/ShieldedTreasurySimulato
 const COLOR = GENESIS_NATIVE_SHIELDED_TOKEN_COLORS.nativeShieldedToken1;
 const COLOR2 = GENESIS_NATIVE_SHIELDED_TOKEN_COLORS.nativeShieldedToken2;
 const AMOUNT = 1000n;
+const MAX_U64 = (1n << 64n) - 1n;
+const MAX_U128 = (1n << 128n) - 1n;
+const ZERO_NONCE = new Uint8Array(32);
+const FULL_WIDTH = new Uint8Array(32).fill(0xff);
+/** The color that `nativeToken()` returns. */
+const NATIVE_COLOR = new Uint8Array(32);
+/** The runtime's message for a coin that `insertCoin` cannot store. */
+const TOO_LARGE = 'exceeded structure bounds';
 
 // Dry deploy address. Non-zero, so change routed to the zero
 // `dummyContractAddress()` default fails the recipient check.
@@ -137,6 +147,116 @@ describe('ShieldedTreasury', () => {
       await treasury._deposit(makeCoin(COLOR, AMOUNT));
       expect(await treasury.getReceivedMinusSent(COLOR)).toEqual(AMOUNT);
     });
+
+    // The live wallet holds no coins this large, and a repeated coin there
+    // can also be rejected by the node.
+    describe.skipIf(isLiveBackend())('coin limits (dry only)', () => {
+      it('merges coins whose total is above 2^64', async () => {
+        const first = makeCoin(COLOR, MAX_U64, new Uint8Array(32).fill(1));
+        const second = makeCoin(COLOR, MAX_U64, new Uint8Array(32).fill(2));
+        await treasury._deposit(first);
+        const snap = zswapSnapshot(treasury);
+        await treasury._deposit(second);
+        const { inputs, outputs } = zswapDelta(treasury, snap);
+
+        expect(inputs.map((i) => i.nonce)).toStrictEqual([
+          first.nonce,
+          second.nonce,
+        ]);
+        expect(outputs.map((o) => o.coinInfo.value)).toStrictEqual([
+          MAX_U64,
+          MAX_U64 * 2n,
+        ]);
+        expect(await treasury.getTokenBalance(COLOR)).toBe(MAX_U64 * 2n);
+        expect(await treasury.getReceivedTotal(COLOR)).toBe(MAX_U64 * 2n);
+      });
+
+      // A wallet sizes the call for the last tree index, so these limits hold
+      // for its transactions at any index. A coin the contract derives has a
+      // 31-byte nonce, which leaves two more bytes for the value.
+      describe('at the last tree index', () => {
+        const deposit = (value: bigint, nonce = FULL_WIDTH) =>
+          treasury._deposit(makeCoin(FULL_WIDTH, value, nonce));
+
+        it('deposits a first coin of 2^72 - 1', async () => {
+          setNextCoinIndex(treasury, LAST_COIN_INDEX);
+          await deposit(2n ** 72n - 1n);
+          expect(await treasury.getTokenBalance(FULL_WIDTH)).toBe(
+            2n ** 72n - 1n,
+          );
+          expect(await treasury.getReceivedTotal(FULL_WIDTH)).toBe(
+            2n ** 72n - 1n,
+          );
+        });
+
+        it('rejects a first coin of 2^72', async () => {
+          setNextCoinIndex(treasury, LAST_COIN_INDEX);
+          await expect(deposit(2n ** 72n)).rejects.toThrow(TOO_LARGE);
+          expect(await treasury.getTokenBalance(FULL_WIDTH)).toBe(0n);
+          expect(await treasury.getReceivedTotal(FULL_WIDTH)).toBe(0n);
+        });
+
+        it('merges to 2^88 - 1', async () => {
+          await deposit(1n);
+          setNextCoinIndex(treasury, LAST_COIN_INDEX - 1n);
+          await deposit(2n ** 88n - 2n, new Uint8Array(32).fill(1));
+          expect(await treasury.getTokenBalance(FULL_WIDTH)).toBe(
+            2n ** 88n - 1n,
+          );
+        });
+
+        it('rejects a merge to 2^88', async () => {
+          await deposit(1n);
+          setNextCoinIndex(treasury, LAST_COIN_INDEX - 1n);
+          await expect(
+            deposit(2n ** 88n - 1n, new Uint8Array(32).fill(1)),
+          ).rejects.toThrow(TOO_LARGE);
+          expect(await treasury.getTokenBalance(FULL_WIDTH)).toBe(1n);
+          expect(await treasury.getReceivedTotal(FULL_WIDTH)).toBe(1n);
+        });
+
+        it('deposits, splits and merges a native coin of 2^128 - 2', async () => {
+          // The three calls make five outputs.
+          setNextCoinIndex(treasury, LAST_COIN_INDEX - 4n);
+          await treasury._deposit(
+            makeCoin(NATIVE_COLOR, MAX_U128 - 1n, FULL_WIDTH),
+          );
+          const { change } = await treasury._send(
+            Z_RECIPIENT,
+            NATIVE_COLOR,
+            1n,
+          );
+          expect(change.is_some).toBe(true);
+          expect(change.value.value).toBe(MAX_U128 - 2n);
+
+          await treasury._deposit(
+            makeCoin(NATIVE_COLOR, 1n, new Uint8Array(32).fill(1)),
+          );
+          expect(await treasury.getTokenBalance(NATIVE_COLOR)).toBe(
+            MAX_U128 - 1n,
+          );
+        });
+      });
+
+      it('rejects a deposit that overflows the received total', async () => {
+        await treasury._deposit(makeCoin(COLOR, MAX_U128, ZERO_NONCE));
+        await expect(
+          treasury._deposit(makeCoin(COLOR, 1n, new Uint8Array(32).fill(1))),
+        ).rejects.toThrow('ShieldedTreasury: overflow');
+        expect(await treasury.getTokenBalance(COLOR)).toBe(MAX_U128);
+        expect(await treasury.getReceivedTotal(COLOR)).toBe(MAX_U128);
+      });
+
+      it('rejects a second deposit of the held coin', async () => {
+        const coin = makeCoin(COLOR, AMOUNT);
+        await treasury._deposit(coin);
+        await expect(treasury._deposit(coin)).rejects.toThrow(
+          'index out of bounds in idx: 1 >= 1',
+        );
+        expect(await treasury.getTokenBalance(COLOR)).toBe(AMOUNT);
+        expect(await treasury.getReceivedTotal(COLOR)).toBe(AMOUNT);
+      });
+    });
   });
 
   describe('_send', () => {
@@ -193,6 +313,49 @@ describe('ShieldedTreasury', () => {
         const other = createEitherTestContractAddress('not-the-treasury');
         await treasury._send(other, COLOR, 400n);
         expect(await treasury.getTokenBalance(COLOR)).toEqual(AMOUNT - 400n);
+      },
+    );
+
+    // The live wallet holds no coins this large.
+    it.skipIf(isLiveBackend())(
+      'sends from a merged coin above 2^64',
+      async () => {
+        await treasury._deposit(
+          makeCoin(COLOR2, MAX_U64, new Uint8Array(32).fill(1)),
+        );
+        await treasury._deposit(
+          makeCoin(COLOR2, MAX_U64, new Uint8Array(32).fill(2)),
+        );
+        const result = await treasury._send(Z_RECIPIENT, COLOR2, MAX_U64 + 1n);
+
+        expect(result.sent.value).toBe(MAX_U64 + 1n);
+        expect(result.change.is_some).toBe(true);
+        expect(result.change.value.value).toBe(MAX_U64 - 1n);
+        expect(await treasury.getTokenBalance(COLOR2)).toBe(MAX_U64 - 1n);
+      },
+    );
+
+    // Only a short nonce lets a coin this large in, at any tree index.
+    describe.skipIf(isLiveBackend())(
+      'coin too large to split (dry only)',
+      () => {
+        it('rejects a send whose change does not fit', async () => {
+          await treasury._deposit(makeCoin(COLOR2, MAX_U128, ZERO_NONCE));
+          await expect(treasury._send(Z_RECIPIENT, COLOR2, 1n)).rejects.toThrow(
+            TOO_LARGE,
+          );
+          expect(await treasury.getTokenBalance(COLOR2)).toBe(MAX_U128);
+          expect(await treasury.getSentTotal(COLOR2)).toBe(0n);
+        });
+
+        it('sends the whole balance', async () => {
+          await treasury._deposit(makeCoin(COLOR2, MAX_U128, ZERO_NONCE));
+          const result = await treasury._send(Z_RECIPIENT, COLOR2, MAX_U128);
+          expect(result.sent.value).toBe(MAX_U128);
+          expect(result.change.is_some).toBe(false);
+          expect(await treasury.getTokenBalance(COLOR2)).toBe(0n);
+          expect(await treasury.getSentTotal(COLOR2)).toBe(MAX_U128);
+        });
       },
     );
   });

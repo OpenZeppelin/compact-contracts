@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/presets/ZOwnableNativeShieldedToken.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ZOwnableNativeShieldedToken
@@ -145,7 +145,7 @@ module ZOwnableNativeShieldedToken {
    * @description Mints `amount` to `recipient` and adds it to the minted total.
    * Owner only.
    *
-   * @constraints k=15, rows=19624
+   * @constraints k=15, rows=19630
    *
    * Requirements:
    *
@@ -168,7 +168,7 @@ module ZOwnableNativeShieldedToken {
    * @description Burns `amount` of `coin`, paid into the tx by the caller's
    * wallet, and refunds the rest to `refundTo`. Owner only.
    *
-   * @constraints k=16, rows=48464
+   * @constraints k=16, rows=48506
    *
    * Requirements:
    *

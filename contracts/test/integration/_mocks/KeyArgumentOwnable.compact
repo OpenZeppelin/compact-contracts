@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// `setFee` takes the owner's secret key as an argument, so any contract that
+// is handed the key acts as the owner. DO NOT deploy or use this contract in
+// any production application.
+
+// Top-level contract composing the production Ownable module with
+// AuthPrfPseudonym, the key passed as an argument. The `keyArgumentOwnable`
+// spec drives it alone and through `KeyArgumentOwnableCaller`, and asserts
+// that the key works through a contract that owns nothing.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/access/Ownable" prefix Ownable_;
+
+export { ContractAddress, Either };
+
+export sealed ledger _callerSalt: Bytes<32>;
+
+export ledger _fee: Uint<64>;
+
+constructor(callerSalt: Bytes<32>, initialOwner: Either<Bytes<32>, ContractAddress>) {
+  _callerSalt = disclose(callerSalt);
+  Ownable_initialize(initialOwner);
+}
+
+export circuit setFee(fee: Uint<64>, secretKey: Bytes<32>): [] {
+  Ownable_assertOnlyOwner(AuthPrfPseudonym_authenticate(_callerSalt, secretKey));
+  _fee = disclose(fee);
+}

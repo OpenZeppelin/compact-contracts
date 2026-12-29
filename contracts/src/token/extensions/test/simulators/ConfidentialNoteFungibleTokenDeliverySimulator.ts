@@ -1,4 +1,4 @@
-import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
+import type { JubjubPoint } from '@midnightntwrk/compact-runtime-v1';
 import {
   createSimulator,
   type SimulatorOptions,

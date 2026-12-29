@@ -26,7 +26,7 @@ import type {
   EncodedRecipient,
   EncodedZswapLocalState,
   Op,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   bigIntToValue,
   CompactTypeField,
@@ -38,7 +38,7 @@ import {
   MAX_FIELD,
   transientHash,
   upgradeFromTransient,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   CircuitContextManager,
   isLiveBackend,
@@ -562,7 +562,7 @@ const replay = (transcript: Op<AlignedValue>[]): Replay => {
 
 /** A pushed one-byte cell is a candidate field index; anything wider is not. */
 const fieldOfLiteral = (content: AlignedValue): number | undefined => {
-  const value = content.value[0];
+  const value = content.value?.[0];
   return value instanceof Uint8Array && value.length <= 1
     ? fieldOf(content)
     : undefined;

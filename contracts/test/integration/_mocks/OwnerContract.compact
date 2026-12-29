@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Every forwarder is ungated: anyone who calls this contract acts with its
+// ownership. DO NOT deploy or use this contract in any production application.
+
+// Calls `DualCallerOwnable` from another contract, for the `dualCallerOwnable`
+// specs. `callAssertOnlyOwner` calls the entry point for keys, which a
+// contract cannot use.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+
+export { ContractAddress, Either };
+
+contract DualCallerOwnable {
+  circuit assertOnlyOwner(): [];
+  circuit assertOnlyOwnerAsContract(): [];
+  circuit transferOwnershipAsContract(newOwner: Either<Bytes<32>, ContractAddress>): [];
+  circuit renounceOwnershipAsContract(): [];
+}
+
+export sealed ledger _ownable: DualCallerOwnable;
+
+constructor(ownable: DualCallerOwnable) {
+  _ownable = disclose(ownable);
+}
+
+export circuit callAssertOnlyOwner(): [] {
+  _ownable.assertOnlyOwner();
+}
+
+export circuit callAssertOnlyOwnerAsContract(): [] {
+  _ownable.assertOnlyOwnerAsContract();
+}
+
+export circuit callTransferOwnershipAsContract(newOwner: Either<Bytes<32>, ContractAddress>): [] {
+  _ownable.transferOwnershipAsContract(disclose(newOwner));
+}
+
+export circuit callRenounceOwnershipAsContract(): [] {
+  _ownable.renounceOwnershipAsContract();
+}

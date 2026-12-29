@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/ForwarderPrivate.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ForwarderPrivate
@@ -92,11 +92,12 @@ module ForwarderPrivate {
    * @description Receives a shielded coin into the forwarder's custody.
    * No ledger write — coins dwell at the contract address until drained.
    *
-   * @constraints k=13, rows=5909
+   * @constraints k=13, rows=5915
    *
    * Requirements:
    *
    * - Contract must be initialized.
+   * - `coin` must not already be claimed as a receive in this call.
    *
    * @param {ShieldedCoinInfo} coin - The incoming shielded coin.
    *
@@ -127,7 +128,7 @@ module ForwarderPrivate {
    * would defeat the private-parent guarantee. A coin public key is encrypted
    * inside the Zswap output and never appears on the public transcript.
    *
-   * @constraints k=15, rows=21754
+   * @constraints k=15, rows=21778
    *
    * Requirements:
    *

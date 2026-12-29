@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (access/ZOwnablePK.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module ZOwnablePK
@@ -20,10 +20,10 @@ pragma language_version >= 0.28.0;
  * with a module that takes a caller parameter holds two unrelated
  * identities, and must bind them itself if they are meant to be one party.
  *
- * @notice This module explicitly supports commitments derived from public keys;
- * however, it may be possible to use contract addresses once this library migrates to
- * contract-to-contract calls. This will be revisited when it's known if/how witnesses
- * are used from a contract address context.
+ * @notice Key owners only:
+ * The owner is a public key, never a contract. A contract's address is public
+ * whenever it acts, which defeats the commitment. For a contract owner, use
+ * `Ownable`.
  *
  * @dev Features:
  * - Obfuscated owner identity: The owner's public key is never revealed on-chain.
@@ -305,12 +305,6 @@ module ZOwnablePK {
    * The result is a 32-byte commitment that uniquely identifies the owner.
    * This value is later used in owner commitment hashing,
    * and acts as a privacy-preserving alternative to a raw public key.
-   *
-   * @notice This module allows ownership to be tied to an identity commitment derived
-   * from a public key and secret nonce.
-   * While typically used with user public keys, this mechanism may also
-   * support contract addresses as identifiers in future contract-to-contract
-   * interactions. Both are treated as 32-byte values (`Bytes<32>`).
    *
    * Requirements:
    *

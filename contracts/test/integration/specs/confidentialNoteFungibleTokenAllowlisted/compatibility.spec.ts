@@ -9,7 +9,7 @@
  * regenerate in the same commit; post-release it is a migration.
  *
  * PROVENANCE. Every value below was recorded under compiler 0.36.0 (language
- * 0.28.0, runtime 0.21.0), the CI compiler.
+ * 0.28.0, runtime 0.21.0).
  */
 
 import { isLiveBackend } from '@openzeppelin/compact-simulator';

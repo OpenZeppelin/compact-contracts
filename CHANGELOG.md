@@ -15,16 +15,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 - Add `crypto/signature/JubjubSchnorr`: `verify<D, M>(domain, pk, signature, message)` aborts unless `signature` is a Schnorr signature over Jubjub under the challenge `persistentHash([domain, R, pk, message, grindNonce])`, which the module derives. `validatePublicKey(pk)` runs the key checks alone, and `challenge<D, M>` returns the digest a signer grinds below the subgroup order. (#1394)
+- Add `crypto/authentication/AuthContractCaller`: `authenticate()` returns the calling contract as a `Caller`. It fails with `AuthContractCaller: caller is not a contract` for a user or no caller, and with `AuthContractCaller: zero caller` for the zero address. The composing contract calls it only in entry points for contracts, next to the ones for keys. (#1473)
 
 ### Changed (breaking)
 
 - `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
+- Upgrade the Compact toolchain and Midnight dependencies:
+  - compiler `0.36.0` → `0.38.0` (language `0.30.0`)
+  - `@midnight-ntwrk/compact-runtime` `0.21.0` → `@midnightntwrk/compact-runtime-v1` `0.23.0`
+  - `@openzeppelin/compact-simulator` `^0.5.0` → `^0.7.0`
+  - `@openzeppelin/compact-cli` `^0.2.0` → `^0.4.0`
+  - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.6.0`
+    Every module now declares `pragma language_version >= 0.30.0`, so an older compiler rejects it with a version error. Rebuild artifacts and move clients to midnight-js `7.0.0-rc.1` (`@midnightntwrk/*`), which refuses artifacts built with 0.36.0. The upgrade changes no ledger layout and no derived identifier. (#1454)
+- Every circuit that receives, mints or sends a shielded coin in `ForwarderPrivate`, `ForwarderShielded`, `ShieldedTreasury`, `ShieldedTreasuryStateless`, `NativeShieldedStatelessTreasury`, `NativeShieldedTokenIssuer`, `NativeShieldedToken`, `NativeShieldedTokenFamily`, `NativeShieldedTokenCore` and `ZOwnableNativeShieldedToken` gets a new verifier key and 6 to 48 more rows at the same `k`. (#1454)
+  - Until you rotate or redeploy, keep the 0.36.0 artifacts and midnight-js, but force `@midnightntwrk/ledger-v9` to `1.0.2` (`resolutions`/`overrides`). With `1.0.0-rc.5`, node 2.1.101 rejects `ShieldedTreasury._deposit` and `_send` and `NativeShieldedStatelessTreasury.execute` (`ran out of gas budget`).
+  - A `NativeShieldedStatelessTreasury` from `0.5.0-alpha.3` or earlier must redeploy: its ledger layout changes (#1348). A contract without a maintenance authority can only redeploy or keep the old artifacts.
+  - To rotate, the maintenance authority removes and inserts all changed keys in one ledger-v9 `MaintenanceUpdate`. midnight-js takes two transactions per key, and the circuit is unusable in between.
+  - Move all clients together: `findDeployedContract` refuses the rebuilt artifacts until every key is rotated, and old clients cannot call the changed circuits afterwards.
+  - Before a redeploy, send the coins out: the new contract starts empty and a token's color changes.
+- A call that claims the same shielded coin twice fails with `index out of bounds in idx`, for example two mints with the same nonce, amount and recipient, or `receiveShielded` or `ShieldedTreasury._deposit` on a coin that `NativeShieldedToken._mintToSelf` returned. Such a coin is already received: record it without either call. (#1454)
+- The compiler rejects a constructor that reaches `kernel.self()`, the block time, or an operation that mints, receives or sends a shielded or unshielded coin. That includes `tokenColor`, `rotateEpoch`, `Utils.selfAsRecipient`, `AuthPrfPseudonym.authenticateForThisContract` and the `ProposalManager` circuits that check an expiry, such as `getProposalStatus`. Call them after deployment. (#1454)
 
 ### Changed
 
 - `math/Uint256` re-exports its `Uint256` type from `math/Uint128`, which declares it as the result of the full product, so the two modules share one type. A consumer imports it from either module as before. (#1314)
+- `Ownable.assertOnlyOwner` accepts a contract owner, authenticated with `AuthContractCaller`. `Ownable: contract address owner authentication is not yet supported` is gone: a key caller of a contract-owned contract now fails with `Ownable: caller is not the owner`. `assertOnlyOwner` goes from 289 to 266 rows and stays at k=9, and `transferOwnership`, `_unsafeTransferOwnership` and `renounceOwnership` lose the same 23 rows. Signatures and ledger layout are unchanged, so a deployed contract gains contract owners through verifier keys alone, replaced or added. (#1473)
+- `Ownable` and `AccessControl` keep the guards that reject a contract address and the `_unsafe` circuits that accept one, and their docs no longer announce a removal. A contract that exports entry points for both kinds of caller uses the `_unsafe` circuits. `AccessControl._unsafeGrantRole` still checks no caller, so that contract checks the role's admin itself. (#1473)
+- `ZOwnablePK` and `ShieldedAccessControl` admit keys only, and their docs no longer present that as temporary: a contract's address is public whenever it acts, which defeats the commitment. For a contract owner or role holder, use `Ownable` or `AccessControl`. (#1473)
 
 ### Removed
 
@@ -34,7 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
-- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
+- `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,506 rows, 42 of them from the compiler upgrade, and stays at k=16. (#1247)
+- Circuits that take or produce a shielded coin worth `2^64` or more no longer fail in the runtime. Keep the balance of each color in a `ShieldedTreasury` below `2^72`: above it a deposit, or a send that leaves change, can still fail, without moving a coin. (#1454)
+- Key generation no longer panics with `ZkStdLibArch must enable jubjub` for a circuit that produces Jubjub points without taking a Jubjub input. Proving one needs proof-server `9.0.2`: `9.0.1` fails. (#1454)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

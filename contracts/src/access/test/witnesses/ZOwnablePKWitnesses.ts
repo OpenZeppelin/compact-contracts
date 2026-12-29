@@ -4,7 +4,7 @@
 // consumers must author and audit their own witnesses.
 
 import { getRandomValues } from 'node:crypto';
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type { WitnessContext } from '@midnightntwrk/compact-runtime-v1';
 
 /**
  * @description Interface defining the witness methods for ZOwnablePK operations.

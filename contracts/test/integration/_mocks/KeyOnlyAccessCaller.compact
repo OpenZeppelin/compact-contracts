@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Discloses the secret key and the blinding factor it forwards. DO NOT deploy
+// or use this contract in any production application.
+
+// Calls `KeyOnlyAccess` from another contract, for the `keyOnlyAccess` spec.
+pragma language_version >= 0.30.0;
+
+import CompactStandardLibrary;
+
+contract KeyOnlyAccess {
+  circuit assertOnlyOwner(): [];
+  circuit assertOnlyRole(role: Bytes<32>, secretKey: Bytes<32>, secretBlinding: Bytes<32>): [];
+  circuit assertOnlyRoleAsContract(role: Bytes<32>, secretBlinding: Bytes<32>): [];
+}
+
+export sealed ledger _access: KeyOnlyAccess;
+
+constructor(access: KeyOnlyAccess) {
+  _access = disclose(access);
+}
+
+export circuit callAssertOnlyOwner(): [] {
+  _access.assertOnlyOwner();
+}
+
+export circuit callAssertOnlyRole(
+                 role: Bytes<32>,
+                 secretKey: Bytes<32>,
+                 secretBlinding: Bytes<32>
+                 ): [] {
+  _access.assertOnlyRole(disclose(role), disclose(secretKey), disclose(secretBlinding));
+}
+
+export circuit callAssertOnlyRoleAsContract(role: Bytes<32>, secretBlinding: Bytes<32>): [] {
+  _access.assertOnlyRoleAsContract(disclose(role), disclose(secretBlinding));
+}

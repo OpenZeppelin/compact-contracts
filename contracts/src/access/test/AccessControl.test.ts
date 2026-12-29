@@ -1,4 +1,4 @@
-import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
+import { convertBigintToBytes } from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import {
@@ -55,6 +55,7 @@ const UNAUTHORIZED = makeUser('UNAUTHORIZED');
 
 // Contract addresses
 const OP1_CONTRACT = eitherContract('CONTRACT_ADDRESS');
+const OP2_CONTRACT = eitherContract('OTHER_CONTRACT_ADDRESS');
 
 // Roles
 const DEFAULT_ADMIN_ROLE = utils.zeroUint8Array();
@@ -476,8 +477,7 @@ describe('AccessControl', () => {
       );
     });
 
-    // Should be refactored with c2c
-    it('should fail when renouncing as a ContractAddress', async () => {
+    it('rejects a key caller that confirms with a contract address', async () => {
       await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
 
       await expect(
@@ -635,7 +635,6 @@ describe('AccessControl', () => {
       );
     });
 
-    // Should be refactored with c2c
     it('should fail to grant role to a ContractAddress', async () => {
       await expect(
         accessControl._grantRole(OPERATOR_ROLE_1, OP1_CONTRACT),
@@ -713,7 +712,6 @@ describe('AccessControl', () => {
       );
     });
 
-    // Should be refactored with c2c
     it('should grant role to a ContractAddress', async () => {
       expect(
         await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT),
@@ -1016,10 +1014,125 @@ describe('AccessControl', () => {
         await accessControl.assertOnlyRole(contract, OPERATOR_ROLE_1);
       });
 
+      it('passes assertOnlyRole as its contract arm when its key arm is not zero', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+
+        await accessControl.assertOnlyRole(
+          callerOf({ ...OP1_CONTRACT, left: OP1.accountId }),
+          OPERATOR_ROLE_1,
+        );
+        await expect(
+          accessControl.assertOnlyRole(
+            callerOf({ ...OP2_CONTRACT, left: OP1.accountId }),
+            OPERATOR_ROLE_1,
+          ),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+      });
+
       it('should reject it in assertOnlyRole for a role it was not granted', async () => {
         await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
         await expect(
           accessControl.assertOnlyRole(contract, DEFAULT_ADMIN_ROLE),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+      });
+
+      it('grants a role to a key and revokes it as a contract admin', async () => {
+        await accessControl._unsafeGrantRole(DEFAULT_ADMIN_ROLE, OP1_CONTRACT);
+
+        await accessControl.grantRole(contract, OPERATOR_ROLE_1, OP2.either);
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP2.either)).toBe(
+          true,
+        );
+
+        await accessControl.revokeRole(contract, OPERATOR_ROLE_1, OP2.either);
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP2.either)).toBe(
+          false,
+        );
+      });
+
+      it('rejects a contract recipient in grantRole when a contract admin calls', async () => {
+        await accessControl._unsafeGrantRole(DEFAULT_ADMIN_ROLE, OP1_CONTRACT);
+
+        await expect(
+          accessControl.grantRole(contract, OPERATOR_ROLE_1, OP2_CONTRACT),
+        ).rejects.toThrow('AccessControl: unsafe role approval');
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP2_CONTRACT)).toBe(
+          false,
+        );
+      });
+
+      it('renounces its own role with its own address as confirmation', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+
+        await accessControl.renounceRole(
+          contract,
+          OPERATOR_ROLE_1,
+          OP1_CONTRACT,
+        );
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1_CONTRACT)).toBe(
+          false,
+        );
+      });
+
+      it.each([
+        ['another contract', OP2_CONTRACT],
+        ['a key', OP1.either],
+      ])(
+        'rejects renounceRole with %s as confirmation',
+        async (_, confirmation) => {
+          await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+
+          await expect(
+            accessControl.renounceRole(contract, OPERATOR_ROLE_1, confirmation),
+          ).rejects.toThrow('AccessControl: bad confirmation');
+          expect(
+            await accessControl.hasRole(OPERATOR_ROLE_1, OP1_CONTRACT),
+          ).toBe(true);
+        },
+      );
+
+      it('rejects a contract that holds the role but not its admin role in grantRole', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+
+        await expect(
+          accessControl.grantRole(contract, OPERATOR_ROLE_1, OP2.either),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP2.either)).toBe(
+          false,
+        );
+      });
+
+      it('rejects a contract that holds the role but not its admin role in revokeRole', async () => {
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+
+        await expect(
+          accessControl.revokeRole(contract, OPERATOR_ROLE_1, OP1.either),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+        expect(await accessControl.hasRole(OPERATOR_ROLE_1, OP1.either)).toBe(
+          true,
+        );
+      });
+
+      it('rejects a contract at the bytes of the key that holds the role', async () => {
+        const twin = {
+          is_left: false,
+          left: zeroBytes,
+          right: { bytes: OP1.accountId },
+        };
+        await accessControl.assertOnlyRole(OP1.caller, OPERATOR_ROLE_1);
+
+        await expect(
+          accessControl.assertOnlyRole(callerOf(twin), OPERATOR_ROLE_1),
+        ).rejects.toThrow(UNAUTHORIZED_ERROR);
+      });
+
+      it('rejects a key at the bytes of the contract that holds the role', async () => {
+        const twin = eitherCommitment(OP1_CONTRACT.right.bytes);
+        await accessControl._unsafeGrantRole(OPERATOR_ROLE_1, OP1_CONTRACT);
+        await accessControl.assertOnlyRole(contract, OPERATOR_ROLE_1);
+
+        await expect(
+          accessControl.assertOnlyRole(callerOf(twin), OPERATOR_ROLE_1),
         ).rejects.toThrow(UNAUTHORIZED_ERROR);
       });
     });

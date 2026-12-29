@@ -32,7 +32,7 @@ covers each domain's internal layout and the mocks warning. Dependencies are the
 | `contracts/src/security`     | Initialization, pausing, allowlists and blocklists. `Allowlist`, `AllowlistPrivate` and `Blocklist` import `identifier` and `utils`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `contracts/src/token`        | Transparent, confidential and native shielded tokens, extensions, presets, and per-token helpers under `utils/`. Imports `utils`; `FungibleToken`, `NonFungibleToken`, `MultiToken` and `ConfidentialFungibleToken` import `identifier`; `ConfidentialFungibleToken` also imports `crypto/ElGamal` and `crypto/EcdhMask`; `ConfidentialNoteFungibleToken` imports `crypto/prf/PrfExpand`, and `utils/ConfidentialNoteFungibleTokenUtils` imports `crypto/commitment/HashCommitment` and `crypto/prf/Prf`; `extensions/ConfidentialNoteFungibleTokenDelivery` imports `crypto/EcdhMask` and `crypto/prf/PrfExpand`; `extensions/ConfidentialNoteFungibleTokenAudit` imports `crypto/EcdhMask`, `crypto/prf/PrfExpand`, `identifier` and `math/Bytes32`; `presets/ZOwnableNativeShieldedToken` imports `access/ZOwnablePK`; `presets/CustodialConfidentialNoteFungibleToken` imports `access/Ownable`, `identifier`, `crypto/authentication/AuthPrfPseudonym`, `security/AllowlistPrivate`, `security/Blocklist`, `extensions/ConfidentialNoteFungibleTokenAudit` and `extensions/ConfidentialNoteFungibleTokenDelivery`. |
 | `contracts/src/utils`        | Shared helpers and EVM ABI word encoding. Imports only the standard library.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `contracts/test-utils`       | Live harness, test fixtures and the concurrency replay harness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `contracts/test-utils`       | Live harness, test fixtures, the concurrency replay harness and the dry cross-contract harness (`c2c/`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `contracts/test/integration` | Contracts composed from several modules, for cross-module behaviour.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The published package holds only the `.compact` sources, `package.json` and the README, without
@@ -60,11 +60,14 @@ The consumer gates them with an access module; re-exporting one ungated makes it
 failed assert rejects the whole transaction before any state moves, so a wrapper's guard after the
 module call still blocks the operation.
 
-### Contract recipients wait for the cross-contract migration
+### Contract recipients need a way to act
 
-The modules have not migrated to contract-to-contract calls yet, so value sent to a contract would
-be stranded. Until then the transparent tokens, `AccessControl` and `Ownable` reject contract
-addresses but keep `_unsafe` variants; native shielded tokens mint to coin public keys or to self.
+Outside `access`, the modules have not migrated to contract-to-contract calls yet, so value sent to
+a contract would be stranded. Until then the transparent tokens reject contract addresses but keep
+`_unsafe` variants; native shielded tokens mint to coin public keys or to self.
+
+`AccessControl` and `Ownable` accept a contract through their `_unsafe` variants only, because it
+can act only where the composing contract exports an entry point that uses `AuthContractCaller`.
 
 ### Domain separation and instance salts
 
@@ -79,9 +82,11 @@ every amount that changes it. `*PublicSupply` extensions add one where auditabil
 
 ## Privacy and witness model
 
-**Identity.** The modules read no sender address. The consumer authenticates the caller in-circuit
-with a `crypto/authentication` module and passes the resulting `Caller` to the modules that take
-one. Transparent modules store its pseudonymous account id, which the
+**Identity.** No module that holds state reads a sender address. The consumer authenticates the
+caller in-circuit with a `crypto/authentication` module and passes the resulting `Caller` to the
+modules that take one: `AuthPrfPseudonym` derives a key's account from a secret, and
+`AuthContractCaller` reads the address of the calling contract, in entry points for contracts
+only. Transparent modules store the account, a contract address or a pseudonymous id, which the
 consumer treats as public, the `msg.sender` analogue; `ConfidentialFungibleToken` keeps that id too.
 `ShieldedAccessControl` commits per instance to a hiding commitment of the caller's account under a
 blinding factor instead, and `ZOwnablePK` to an owner it derives itself from `ownPublicKey()` and a
@@ -130,15 +135,18 @@ There is no upgrade module. The Contract Maintenance Authority (CMA) can rotate 
 verifier key but cannot migrate ledger state. Recipient types are final from day one, so contract
 recipients need only a key rotation (see `FungibleToken`). Upgrades add operations; they never
 change how state is derived or laid out. Wire formats (domain tags, preimage layouts, widths) are
-frozen; a change orphans old state.
+frozen; a change orphans old state. Owner and role holder types are final too: a deployed contract
+gains contract owners and role holders through verifier keys alone, replaced or added (see
+`Ownable`).
 
 ## Testing architecture
 
 The suite mirrors the module map: each domain's `test/` holds mocks that expose internals,
 simulators and test witnesses, and presets keep their specs beside them. The same specs run dry on
 the simulator and, except the witness-only ones, live on a local Midnight stack.
-Integration specs compose modules into one contract to pin caller authentication,
-init-state isolation, supply conservation and privacy.
+Integration specs compose modules into one contract, or make one contract call another, to pin
+caller authentication, init-state isolation, supply conservation and privacy. Specs on the
+cross-contract harness (`test-utils/c2c`) run dry only.
 The live harness and the CI scripts have their own dry tests.
 
 Beyond behaviour, specs pin invariants, properties, concurrency, compatibility and privacy,
@@ -150,8 +158,9 @@ Test commands are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Constraints and non-goals
 
-- **Contract-to-contract calls are not used yet.** The modules still reject contract recipients
-  and role grantees. `ConfidentialFungibleToken` is EOA-only anyway: contracts hold no private key.
+- **Outside `access`, contract-to-contract calls are not used yet.** The other modules still reject
+  contract recipients. `ConfidentialFungibleToken` is EOA-only anyway: contracts hold no private
+  key.
 - **No native `Uint<256>`, dynamic arrays, events or introspection.** `Uint` stops at 248 bits; `math/Uint256` is a two-limb struct. `MultiToken` has no batch operations,
   and neither `FungibleToken` nor `MultiToken` claims ERC-20 or ERC-1155 compatibility.
 - **Compiler and backend issues.** The shared init flags above, the newer backend's blockers in

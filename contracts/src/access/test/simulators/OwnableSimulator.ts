@@ -63,6 +63,17 @@ export class OwnableSimulator extends OwnableSimulatorBase {
   }
 
   /**
+   * @description Sets the initial owner. The constructor already calls it when
+   * `isInit` is true.
+   * @param initialOwner - The initial owner.
+   */
+  public initialize(
+    initialOwner: Either<Uint8Array, ContractAddress>,
+  ): Promise<[]> {
+    return this.circuits.impure.initialize(initialOwner);
+  }
+
+  /**
    * @description Returns the current contract owner.
    * @returns The contract owner.
    */

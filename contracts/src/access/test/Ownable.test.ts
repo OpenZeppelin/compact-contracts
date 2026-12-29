@@ -92,6 +92,35 @@ const otherShapeCallers = [
 
 const NOT_OWNER = 'Ownable: caller is not the owner';
 
+// Contract callers
+const OWNER_CONTRACT_CALLER: Caller = { identifier: OWNER_CONTRACT };
+const RECIPIENT_CONTRACT_CALLER: Caller = { identifier: RECIPIENT_CONTRACT };
+
+/** Every circuit that checks the owner, as `caller` calls it. */
+const guardedCircuits = [
+  ['assertOnlyOwner', (caller: Caller) => ownable.assertOnlyOwner(caller)],
+  [
+    'transferOwnership',
+    (caller: Caller) => ownable.transferOwnership(caller, NEW_OWNER.either),
+  ],
+  [
+    '_unsafeTransferOwnership',
+    (caller: Caller) =>
+      ownable._unsafeTransferOwnership(caller, NEW_OWNER.either),
+  ],
+  ['renounceOwnership', (caller: Caller) => ownable.renounceOwnership(caller)],
+] as const;
+
+const zeroCallerShapes = [
+  ['the zero key', callerWith(true, zeroBytes, zeroBytes)],
+  ['the zero key with a dirty contract arm', callerWith(true, zeroBytes, DIRT)],
+  ['the zero contract', callerWith(false, zeroBytes, zeroBytes)],
+  [
+    'the zero contract with a dirty key arm',
+    callerWith(false, DIRT, zeroBytes),
+  ],
+] as const;
+
 describe('Ownable', () => {
   describe('before initialized', () => {
     it('should initialize', async () => {
@@ -157,6 +186,13 @@ describe('Ownable', () => {
       ownable = await OwnableSimulator.create(OWNER.either, isInit);
     });
 
+    it('rejects a second initialize and keeps the owner', async () => {
+      await expect(ownable.initialize(NEW_OWNER.either)).rejects.toThrow(
+        'Ownable: contract already initialized',
+      );
+      expect(await ownable.owner()).toStrictEqual(OWNER.either);
+    });
+
     describe('owner', () => {
       it('should return owner', async () => {
         expect(await ownable.owner()).toEqual(OWNER.either);
@@ -184,7 +220,7 @@ describe('Ownable', () => {
 
         // Original owner rejected
         await expect(ownable.assertOnlyOwner(OWNER.caller)).rejects.toThrow(
-          'Ownable: contract address owner authentication is not yet supported',
+          'Ownable: caller is not the owner',
         );
 
         // Sample other accounts
@@ -192,9 +228,7 @@ describe('Ownable', () => {
           const sampleUser = makeUser(label);
           await expect(
             ownable.assertOnlyOwner(sampleUser.caller),
-          ).rejects.toThrow(
-            'Ownable: contract address owner authentication is not yet supported',
-          );
+          ).rejects.toThrow('Ownable: caller is not the owner');
         }
       });
     });
@@ -271,9 +305,8 @@ describe('Ownable', () => {
         await ownable._unsafeTransferOwnership(OWNER.caller, OWNER_CONTRACT);
         expect(await ownable.owner()).toEqual(OWNER_CONTRACT);
 
-        // No one can authenticate, c2c not supported
         await expect(ownable.assertOnlyOwner(OWNER.caller)).rejects.toThrow(
-          'Ownable: contract address owner authentication is not yet supported',
+          'Ownable: caller is not the owner',
         );
       });
 
@@ -426,9 +459,8 @@ describe('Ownable', () => {
         await ownable._unsafeUncheckedTransferOwnership(OWNER_CONTRACT);
         expect(await ownable.owner()).toEqual(OWNER_CONTRACT);
 
-        // No one can authenticate, c2c not supported
         await expect(ownable.assertOnlyOwner(OWNER.caller)).rejects.toThrow(
-          'Ownable: contract address owner authentication is not yet supported',
+          'Ownable: caller is not the owner',
         );
       });
 
@@ -489,6 +521,114 @@ describe('Ownable', () => {
         expect(stored.is_left).toBe(false);
         expect(stored.left).toEqual(zeroBytes);
         expect(stored.right).toEqual(utils.encodeToAddress('OWNER_CONTRACT'));
+      });
+    });
+
+    describe('when the owner is a contract', () => {
+      beforeEach(async () => {
+        await ownable._unsafeTransferOwnership(OWNER.caller, OWNER_CONTRACT);
+        expect(await ownable.owner()).toStrictEqual(OWNER_CONTRACT);
+      });
+
+      it('passes the owner contract', async () => {
+        expect(
+          await ownable.assertOnlyOwner(OWNER_CONTRACT_CALLER),
+        ).toStrictEqual([]);
+      });
+
+      describe.each(guardedCircuits)('%s', (_, call) => {
+        it.each([
+          ['another contract', RECIPIENT_CONTRACT_CALLER],
+          ['the previous key owner', OWNER.caller],
+          ...zeroCallerShapes,
+        ] as const)('rejects %s', async (_, caller) => {
+          await expect(call(caller)).rejects.toThrow(NOT_OWNER);
+          expect(await ownable.owner()).toStrictEqual(OWNER_CONTRACT);
+        });
+      });
+
+      it("rejects a key with the bytes of the owner contract's address", async () => {
+        await expect(
+          ownable.assertOnlyOwner(
+            callerWith(true, OWNER_CONTRACT.right.bytes, zeroBytes),
+          ),
+        ).rejects.toThrow(NOT_OWNER);
+      });
+
+      it("rejects the owner contract's address with a dirty key arm", async () => {
+        await expect(
+          ownable.assertOnlyOwner(
+            callerWith(false, DIRT, OWNER_CONTRACT.right.bytes),
+          ),
+        ).rejects.toThrow(NOT_OWNER);
+      });
+
+      it('hands ownership from the contract to a key', async () => {
+        await ownable.transferOwnership(
+          OWNER_CONTRACT_CALLER,
+          NEW_OWNER.either,
+        );
+
+        expect(await ownable.owner()).toStrictEqual(NEW_OWNER.either);
+        expect(await ownable.assertOnlyOwner(NEW_OWNER.caller)).toStrictEqual(
+          [],
+        );
+        await expect(
+          ownable.assertOnlyOwner(OWNER_CONTRACT_CALLER),
+        ).rejects.toThrow(NOT_OWNER);
+      });
+
+      it('hands ownership from the contract to another contract through _unsafeTransferOwnership', async () => {
+        await ownable._unsafeTransferOwnership(
+          OWNER_CONTRACT_CALLER,
+          RECIPIENT_CONTRACT,
+        );
+
+        expect(await ownable.owner()).toStrictEqual(RECIPIENT_CONTRACT);
+        expect(
+          await ownable.assertOnlyOwner(RECIPIENT_CONTRACT_CALLER),
+        ).toStrictEqual([]);
+        await expect(
+          ownable.assertOnlyOwner(OWNER_CONTRACT_CALLER),
+        ).rejects.toThrow(NOT_OWNER);
+      });
+
+      it('rejects a contract recipient in transferOwnership when the owner contract calls', async () => {
+        await expect(
+          ownable.transferOwnership(OWNER_CONTRACT_CALLER, RECIPIENT_CONTRACT),
+        ).rejects.toThrow('Ownable: unsafe ownership transfer');
+        expect(await ownable.owner()).toStrictEqual(OWNER_CONTRACT);
+      });
+
+      it('leaves no owner once the owner contract renounces', async () => {
+        await ownable.renounceOwnership(OWNER_CONTRACT_CALLER);
+
+        expect(await ownable.owner()).toStrictEqual(ZERO_ACCOUNT);
+        await expect(
+          ownable.assertOnlyOwner(OWNER_CONTRACT_CALLER),
+        ).rejects.toThrow(NOT_OWNER);
+      });
+    });
+
+    it("rejects a contract at the bytes of the key owner's account", async () => {
+      expect(await ownable.owner()).toStrictEqual(OWNER.either);
+
+      await expect(
+        ownable.assertOnlyOwner(callerWith(false, zeroBytes, OWNER.accountId)),
+      ).rejects.toThrow(NOT_OWNER);
+    });
+
+    describe('when the owner is the zero contract', () => {
+      beforeEach(async () => {
+        await ownable._unsafeUncheckedTransferOwnership(ZERO_CONTRACT);
+        expect(await ownable.owner()).toStrictEqual(ZERO_CONTRACT);
+      });
+
+      describe.each(guardedCircuits)('%s', (_, call) => {
+        it.each(zeroCallerShapes)('rejects %s', async (_, caller) => {
+          await expect(call(caller)).rejects.toThrow(NOT_OWNER);
+          expect(await ownable.owner()).toStrictEqual(ZERO_CONTRACT);
+        });
       });
     });
 
