@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgrade the Compact toolchain and Midnight dependencies:
   - compiler `0.36.0` → `0.38.0` (language `0.30.0`)
   - `@midnight-ntwrk/compact-runtime` `0.21.0` → `@midnightntwrk/compact-runtime-v1` `0.23.0`
+  - `@openzeppelin/compact-simulator` `^0.5.0` → `^0.7.0`
+  - `@openzeppelin/compact-cli` `^0.2.0` → `^0.4.0`
+  - `@openzeppelin/compact-deployer` `^0.4.0` → `^0.6.0`
     Every module now declares `pragma language_version >= 0.30.0`, so an older compiler rejects it with a version error. Rebuild artifacts and move clients to midnight-js `7.0.0-rc.1` (`@midnightntwrk/*`), which refuses artifacts built with 0.36.0. The upgrade changes no ledger layout and no derived identifier. (#1454)
 - Every circuit that receives, mints or sends a shielded coin in `ForwarderPrivate`, `ForwarderShielded`, `ShieldedTreasury`, `ShieldedTreasuryStateless`, `NativeShieldedStatelessTreasury`, `NativeShieldedTokenIssuer`, `NativeShieldedToken`, `NativeShieldedTokenFamily`, `NativeShieldedTokenCore` and `ZOwnableNativeShieldedToken` gets a new verifier key and 6 to 48 more rows at the same `k`. (#1454)
   - Until you rotate or redeploy, keep the 0.36.0 artifacts and midnight-js, but force `@midnightntwrk/ledger-v9` to `1.0.2` (`resolutions`/`overrides`). With `1.0.0-rc.5`, node 2.1.101 rejects `ShieldedTreasury._deposit` and `_send` and `NativeShieldedStatelessTreasury.execute` (`ran out of gas budget`).

@@ -47,7 +47,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@openzeppelin/compact-cli": "^0.2.0"
+    "@openzeppelin/compact-cli": "^0.4.0"
   },
   "devDependencies": {
     "@midnightntwrk/compact-js": "6.2.0-rc.0",
@@ -62,8 +62,8 @@
     "@midnightntwrk/wallet-sdk-address-format": "4.0.1",
     "@noble/curves": "^2.2.0",
     "@noble/hashes": "^2.4.0",
-    "@openzeppelin/compact-deployer": "^0.4.0",
-    "@openzeppelin/compact-simulator": "^0.5.0",
+    "@openzeppelin/compact-deployer": "^0.6.0",
+    "@openzeppelin/compact-simulator": "^0.7.0",
     "@tsconfig/node24": "^24.0.6",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "^5.0.0",
