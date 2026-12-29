@@ -23,6 +23,24 @@ const CODE = CODE_LINES.join('\n');
 const linesMatching = (pattern: RegExp): string[] =>
   CODE_LINES.filter((line) => pattern.test(line));
 
+/**
+ * The code lines of the exported circuit `name`, from its header to its
+ * closing brace. Throws if a marker is missing, so an empty slice cannot
+ * pass a check.
+ */
+const circuitLines = (name: string): string[] => {
+  const start = CODE_LINES.findIndex((line) =>
+    line.startsWith(`export pure circuit ${name}(`),
+  );
+  const end = CODE_LINES.findIndex(
+    (line, index) => index > start && line === '}',
+  );
+  if (start < 0 || end < 0) {
+    throw new Error(`circuit ${name} not found in the source`);
+  }
+  return CODE_LINES.slice(start, end + 1);
+};
+
 describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
   it('should declare no ledger state', () => {
     expect(linesMatching(/\bledger\b/)).toStrictEqual([]);
@@ -74,6 +92,10 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'Uint256: invalid quotient',
       'Uint256: sqrt overestimate',
       'Uint256: sqrt underestimate',
+      'Uint256: value exceeds field modulus',
+      'Uint256: field limbs exceed modulus',
+      'Uint256: invalid field limbs',
+      'Uint256: invalid bytes',
     ]);
   });
 
@@ -99,6 +121,10 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
       'verifyMulChecked',
       'verifyDivRem',
       'verifySqrt',
+      'toField',
+      'fromField',
+      'verifyFromField',
+      'verifyToBytes32',
     ]);
   });
 
@@ -106,11 +132,20 @@ describe.skipIf(isLiveBackend())('Uint256 privacy: the module surface', () => {
     expect(linesMatching(/^export circuit\b/)).toStrictEqual([]);
   });
 
-  it('should never compare whole values in Field', () => {
-    // The one Field equation, the full product of two limbs, is checked in
-    // Uint128. Every Field product here is a cross term cast back to a
-    // Uint before any comparison.
-    expect(linesMatching(/as Field\) ==/)).toStrictEqual([]);
+  it('should bound every Field equation before it', () => {
+    // The full product of two limbs is checked in Uint128. The only Field
+    // equation here, in verifyFromField, follows the bound of the limbs
+    // below the modulus, inside the same circuit. Every Field product here
+    // is a cross term cast back to a Uint before any comparison.
+    const equation = /as Field\) ==/;
+    expect(linesMatching(equation)).toHaveLength(1);
+    const body = circuitLines('verifyFromField');
+    const guardAt = body.findIndex((line) =>
+      /^assert\(ltModulus\(x\), "Uint256: field limbs/.test(line),
+    );
+    const equationAt = body.findIndex((line) => equation.test(line));
+    expect(guardAt).toBeGreaterThan(0);
+    expect(equationAt).toBeGreaterThan(guardAt);
     const products = linesMatching(/as Field\) \* \(/);
     expect(products).toHaveLength(2);
     for (const product of products) {
