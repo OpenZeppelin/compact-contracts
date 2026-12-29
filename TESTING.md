@@ -20,7 +20,8 @@ yarn test:coverage   # what CI runs: the unit suite plus the 95% per-file gate o
 
 Composed-contract specs under `contracts/test/integration/specs`: several modules assembled
 into one contract under `test/integration/_mocks`, then deployed and driven as a unit. Same
-mock backend as the unit tests.
+mock backend as the unit tests, except specs where one contract calls another: those use
+`test-utils/c2c` and run dry only.
 
 ```bash
 yarn test:integration
