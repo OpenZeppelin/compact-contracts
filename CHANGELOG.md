@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 - Add `crypto/signature/JubjubSchnorr`: `verify<D, M>(domain, pk, signature, message)` aborts unless `signature` is a Schnorr signature over Jubjub under the challenge `persistentHash([domain, R, pk, message, grindNonce])`, which the module derives. `validatePublicKey(pk)` runs the key checks alone, and `challenge<D, M>` returns the digest a signer grinds below the subgroup order. (#1394)
+- Add `crypto/authentication/AuthContractCaller`: `authenticate()` returns the calling contract as a `Caller`. It fails with `AuthContractCaller: caller is not a contract` for a user or no caller, and with `AuthContractCaller: zero caller` for the zero address. The composing contract calls it only in entry points for contracts, next to the ones for keys. (#1473)
 
 ### Changed (breaking)
 
@@ -25,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `math/Uint256` re-exports its `Uint256` type from `math/Uint128`, which declares it as the result of the full product, so the two modules share one type. A consumer imports it from either module as before. (#1314)
+- `Ownable.assertOnlyOwner` accepts a contract owner, authenticated with `AuthContractCaller`. `Ownable: contract address owner authentication is not yet supported` is gone: a key caller of a contract-owned contract now fails with `Ownable: caller is not the owner`. `assertOnlyOwner` goes from 289 to 266 rows and stays at k=9, and `transferOwnership`, `_unsafeTransferOwnership` and `renounceOwnership` lose the same 23 rows. Signatures and ledger layout are unchanged, so a deployed contract gains contract owners through verifier keys alone, replaced or added. (#1473)
+- `Ownable` and `AccessControl` keep the guards that reject a contract address and the `_unsafe` circuits that accept one, and their docs no longer announce a removal. A contract that exports entry points for both kinds of caller uses the `_unsafe` circuits. `AccessControl._unsafeGrantRole` still checks no caller, so that contract checks the role's admin itself. (#1473)
+- `ZOwnablePK` and `ShieldedAccessControl` admit keys only, and their docs no longer present that as temporary: a contract's address is public whenever it acts, which defeats the commitment. For a contract owner or role holder, use `Ownable` or `AccessControl`. (#1473)
 
 ### Removed
 
