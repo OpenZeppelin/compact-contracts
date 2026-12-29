@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes `UintN`'s shifts so they can be driven directly from
+// off-chain tests, at N = 0, 8, 64, 128 and 248. `shr<N>_<k>` fixes `k`,
+// `shr<N>` takes it at run time. DO NOT deploy or use this contract in any
+// production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../UintN"<0> prefix U0_;
+
+import "../../UintN"<8> prefix U8_;
+
+import "../../UintN"<64> prefix U64_;
+
+import "../../UintN"<128> prefix U128_;
+
+import "../../UintN"<248> prefix U248_;
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export {
+  U0_unboundedShr,
+  U8_shr,
+  U8_unboundedShr,
+  U64_shr,
+  U64_unboundedShr,
+  U128_shr,
+  U128_unboundedShr,
+  U248_shr,
+  U248_unboundedShr
+};
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit shr8_8(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_shr(x, 8);
+}
+
+export circuit shr8_7(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_shr(x, 7);
+}
+
+export circuit shr8_0(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_shr(x, 0);
+}
+
+export circuit shr64_61(x: Uint<64>): Uint<64> {
+  _invocations.increment(1);
+  return U64_shr(x, 61);
+}
+
+export circuit shr128_126(x: Uint<128>): Uint<128> {
+  _invocations.increment(1);
+  return U128_shr(x, 126);
+}
+
+export circuit shr128_1(x: Uint<128>): Uint<128> {
+  _invocations.increment(1);
+  return U128_shr(x, 1);
+}
+
+export circuit shr248_240(x: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_shr(x, 240);
+}
+
+export circuit shr8(x: Uint<8>, k: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_shr(x, k);
+}
+
+export circuit shr128(x: Uint<128>, k: Uint<8>): Uint<128> {
+  _invocations.increment(1);
+  return U128_shr(x, k);
+}
+
+export circuit unboundedShr0_0(x: Uint<0>): Uint<0> {
+  _invocations.increment(1);
+  return U0_unboundedShr(x, 0);
+}
+
+export circuit unboundedShr8_8(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_unboundedShr(x, 8);
+}
+
+export circuit unboundedShr8_7(x: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_unboundedShr(x, 7);
+}
+
+export circuit unboundedShr128_126(x: Uint<128>): Uint<128> {
+  _invocations.increment(1);
+  return U128_unboundedShr(x, 126);
+}
+
+export circuit unboundedShr128_64(x: Uint<128>): Uint<128> {
+  _invocations.increment(1);
+  return U128_unboundedShr(x, 64);
+}
+
+export circuit unboundedShr248_240(x: Uint<248>): Uint<248> {
+  _invocations.increment(1);
+  return U248_unboundedShr(x, 240);
+}
+
+export circuit unboundedShr8(x: Uint<8>, k: Uint<8>): Uint<8> {
+  _invocations.increment(1);
+  return U8_unboundedShr(x, k);
+}
+
+export circuit unboundedShr128(x: Uint<128>, k: Uint<8>): Uint<128> {
+  _invocations.increment(1);
+  return U128_unboundedShr(x, k);
+}

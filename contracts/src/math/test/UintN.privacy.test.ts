@@ -1,7 +1,7 @@
 /**
  * Privacy claims for math/UintN, read from its source. The module reads only
- * its arguments, publishes nothing and has no failure path, so whether a call
- * wrapped stays private to the caller.
+ * its arguments and publishes nothing, so whether a call wrapped stays private
+ * to the caller.
  */
 
 import { readFileSync } from 'node:fs';
@@ -37,16 +37,30 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
     expect(linesMatching(/\bdisclose\s*\(/)).toStrictEqual([]);
   });
 
-  it('should not assert', () => {
-    expect(linesMatching(/\bassert\s*\(/)).toStrictEqual([]);
+  // It does not read `x`, so a failure tells nothing about it.
+  it('should assert only the shift', () => {
+    expect(linesMatching(/\bassert\s*\(/)).toStrictEqual([
+      'assert(k < N, "UintN: k must be below N");',
+    ]);
   });
 
-  it('should export MODULUS, wrappingAdd and wrappingSub as pure circuits', () => {
+  it('should import Fq alone', () => {
+    expect(linesMatching(/^import\b/)).toStrictEqual([
+      'import "./Fq" prefix Fq_;',
+    ]);
+  });
+
+  it('should export every circuit as pure', () => {
     const names = linesMatching(/^export pure circuit /).map(
       (line) => line.match(/^export pure circuit (\w+)/)?.[1],
     );
 
-    expect(names).toStrictEqual(['MODULUS', 'wrappingAdd', 'wrappingSub']);
+    expect(names).toStrictEqual([
+      'wrappingAdd',
+      'wrappingSub',
+      'shr',
+      'unboundedShr',
+    ]);
   });
 
   it('should not export an impure circuit', () => {
@@ -57,10 +71,10 @@ describe.skipIf(isLiveBackend())('UintN privacy: the module surface', () => {
     expect(linesMatching(/\b(if|for)\s*\(/)).toStrictEqual([]);
   });
 
-  it('should cast each select as a whole, outside its arms', () => {
-    expect(linesMatching(/\?/)).toStrictEqual([
+  it('should cast each wrapping select as a whole, outside its arms', () => {
+    expect(linesMatching(/^return \((wraps|a < b) \?/)).toStrictEqual([
       'return (wraps ? sum - modulus : sum) as Uint<N>;',
-      'return (a < b ? diff + MODULUS() : diff) as Uint<N>;',
+      'return (a < b ? diff + Fq_exp2(N) : diff) as Uint<N>;',
     ]);
   });
 });

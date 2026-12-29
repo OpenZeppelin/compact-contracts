@@ -7,7 +7,6 @@ let uintNSimulator: UintNSimulator;
 /** The mock's wrappers for one instantiation `UintN<n>`. */
 type Width = {
   n: bigint;
-  modulus: () => Promise<bigint>;
   add: (a: bigint, b: bigint) => Promise<bigint>;
   sub: (a: bigint, b: bigint) => Promise<bigint>;
 };
@@ -15,31 +14,26 @@ type Width = {
 const WIDTHS: Width[] = [
   {
     n: 7n,
-    modulus: () => uintNSimulator.MODULUS7(),
     add: (a, b) => uintNSimulator.wrappingAdd7(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub7(a, b),
   },
   {
     n: 8n,
-    modulus: () => uintNSimulator.MODULUS8(),
     add: (a, b) => uintNSimulator.wrappingAdd8(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub8(a, b),
   },
   {
     n: 64n,
-    modulus: () => uintNSimulator.MODULUS64(),
     add: (a, b) => uintNSimulator.wrappingAdd64(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub64(a, b),
   },
   {
     n: 247n,
-    modulus: () => uintNSimulator.MODULUS247(),
     add: (a, b) => uintNSimulator.wrappingAdd247(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub247(a, b),
   },
   {
     n: 248n,
-    modulus: () => uintNSimulator.MODULUS248(),
     add: (a, b) => uintNSimulator.wrappingAdd248(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub248(a, b),
   },
@@ -52,7 +46,6 @@ type TruthTable = readonly (readonly [bigint, bigint, bigint])[];
 const DEGENERATE: (Width & { sums: TruthTable; differences: TruthTable })[] = [
   {
     n: 0n,
-    modulus: () => uintNSimulator.MODULUS0(),
     add: (a, b) => uintNSimulator.wrappingAdd0(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub0(a, b),
     sums: [[0n, 0n, 0n]],
@@ -60,7 +53,6 @@ const DEGENERATE: (Width & { sums: TruthTable; differences: TruthTable })[] = [
   },
   {
     n: 1n,
-    modulus: () => uintNSimulator.MODULUS1(),
     add: (a, b) => uintNSimulator.wrappingAdd1(a, b),
     sub: (a, b) => uintNSimulator.wrappingSub1(a, b),
     sums: [
@@ -82,43 +74,36 @@ const DEGENERATE: (Width & { sums: TruthTable; differences: TruthTable })[] = [
 const PURE_REEXPORTS: Width[] = [
   {
     n: 0n,
-    modulus: () => uintNSimulator.circuits.pure.U0_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U0_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U0_wrappingSub(a, b),
   },
   {
     n: 1n,
-    modulus: () => uintNSimulator.circuits.pure.U1_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U1_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U1_wrappingSub(a, b),
   },
   {
     n: 7n,
-    modulus: () => uintNSimulator.circuits.pure.U7_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U7_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U7_wrappingSub(a, b),
   },
   {
     n: 8n,
-    modulus: () => uintNSimulator.circuits.pure.U8_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U8_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U8_wrappingSub(a, b),
   },
   {
     n: 64n,
-    modulus: () => uintNSimulator.circuits.pure.U64_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U64_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U64_wrappingSub(a, b),
   },
   {
     n: 247n,
-    modulus: () => uintNSimulator.circuits.pure.U247_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U247_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U247_wrappingSub(a, b),
   },
   {
     n: 248n,
-    modulus: () => uintNSimulator.circuits.pure.U248_MODULUS(),
     add: (a, b) => uintNSimulator.circuits.pure.U248_wrappingAdd(a, b),
     sub: (a, b) => uintNSimulator.circuits.pure.U248_wrappingSub(a, b),
   },
@@ -137,14 +122,6 @@ const outOfRange = (M: bigint): string =>
 describe('UintN', () => {
   beforeAll(async () => {
     uintNSimulator = await UintNSimulator.create();
-  });
-
-  describe('MODULUS', () => {
-    for (const { n, modulus } of WIDTHS) {
-      it(`should return 2^${n} for Uint<${n}>`, async () => {
-        expect(await modulus()).toBe(1n << n);
-      });
-    }
   });
 
   describe('wrappingAdd', () => {
@@ -257,14 +234,10 @@ describe('UintN: Uint<0> and Uint<1>, whole domain', () => {
     uintNSimulator = await UintNSimulator.create();
   });
 
-  for (const { n, modulus, add, sub, sums, differences } of DEGENERATE) {
+  for (const { n, add, sub, sums, differences } of DEGENERATE) {
     const M = 1n << n;
 
     describe(`Uint<${n}>`, () => {
-      it(`should return 2^${n} from MODULUS`, async () => {
-        expect(await modulus()).toBe(M);
-      });
-
       describe('wrappingAdd', () => {
         for (const [a, b, sum] of sums) {
           it(`should return ${sum} for ${a} + ${b}`, async () => {
@@ -305,15 +278,11 @@ describe('UintN: pure re-exports', () => {
     uintNSimulator = await UintNSimulator.create();
   });
 
-  for (const { n, modulus, add, sub } of PURE_REEXPORTS) {
+  for (const { n, add, sub } of PURE_REEXPORTS) {
     const M = 1n << n;
     const MAX = M - 1n;
 
     describe(`Uint<${n}>`, () => {
-      it(`should return 2^${n} from MODULUS`, async () => {
-        expect(await modulus()).toBe(M);
-      });
-
       it(`should return (MAX + MAX) mod 2^${n} from wrappingAdd`, async () => {
         expect(await add(MAX, MAX)).toBe((MAX + MAX) % M);
       });

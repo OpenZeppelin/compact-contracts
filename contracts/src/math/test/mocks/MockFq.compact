@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes the Fq module's circuits so they can be driven
+// directly from off-chain tests. `pow_<e>` and `exp2_<e>` fix the exponent,
+// `pow` and `exp2` take it at run time. DO NOT deploy or use this contract in
+// any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../Fq" prefix Fq_;
+
+// Pure, so a spec can sweep inputs without a ledger round trip per call.
+export { Fq_TWO_INV, Fq_pow, Fq_exp2 };
+
+// Keeps every circuit below impure. Without a ledger write the compiler
+// promotes them to pure, and the artifact ships without ZKIR or proving keys,
+// leaving the circuits evaluated but never proven.
+ledger _invocations: Counter;
+
+export circuit TWO_INV(): Field {
+  _invocations.increment(1);
+  return Fq_TWO_INV();
+}
+
+export circuit pow(base: Field, exponent: Uint<8>): Field {
+  _invocations.increment(1);
+  return Fq_pow(base, exponent);
+}
+
+// The exponent as a literal, which the compiler folds.
+export circuit pow_0(base: Field): Field {
+  _invocations.increment(1);
+  return Fq_pow(base, 0);
+}
+
+export circuit pow_1(base: Field): Field {
+  _invocations.increment(1);
+  return Fq_pow(base, 1);
+}
+
+export circuit pow_5(base: Field): Field {
+  _invocations.increment(1);
+  return Fq_pow(base, 5);
+}
+
+export circuit pow_255(base: Field): Field {
+  _invocations.increment(1);
+  return Fq_pow(base, 255);
+}
+
+export circuit exp2(exponent: Uint<8>): Field {
+  _invocations.increment(1);
+  return Fq_exp2(exponent);
+}
+
+export circuit exp2_0(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(0);
+}
+
+export circuit exp2_1(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(1);
+}
+
+export circuit exp2_64(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(64);
+}
+
+export circuit exp2_248(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(248);
+}
+
+export circuit exp2_254(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(254);
+}
+
+export circuit exp2_255(): Field {
+  _invocations.increment(1);
+  return Fq_exp2(255);
+}
