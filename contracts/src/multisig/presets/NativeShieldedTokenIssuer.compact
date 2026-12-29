@@ -15,8 +15,10 @@ pragma language_version >= 0.28.0;
  *
  * Composes `Secp256k1EcdsaMultisig` (signer commitments, approval checks),
  * `NativeShieldedToken` as `NST_` (one token; domain, `name`, `symbol` and
- * `decimals` fixed at construction) and `NativeShieldedTokenDerivedNonce` as
- * `NSTDerivedNonce_` (coin nonces derived from a counter).
+ * `decimals` fixed at construction), `NativeShieldedTokenCustody` as
+ * `NSTCustody_` (the coins this contract holds) and
+ * `NativeShieldedTokenDerivedNonce` as `NSTDerivedNonce_` (coin nonces derived
+ * from a counter).
  *
  * @dev Notation:
  * - `H<T>(...)`: `persistentHash<T>` (SHA-256) over the Compact encoding of
@@ -184,7 +186,7 @@ pragma language_version >= 0.28.0;
  * contract-held coins (from `mintToSelf` or `burnFromSelf` change) leave only
  * through `burnFromSelf`, supplied by the operator as
  * `QualifiedShieldedCoinInfo`. Moving such a coin anywhere else needs a
- * custody module composed by the consumer that records the coin without
+ * treasury module composed by the consumer that records the coin without
  * claiming it a second time; `ShieldedTreasury._deposit` is not that module
  * today (compact-contracts#1112). Coins minted to users are ordinary
  * Zswap coins the contract neither tracks nor restricts; a holder redeems by
@@ -227,7 +229,8 @@ pragma language_version >= 0.28.0;
  *
  * @dev Composition:
  * - Recipient privacy: pass a caller-supplied secret random nonce to
- *   `NST__mint` / `NST__mintToSelf` instead of `NSTDerivedNonce__deriveNonce()`.
+ *   `NST__mint` / `NSTCustody__mintToSelf` instead of
+ *   `NSTDerivedNonce__deriveNonce()`.
  * - Deposits: no deposit-and-hold path; `burn` receives and spends the
  *   holder's coin in one call.
  */
@@ -238,6 +241,7 @@ module NativeShieldedTokenIssuer<#t> {
   import "../../crypto/Eip712" prefix Eip712_;
   import "../../utils/EvmAbi" prefix EvmAbi_;
   import "../../token/NativeShieldedToken" prefix NST_;
+  import "../../token/extensions/NativeShieldedTokenCustody" prefix NSTCustody_;
   import "../../token/extensions/NativeShieldedTokenDerivedNonce" prefix NSTDerivedNonce_;
 
   // Named import/re-export of the composed modules' state only, so an
@@ -430,7 +434,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned coin info is the only copy available to the
    * recipient; deliver it out of band.
    *
-   * @constraints k=17, rows=126141
+   * @constraints k=17, rows=126129
    *
    * Requirements:
    *
@@ -478,7 +482,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned coin info is the contract's only record of the
    * holding; persist it for `burnFromSelf`.
    *
-   * @constraints k=17, rows=121920
+   * @constraints k=17, rows=121894
    *
    * Requirements:
    *
@@ -511,7 +515,8 @@ module NativeShieldedTokenIssuer<#t> {
 
     Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
 
-    return NST__mintToSelf(amount, NSTDerivedNonce__deriveNonce());
+    NST_assertInitialized();
+    return NSTCustody__mintToSelf(_domain, amount, NSTDerivedNonce__deriveNonce());
   }
 
   /**
@@ -620,7 +625,8 @@ module NativeShieldedTokenIssuer<#t> {
 
     Secp256k1EcdsaMultisig_assertApprovals(msgHash, pubkeys, signatures);
 
-    return NST__burnFromSelf(coin, amount);
+    NST_assertInitialized();
+    return NSTCustody__burnFromSelf(_domain, coin, amount);
   }
 
   /**

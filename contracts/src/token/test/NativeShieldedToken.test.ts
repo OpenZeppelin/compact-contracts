@@ -3,15 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
 import {
-  bytesToHex,
-  zswapDelta,
-  zswapSnapshot,
-} from '#test-utils/fixtures/zswap.js';
-import {
-  contractOwner,
-  getQualifiedShieldedCoinInfo,
-} from '#test-utils/harness/NativeShieldedTokenTracker.js';
-import {
   NativeShieldedTokenSimulator,
   type NativeShieldedTokenSimulator as Sim,
 } from './simulators/NativeShieldedTokenSimulator.js';
@@ -46,34 +37,10 @@ const AMOUNT = 1_000n;
 const PARTIAL = 600n;
 const MAX_U64 = (1n << 64n) - 1n;
 
-// Dry deploy address. Non-zero, since `_mintToSelf` rejects the zero
-// `dummyContractAddress()` default as a recipient.
-const SELF_ADDRESS = utils.toHexPadded('SELF');
-const AT_SELF = isLiveBackend() ? {} : { contractAddress: SELF_ADDRESS };
-
 const deploy = (init = INIT): Promise<NativeShieldedTokenSimulator> =>
-  NativeShieldedTokenSimulator.create(
-    DOMAIN,
-    NAME,
-    SYMBOL,
-    DECIMALS,
-    init,
-    AT_SELF,
-  );
+  NativeShieldedTokenSimulator.create(DOMAIN, NAME, SYMBOL, DECIMALS, init);
 
 let token: NativeShieldedTokenSimulator;
-
-// Dry only: the live backend keeps no Zswap local state to read.
-const outputsOf = (
-  snapshot: ReturnType<typeof zswapSnapshot>,
-  coin: { nonce: Uint8Array; color: Uint8Array; value: bigint },
-) =>
-  zswapDelta(token, snapshot).outputs.filter(
-    (o) =>
-      o.coinInfo.value === coin.value &&
-      bytesToHex(o.coinInfo.nonce) === bytesToHex(coin.nonce) &&
-      bytesToHex(o.coinInfo.color) === bytesToHex(coin.color),
-  );
 
 describe('NativeShieldedToken (Fungible profile)', () => {
   describe('initialization', () => {
@@ -89,6 +56,10 @@ describe('NativeShieldedToken (Fungible profile)', () => {
 
     it('should report initialized after construction', async () => {
       expect(await token.isInitialized()).toBe(true);
+    });
+
+    it('should pass assertInitialized after construction', async () => {
+      await expect(token.assertInitialized()).resolves.toEqual([]);
     });
 
     it('should compute tokenColor as a 32-byte value at call time', async () => {
@@ -111,25 +82,18 @@ describe('NativeShieldedToken (Fungible profile)', () => {
 
     type FailingCircuit = [method: keyof Sim, args: unknown[]];
     const circuitsToFail: FailingCircuit[] = [
+      ['assertInitialized', []],
       ['name', []],
       ['symbol', []],
       ['decimals', []],
       ['tokenColor', []],
       ['_mint', [RECIPIENT, AMOUNT, b32('n')]],
-      ['_mintToSelf', [AMOUNT, b32('n')]],
       [
         '_burn',
         [
           { nonce: b32('cn'), color: b32('c'), value: AMOUNT },
           AMOUNT,
           REFUND_TO,
-        ],
-      ],
-      [
-        '_burnFromSelf',
-        [
-          { nonce: b32('cn'), color: b32('c'), value: AMOUNT, mt_index: 0n },
-          AMOUNT,
         ],
       ],
     ];
@@ -178,35 +142,6 @@ describe('NativeShieldedToken (Fungible profile)', () => {
       await expect(token._mint(ZERO_KEY, AMOUNT, b32('z'))).rejects.toThrow(
         'NativeShieldedToken: invalid recipient',
       );
-    });
-  });
-
-  describe('_mintToSelf', () => {
-    beforeEach(async () => {
-      token = await deploy(INIT);
-    });
-
-    it('should return a coin with color = tokenColor, value = amount, nonce = arg', async () => {
-      const nonce = b32('self-mint-nonce-1');
-      const coin = await token._mintToSelf(AMOUNT, nonce);
-      expect(coin.value).toBe(AMOUNT);
-      expect(coin.nonce).toStrictEqual(nonce);
-      expect(coin.color).toStrictEqual(await token.tokenColor());
-    });
-
-    it.skipIf(isLiveBackend())(
-      'emits one Zswap output for a self-addressed mint',
-      async () => {
-        const before = zswapSnapshot(token);
-        const coin = await token._mintToSelf(AMOUNT, b32('self-once'));
-        expect(outputsOf(before, coin)).toHaveLength(1);
-      },
-    );
-
-    it('should mint the same color as _mint', async () => {
-      const minted = await token._mint(recipient(), AMOUNT, b32('to-user'));
-      const held = await token._mintToSelf(AMOUNT, b32('to-self'));
-      expect(held.color).toStrictEqual(minted.color);
     });
   });
 
@@ -284,61 +219,6 @@ describe('NativeShieldedToken (Fungible profile)', () => {
       expect(res.is_some).toBe(true);
       expect(res.value.value).toBe(AMOUNT - PARTIAL);
       expect(res.value.color).toStrictEqual(color);
-    });
-  });
-
-  describe('_burnFromSelf (contract-held coin)', () => {
-    let color: Uint8Array;
-    beforeEach(async () => {
-      token = await deploy(INIT);
-      color = await token.tokenColor();
-    });
-
-    const qCoinOf = (value: bigint, c: Uint8Array = color) => ({
-      nonce: b32('qcoin'),
-      color: c,
-      value,
-      mt_index: 0n,
-    });
-
-    const heldCoin = async (value: bigint, label: string) =>
-      getQualifiedShieldedCoinInfo(
-        contractOwner(token),
-        await token._mintToSelf(value, b32(label)),
-      );
-
-    it('should revert on a wrong-color coin', async () => {
-      await expect(
-        token._burnFromSelf(qCoinOf(AMOUNT, b32('wrong')), AMOUNT),
-      ).rejects.toThrow('NativeShieldedToken: wrong token');
-    });
-
-    it('should revert when amount > coin.value', async () => {
-      await expect(
-        token._burnFromSelf(qCoinOf(AMOUNT), AMOUNT + 1n),
-      ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
-    });
-
-    it('should return none on a full burn', async () => {
-      const coin = await heldCoin(AMOUNT, 'self-full');
-      const res = await token._burnFromSelf(coin, AMOUNT);
-      expect(res.is_some).toBe(false);
-    });
-
-    it('should return change on a partial burn and keep it spendable', async () => {
-      const coin = await heldCoin(AMOUNT, 'self-part');
-      const res = await token._burnFromSelf(coin, PARTIAL);
-      expect(res.is_some).toBe(true);
-      expect(res.value.value).toBe(AMOUNT - PARTIAL);
-      expect(res.value.color).toStrictEqual(color);
-
-      // Spending the change proves the contract received it, not just returned it.
-      const change = await getQualifiedShieldedCoinInfo(
-        contractOwner(token),
-        res.value,
-      );
-      const second = await token._burnFromSelf(change, AMOUNT - PARTIAL);
-      expect(second.is_some).toBe(false);
     });
   });
 });

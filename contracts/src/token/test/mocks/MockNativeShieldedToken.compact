@@ -12,7 +12,7 @@ import CompactStandardLibrary;
 import "../../NativeShieldedToken" prefix NativeShieldedToken_;
 
 export { ZswapCoinPublicKey, ContractAddress, Either, Maybe };
-export { ShieldedCoinInfo, QualifiedShieldedCoinInfo };
+export { ShieldedCoinInfo };
 
 // Unit mock for the NativeShieldedToken core module in isolation: no supply
 // accounting, no derived-nonce extension. Supply and nonce derivation have
@@ -42,6 +42,10 @@ export circuit isInitialized(): Boolean {
   return NativeShieldedToken_isInitialized();
 }
 
+export circuit assertInitialized(): [] {
+  NativeShieldedToken_assertInitialized();
+}
+
 export circuit name(): Opaque<"string"> {
   return NativeShieldedToken_name();
 }
@@ -66,24 +70,10 @@ export circuit _mint(
   return NativeShieldedToken__mint(recipient, amount, nonce);
 }
 
-export circuit _mintToSelf(
-  amount: Uint<64>,
-  nonce: Bytes<32>
-): ShieldedCoinInfo {
-  return NativeShieldedToken__mintToSelf(amount, nonce);
-}
-
 export circuit _burn(
   coin: ShieldedCoinInfo,
   amount: Uint<128>,
   refundTo: ZswapCoinPublicKey
 ): Maybe<ShieldedCoinInfo> {
   return NativeShieldedToken__burn(coin, amount, refundTo);
-}
-
-export circuit _burnFromSelf(
-  coin: QualifiedShieldedCoinInfo,
-  amount: Uint<128>
-): Maybe<ShieldedCoinInfo> {
-  return NativeShieldedToken__burnFromSelf(coin, amount);
 }

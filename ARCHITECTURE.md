@@ -64,7 +64,8 @@ module call still blocks the operation.
 
 The modules have not migrated to contract-to-contract calls yet, so value sent to a contract would
 be stranded. Until then the transparent tokens, `AccessControl` and `Ownable` reject contract
-addresses but keep `_unsafe` variants; native shielded tokens mint to coin public keys or to self.
+addresses but keep `_unsafe` variants; native shielded tokens mint to coin public keys, and to the
+contract itself only through the opt-in `NativeShieldedTokenCustody` extension.
 
 ### Domain separation and instance salts
 
@@ -119,8 +120,10 @@ in `ConfidentialNoteFungibleToken`.
 
 **Native Zswap coins** come from the `NativeShieldedToken` family. A coin's colour derives from the
 token domain and the contract's address, so only that contract mints it. Mint and burn widths
-differ because the protocol primitives impose it. `_burn` spends a coin paid into the transaction,
-`_burnFromSelf` one the contract holds. A held coin moves through Zswap, beyond the contract's view.
+differ because the protocol primitives impose it. `_burn` spends a coin paid into the transaction.
+The token modules pay coin public keys only; a contract holds its own coins by composing
+`NativeShieldedTokenCustody`, whose `_burnFromSelf` spends one. A coin a wallet holds moves through
+Zswap, beyond the contract's view.
 
 **Treasuries** hold value for a multisig and move it only through ungated building blocks.
 

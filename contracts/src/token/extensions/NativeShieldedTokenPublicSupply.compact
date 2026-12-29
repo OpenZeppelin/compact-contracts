@@ -44,13 +44,19 @@ pragma language_version >= 0.28.0;
  *   }
  *
  * @notice Privacy trade-off (read before composing): composing this extension
- * makes contract-mediated BURN amounts PUBLIC. The bare token's `_burn` /
- * `_burnFromSelf` are amount-private (their coin operations emit only
- * commitments and nullifiers, never the value; the `disclose()` wrappers they
- * require are compiler permission markers, not disclosure sinks). The
- * `_addBurned` write here is what puts the burned amount into the public
- * transcript. Compose this only when on-chain auditability is worth more than
- * burn-amount privacy.
+ * makes contract-mediated BURN amounts PUBLIC: the `_addBurned` write puts
+ * each burned amount into the public transcript. Without it, the bare
+ * token's `_burn` and the `NativeShieldedTokenCustody` burns publish only
+ * commitments and nullifiers, never the value (the `disclose()` wrappers they
+ * require are compiler permission markers, not disclosure sinks). That hides
+ * the amount only from an observer who does not know the spent coin's nonce.
+ * The spent coin is addressed to the contract and has no secret owner key, so
+ * whoever knows its nonce recovers the amount by trial against the
+ * burn-output commitment. A nonce from `NativeShieldedTokenDerivedNonce` is
+ * predictable from public state, and so is the nonce of every change coin
+ * evolved from it, so burns of those coins are not amount-private with or
+ * without this extension. Compose this only when on-chain auditability is
+ * worth more than the burn-amount privacy your burns otherwise have.
  *
  * @dev Mint amounts are already public via the protocol's `shieldedMints`
  * effect, so `_addMinted` adds accounting, not disclosure. See
@@ -97,7 +103,8 @@ module NativeShieldedTokenPublicSupply {
 
   /**
    * @description Adds `amount` to the contract-mediated burned total. Call once
-   * per successful `NativeShieldedToken._burn` / `_burnFromSelf`.
+   * per successful `NativeShieldedToken._burn` or `NativeShieldedTokenCustody`
+   * burn.
    * @dev Enforces `burned <= minted`; an unpaired or duplicate burn reverts.
    *
    * @constraints k=9, rows=216

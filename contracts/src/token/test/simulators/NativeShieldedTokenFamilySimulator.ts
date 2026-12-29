@@ -6,7 +6,6 @@ import {
   ledger,
   type Maybe,
   Contract as MockNativeShieldedTokenFamily,
-  type QualifiedShieldedCoinInfo,
   type ShieldedCoinInfo,
   type ZswapCoinPublicKey,
 } from '../../../../artifacts/token/test/mocks/MockNativeShieldedTokenFamily/contract/index.js';
@@ -125,18 +124,6 @@ export class NativeShieldedTokenFamilySimulator extends NativeShieldedTokenFamil
     return this.circuits.impure._mint(domain, recipient, amount, nonce);
   }
 
-  /**
-   * @description Mints `amount` of the `domain` token to the contract itself,
-   * claimed in the same call.
-   */
-  public _mintToSelf(
-    domain: Uint8Array,
-    amount: bigint,
-    nonce: Uint8Array,
-  ): Promise<ShieldedCoinInfo> {
-    return this.circuits.impure._mintToSelf(domain, amount, nonce);
-  }
-
   /** @description Burns `amount` from a same-tx `coin` of `domain`. */
   public _burn(
     domain: Uint8Array,
@@ -147,21 +134,17 @@ export class NativeShieldedTokenFamilySimulator extends NativeShieldedTokenFamil
     return this.circuits.impure._burn(domain, coin, amount, refundTo);
   }
 
-  /** @description Burns `amount` from a contract-held `coin` of `domain`. */
-  public _burnFromSelf(
-    domain: Uint8Array,
-    coin: QualifiedShieldedCoinInfo,
-    amount: bigint,
-  ): Promise<Maybe<ShieldedCoinInfo>> {
-    return this.circuits.impure._burnFromSelf(domain, coin, amount);
-  }
-
   ///
-  /// State reads
+  /// State reads and guards
   ///
 
   /** @description Whether the family module has been initialized. */
   public isInitialized(): Promise<boolean> {
     return this.circuits.impure.isInitialized();
+  }
+
+  /** @description Reverts unless the family module has been initialized. */
+  public assertInitialized(): Promise<[]> {
+    return this.circuits.impure.assertInitialized();
   }
 }

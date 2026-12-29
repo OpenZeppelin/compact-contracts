@@ -85,11 +85,18 @@ module NativeShieldedTokenPublicSupplyCore {
 
   /**
    * @description Adds `amount` to the contract-mediated burned total for
-   * `domain`. Call once per successful token `_burn` / `_burnFromSelf`.
+   * `domain`. Call once per successful token `_burn` or
+   * `NativeShieldedTokenCustody` burn.
    * @dev Enforces the per-domain `burned <= minted` invariant: a wrong-domain,
    * duplicate, or unpaired burn reverts rather than corrupting `totalSupply`.
    * The guard also keeps the add and the `totalSupply` subtraction within
    * bounds, so no separate overflow/underflow check is needed.
+   *
+   * @notice The write publishes `amount`. Leaving the call out does not make a
+   * burn amount-private on its own: whoever knows the spent coin's nonce
+   * recovers the amount by trial (see the privacy trade-off in
+   * `NativeShieldedTokenPublicSupply` and
+   * `NativeShieldedTokenFamilyPublicSupply`).
    *
    * @constraints k=9, rows=216
    *

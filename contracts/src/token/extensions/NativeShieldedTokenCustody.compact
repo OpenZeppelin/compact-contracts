@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (token/extensions/NativeShieldedTokenCustody.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module NativeShieldedTokenCustody
+ * @description Optional standalone extension for a contract that holds coins
+ * of its own native shielded token. It mints to the contract itself, burns
+ * from a coin the contract holds, and burns from a paid-in coin while keeping
+ * the change. It owns no state, imports no token module and needs no
+ * initialization.
+ *
+ * @notice Pairs with `NativeShieldedToken` and `NativeShieldedTokenFamily`,
+ * whose own circuits pay coin public keys only. Every circuit here takes the
+ * token's `domain`, which the consuming contract supplies: the sealed `_domain`
+ * of `NativeShieldedToken`, or the per-call domain of
+ * `NativeShieldedTokenFamily`.
+ *
+ *   export circuit mintToSelf(amount: Uint<64>, nonce: Bytes<32>): ShieldedCoinInfo {
+ *     Token_assertInitialized();
+ *     return Custody__mintToSelf(_domain, amount, nonce);
+ *   }
+ *
+ * @notice Initialization: this module cannot read the token module's
+ * initialization flag, so it does not check it (importing a token module from
+ * this directory would give it a separate copy of that state, see
+ * compact#270). The consuming contract MUST call the token module's
+ * `assertInitialized` before every circuit of this module, as above.
+ *
+ * @notice Constructor usage: do NOT call any circuit of this module during
+ * construction. The token module's `assertInitialized` passes once its
+ * `initialize` has run, so it does not stop a constructor from calling
+ * `initialize` and then a custody circuit in the same scope. In a constructor
+ * `kernel.self()` is not yet the contract's address, so the coin would carry a
+ * color the deployed contract can neither mint nor burn. These operations
+ * belong in post-deployment circuits.
+ *
+ * @notice Like the token modules, this one carries no access control: the
+ * consuming contract SHOULD gate every circuit.
+ *
+ * @notice Holding is all this module does. A coin held through it leaves only
+ * through `_burnFromSelf`; sending it anywhere else needs a treasury module
+ * that records the coin and spends it (see compact-contracts#1112). The
+ * consumer SHOULD persist every returned coin info: it is the contract's
+ * holding and is not otherwise recoverable.
+ *
+ * @dev Claiming
+ * The ledger accepts a contract-addressed commitment only if the recipient
+ * contract's own call claims it as a shielded receive in the same transaction.
+ * `mintShieldedToken`, `sendShielded` and `sendImmediateShielded` claim a coin
+ * addressed to `kernel.self()` themselves, so every coin this module returns
+ * is already claimed. A `receiveShielded` on top emits a duplicate output for
+ * the same commitment; a treasury module must record these coins without
+ * receiving them again.
+ *
+ * @notice Privacy: a coin a contract holds has no secret owner key. Its
+ * recipient is the public contract address, so whoever knows the coin's nonce
+ * can link its mint to its burn and recover the amounts by trial.
+ * - `_mintToSelf` publishes `amount` as the `shieldedMints` effect under the
+ *   token domain, and the coin commitment as a spend and a receive claim.
+ * - `_burnFromSelf` publishes the spent coin's nullifier, the burn-output
+ *   commitment and, on a partial burn, the change commitment as a spend and a
+ *   receive claim.
+ * - `_burnRefundToSelf` publishes the paid-in coin's commitment as a receive
+ *   claim, its nullifier, the burn-output commitment and, on a partial burn,
+ *   the change commitment as a spend and a receive claim.
+ */
+module NativeShieldedTokenCustody {
+  import CompactStandardLibrary;
+
+  /**
+   * @description Mints `amount` of the token identified by `domain` to this
+   * contract itself, claiming the coin in the same call.
+   *
+   * @dev Nonce uniqueness is the caller's responsibility, as in the token
+   * module's `_mint`. Spend the coin later with `_burnFromSelf`, once it
+   * carries an `mt_index`.
+   *
+   * @notice Does not check initialization: the consumer calls the token
+   * module's `assertInitialized` first.
+   *
+   * @constraints k=14, rows=9789
+   *
+   * @param {Bytes<32>} domain - 32-byte token discriminator.
+   * @param {Uint<64>} amount - Quantity to mint. Capped at `Uint<64>` by the protocol.
+   * @param {Bytes<32>} nonce - Caller-supplied nonce. Must be unique per (domain, contract).
+   * @return {ShieldedCoinInfo} - The newly created coin's info (nonce, color, value).
+   */
+  export circuit _mintToSelf(
+                   domain: Bytes<32>,
+                   amount: Uint<64>,
+                   nonce: Bytes<32>
+                   ): ShieldedCoinInfo {
+    return mintShieldedToken(
+      disclose(domain),
+      disclose(amount),
+      disclose(nonce),
+      right<ZswapCoinPublicKey, ContractAddress>(kernel.self())
+    );
+  }
+
+  /**
+   * @description Burns `amount` from `coin`, a coin this contract already
+   * holds (a Merkle-tree entry with a valid `mt_index`). Any change is
+   * auto-received by the contract and returned.
+   *
+   * @dev The change replaces `coin` as the contract's holding, and its info is
+   * not otherwise recoverable.
+   *
+   * @notice Does not check initialization: the consumer calls the token
+   * module's `assertInitialized` first.
+   *
+   * @constraints k=15, rows=21584
+   *
+   * Requirements:
+   *
+   * - `coin.color` is this contract's token type for `domain`.
+   * - `amount` is less than or equal to `coin.value`.
+   *
+   * @param {Bytes<32>} domain - 32-byte token discriminator.
+   * @param {QualifiedShieldedCoinInfo} coin - The contract-held coin to burn from.
+   * @param {Uint<128>} amount - Value to destroy. Must be <= `coin.value`.
+   * @return {Maybe<ShieldedCoinInfo>} - The change coin retained by the
+   * contract, or `none` if the coin was burned in full.
+   */
+  export circuit _burnFromSelf(
+                   domain: Bytes<32>,
+                   coin: QualifiedShieldedCoinInfo,
+                   amount: Uint<128>
+                   ): Maybe<ShieldedCoinInfo> {
+    assert(coin.color == tokenType(disclose(domain), kernel.self()), "NativeShieldedTokenCustody: wrong token");
+    assert(coin.value >= amount, "NativeShieldedTokenCustody: insufficient coin value");
+
+    const sendRes = sendShielded(disclose(coin), shieldedBurnAddress(), disclose(amount));
+
+    return disclose(sendRes.change);
+  }
+
+  /**
+   * @description Burns `amount` from `coin`, a coin provided within the
+   * current transaction (e.g. paid in by the caller's wallet), and keeps the
+   * remaining change in this contract.
+   *
+   * To destroy `coin` in full, pass `coin.value` as `amount`; the change
+   * branch will not fire and `none` is returned.
+   *
+   * @dev The coin is received by the contract and spent in the same
+   * transaction, so the spend goes through `sendImmediateShielded` (the
+   * transient path). That send already addresses the change to this contract
+   * and claims it, so the change is returned as is; sending it to the contract
+   * again would spend it and create a replacement of the same value. To route
+   * the change to a coin public key instead, use the token module's `_burn`.
+   * The change is the contract's holding, and its info is not otherwise
+   * recoverable.
+   *
+   * @notice Does not check initialization: the consumer calls the token
+   * module's `assertInitialized` first.
+   *
+   * @constraints k=15, rows=27231
+   *
+   * Requirements:
+   *
+   * - `coin.color` is this contract's token type for `domain`.
+   * - `amount` is less than or equal to `coin.value`.
+   *
+   * @param {Bytes<32>} domain - 32-byte token discriminator.
+   * @param {ShieldedCoinInfo} coin - The coin to burn from.
+   * @param {Uint<128>} amount - Value to destroy. Must be <= `coin.value`.
+   * @return {Maybe<ShieldedCoinInfo>} - The change coin retained by the
+   * contract, or `none` if the coin was burned in full.
+   */
+  export circuit _burnRefundToSelf(
+                   domain: Bytes<32>,
+                   coin: ShieldedCoinInfo,
+                   amount: Uint<128>
+                   ): Maybe<ShieldedCoinInfo> {
+    assert(coin.color == tokenType(disclose(domain), kernel.self()), "NativeShieldedTokenCustody: wrong token");
+    assert(coin.value >= amount, "NativeShieldedTokenCustody: insufficient coin value");
+
+    receiveShielded(disclose(coin));
+    const sendRes = sendImmediateShielded(disclose(coin), shieldedBurnAddress(), disclose(amount));
+
+    return disclose(sendRes.change);
+  }
+}

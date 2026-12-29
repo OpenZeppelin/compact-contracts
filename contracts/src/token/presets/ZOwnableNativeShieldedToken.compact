@@ -145,7 +145,7 @@ module ZOwnableNativeShieldedToken {
    * @description Mints `amount` to `recipient` and adds it to the minted total.
    * Owner only.
    *
-   * @constraints k=15, rows=19624
+   * @constraints k=15, rows=19612
    *
    * Requirements:
    *

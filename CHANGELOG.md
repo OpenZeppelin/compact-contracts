@@ -15,9 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `rotateEpoch(newEpoch, pubkeys, signatures)` to `NativeShieldedStatelessTreasury`: `t` signers set `_epoch` and advance `_rotations`, which voids every outstanding `execute` approval. Its digest is the EIP-712 `RotateEpoch(bytes32 contractAddress,uint256 rotation,bytes32 epoch,bytes32 newEpoch)`, so a rotation approval is single use and binds the epoch it replaces. It does not touch `_nonce`. (#1348)
 - Add the `_deposits` log to `NativeShieldedStatelessTreasury`: every `deposit` prepends the coin's nonce, color and value, encrypted to `_depositKey` with `EcdhMask.encrypt<3>`, as an `EncryptedDeposit` (newest first). The pure `readDeposit(entry, depositScalar)` opens an entry off-chain into a `RecoveredDeposit` and checks nothing, so a wrong scalar returns garbage. Whoever holds the deposit scalar reads every deposit. (#1348)
 - Add `crypto/signature/JubjubSchnorr`: `verify<D, M>(domain, pk, signature, message)` aborts unless `signature` is a Schnorr signature over Jubjub under the challenge `persistentHash([domain, R, pk, message, grindNonce])`, which the module derives. `validatePublicKey(pk)` runs the key checks alone, and `challenge<D, M>` returns the digest a signer grinds below the subgroup order. (#1394)
+- Add the `NativeShieldedTokenCustody` extension, for a contract that holds coins of its own native shielded token: `_mintToSelf(domain, amount, nonce)` mints to the contract, `_burnFromSelf(domain, coin, amount)` burns from a coin the contract holds, and `_burnRefundToSelf(domain, coin, amount)` burns from a coin paid into the transaction and keeps the change (`NativeShieldedTokenCustody: wrong token`, `NativeShieldedTokenCustody: insufficient coin value`). It owns no state and imports no token module, so it does not check initialization: the consumer calls the token module's `assertInitialized` first. (#1457)
+- Add `assertInitialized` to `NativeShieldedToken` and `NativeShieldedTokenFamily`. (#1457)
 
 ### Changed (breaking)
 
+- `NativeShieldedToken` and `NativeShieldedTokenFamily` no longer export `_mintToSelf` and `_burnFromSelf`, so a contract built on them alone holds none of its own coins. A contract that holds them composes `NativeShieldedTokenCustody` and passes it the token domain. (#1457)
+- `NativeShieldedTokenCore._mint` and `_burn` take a `ZswapCoinPublicKey` recipient and refund target instead of `Either<ZswapCoinPublicKey, ContractAddress>`, and `_burnFromSelf` is removed. The `NativeShieldedToken: recipient contract must be self` and `NativeShieldedToken: refund contract must be self` errors are gone; refunding the change of a `_burn` to the contract is `NativeShieldedTokenCustody._burnRefundToSelf`. (#1457)
 - `NativeShieldedStatelessTreasury.initialize` takes `depositKey: JubjubPoint` after `signerCommitments` and rejects the identity point with `NativeShieldedStatelessTreasury: identity deposit key`. Four ledger fields are added (`_epoch`, `_rotations`, `_depositKey`, `_deposits`), so the layout changes. (#1348)
 - `NativeShieldedStatelessTreasury.deposit` takes `secretSeed: Bytes<32>` after `coin` and rejects a zero seed with `NativeShieldedStatelessTreasury: zero seed`. (#1348)
 - `NativeShieldedStatelessTreasury.execute` takes `deadline: Uint<64>` after `amount` and rejects an approval once the block time reaches it with `NativeShieldedStatelessTreasury: approval expired`. The `Execute` type becomes `Execute(bytes32 contractAddress,uint256 nonce,uint256 rotation,bytes32 epoch,uint256 deadline,uint8 recipientKind,bytes32 recipient,bytes32 coinColor,uint256 amount)`, so every existing approval must be re-signed. (#1348)
@@ -25,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `math/Uint256` re-exports its `Uint256` type from `math/Uint128`, which declares it as the result of the full product, so the two modules share one type. A consumer imports it from either module as before. (#1314)
+- `NativeShieldedTokenIssuer` composes `NativeShieldedTokenCustody` for `mintToSelf` and `burnFromSelf`. Circuit signatures, digests and the ledger layout are unchanged. `burnFromSelf` now fails with `NativeShieldedTokenCustody: wrong token` and `NativeShieldedTokenCustody: insufficient coin value`. At `t = 2`, `mint` shrinks from 126,141 to 126,129 rows and `mintToSelf` from 121,920 to 121,894, both at k=17. (#1457)
+- `ZOwnableNativeShieldedToken.mint` shrinks from 19,624 to 19,612 rows and stays at k=15. (#1457)
 
 ### Removed
 
@@ -35,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NativeShieldedStatelessTreasury.execute` rejects the zero recipient, the shielded burn address, with `NativeShieldedStatelessTreasury: zero recipient`. (#1348)
 - The `NativeShieldedStatelessTreasury` and `ShieldedTreasuryStateless` privacy notices no longer claim a depositor recovers the amount of a partial spend: it can only be guessed and checked against the change commitment. (#1348)
 - `ZOwnableNativeShieldedToken.burn` takes a `Uint<128>` amount, the shielded coin value range, instead of narrowing it to `Uint<64>`. `burn` grows from 48,448 to 48,464 rows and stays at k=16. (#1247)
+- The `NativeShieldedTokenPublicSupply` and `NativeShieldedTokenFamilyPublicSupply` privacy notices no longer claim that `_burn` and the `NativeShieldedTokenCustody` burns are amount-private: the amount is hidden only from an observer who does not know the spent coin's nonce. (#1457)
 
 ## 0.5.0-alpha.3 (2026-12-07)
 

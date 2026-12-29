@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// This contract exposes internal circuits and bypasses safety checks that the
+// corresponding production contract relies on. DO NOT deploy or use this
+// contract in any production application.
+
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../extensions/NativeShieldedTokenCustody" prefix NativeShieldedTokenCustody_;
+
+export { ZswapCoinPublicKey, ContractAddress, Either, Maybe };
+export { ShieldedCoinInfo, QualifiedShieldedCoinInfo };
+
+// Unit mock for the NativeShieldedTokenCustody extension in isolation. It
+// imports no token module and needs no initialization (stateless), so the
+// init check its consumer owes is not part of this mock.
+
+export circuit _mintToSelf(
+  domain: Bytes<32>,
+  amount: Uint<64>,
+  nonce: Bytes<32>
+): ShieldedCoinInfo {
+  return NativeShieldedTokenCustody__mintToSelf(domain, amount, nonce);
+}
+
+export circuit _burnFromSelf(
+  domain: Bytes<32>,
+  coin: QualifiedShieldedCoinInfo,
+  amount: Uint<128>
+): Maybe<ShieldedCoinInfo> {
+  return NativeShieldedTokenCustody__burnFromSelf(domain, coin, amount);
+}
+
+export circuit _burnRefundToSelf(
+  domain: Bytes<32>,
+  coin: ShieldedCoinInfo,
+  amount: Uint<128>
+): Maybe<ShieldedCoinInfo> {
+  return NativeShieldedTokenCustody__burnRefundToSelf(domain, coin, amount);
+}
+
+// Test-only: mints a coin of this contract's `domain` token to a wallet, so a
+// spec has a paid-in coin to hand to `_burnRefundToSelf`. The extension itself
+// only mints to the contract; a consumer gets such a coin from its token
+// module's `_mint`.
+export circuit unsafeMint(
+  domain: Bytes<32>,
+  recipient: ZswapCoinPublicKey,
+  amount: Uint<64>,
+  nonce: Bytes<32>
+): ShieldedCoinInfo {
+  return mintShieldedToken(
+    disclose(domain),
+    disclose(amount),
+    disclose(nonce),
+    left<ZswapCoinPublicKey, ContractAddress>(disclose(recipient))
+  );
+}

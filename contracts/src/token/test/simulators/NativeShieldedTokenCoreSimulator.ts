@@ -3,12 +3,9 @@ import {
   type SimulatorOptions,
 } from '@openzeppelin/compact-simulator';
 import {
-  type ContractAddress,
-  type Either,
   ledger,
   type Maybe,
   Contract as MockNativeShieldedTokenCore,
-  type QualifiedShieldedCoinInfo,
   type ShieldedCoinInfo,
   type ZswapCoinPublicKey,
 } from '../../../../artifacts/token/test/mocks/MockNativeShieldedTokenCore/contract/index.js';
@@ -63,8 +60,7 @@ const NativeShieldedTokenCoreSimulatorBase = createSimulator<
  * Wraps the `MockNativeShieldedTokenCore` test contract, which composes the bare
  * domain-parameterized core module in isolation (no flavor wrapper, no supply
  * accounting, no derived-nonce extension). Exposes the raw init assertions
- * (`assertInitialized` / `assertNotInitialized`) that the single-token and
- * family wrappers do not surface.
+ * (`assertInitialized` / `assertNotInitialized`).
  */
 export class NativeShieldedTokenCoreSimulator extends NativeShieldedTokenCoreSimulatorBase {
   static async create(
@@ -121,7 +117,7 @@ export class NativeShieldedTokenCoreSimulator extends NativeShieldedTokenCoreSim
    */
   public _mint(
     domain: Uint8Array,
-    recipient: Either<ZswapCoinPublicKey, ContractAddress>,
+    recipient: ZswapCoinPublicKey,
     amount: bigint,
     nonce: Uint8Array,
   ): Promise<ShieldedCoinInfo> {
@@ -133,18 +129,9 @@ export class NativeShieldedTokenCoreSimulator extends NativeShieldedTokenCoreSim
     domain: Uint8Array,
     coin: ShieldedCoinInfo,
     amount: bigint,
-    refundTo: Either<ZswapCoinPublicKey, ContractAddress>,
+    refundTo: ZswapCoinPublicKey,
   ): Promise<Maybe<ShieldedCoinInfo>> {
     return this.circuits.impure._burn(domain, coin, amount, refundTo);
-  }
-
-  /** @description Burns `amount` from a contract-held `coin` of `domain`. */
-  public _burnFromSelf(
-    domain: Uint8Array,
-    coin: QualifiedShieldedCoinInfo,
-    amount: bigint,
-  ): Promise<Maybe<ShieldedCoinInfo>> {
-    return this.circuits.impure._burnFromSelf(domain, coin, amount);
   }
 
   ///

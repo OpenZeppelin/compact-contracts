@@ -401,6 +401,6 @@ describe('NativeShieldedTokenIssuerExample', () => {
         [S1.publicKey, S2.publicKey],
         [sign(S1, digest), sign(S2, digest)],
       ),
-    ).rejects.toThrow('NativeShieldedToken: insufficient coin value');
+    ).rejects.toThrow('NativeShieldedTokenCustody: insufficient coin value');
   });
 });
