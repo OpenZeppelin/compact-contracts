@@ -24,8 +24,10 @@
 import type {
   CircuitContext,
   CircuitResults,
+  ConstructorContext,
+  ConstructorResult,
   ContractAddress,
-  ContractState,
+  PublicAddress,
 } from '@midnight-ntwrk/compact-runtime';
 
 /** How a pair of calls built on one snapshot turned out. */
@@ -52,6 +54,11 @@ export interface Call {
   /** Circuit name, exactly as the contract exports it. */
   readonly circuitId: string;
   readonly args: readonly unknown[];
+  /**
+   * What `kernel.caller()` returns, at build and at replay. Omitted means none.
+   * See `test-utils/c2c/caller.ts`.
+   */
+  readonly caller?: PublicAddress;
 }
 
 /** A call already built against some snapshot, not yet applied. */
@@ -94,19 +101,9 @@ export type ImpureCircuit<P> = (
 /** The slice of a generated contract a harness drives. */
 export interface ReplayableContract<P> {
   initialState: (
-    context: never,
-    ...args: never[]
-  ) =>
-    | {
-        currentPrivateState: P;
-        currentContractState: ContractState;
-        currentZswapLocalState: unknown;
-      }
-    | Promise<{
-        currentPrivateState: P;
-        currentContractState: ContractState;
-        currentZswapLocalState: unknown;
-      }>;
+    context: ConstructorContext<P>,
+    ...args: any[]
+  ) => ConstructorResult<P> | Promise<ConstructorResult<P>>;
   impureCircuits: Record<string, ImpureCircuit<P>>;
 }
 

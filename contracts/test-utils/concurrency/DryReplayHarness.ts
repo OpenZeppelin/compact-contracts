@@ -12,30 +12,22 @@
  * ledger after the transcript does (ledger/src/semantics.rs:1400), as do mempool
  * ordering, block inclusion, and fee treatment on a failed segment. All of those
  * are live-backend properties.
- *
- * COINS. A transcript that stores a received coin (`insertCoin`) indexes the
- * kernel's claimed receives by commitment to learn the coin's Merkle index. On
- * the node that table is filled from the transaction's Zswap half; here it is
- * seeded from the transcript's own declared receives, at the ordinal index the
- * build assigned (a fresh local state numbers its outputs from zero). The
- * replay then sees the coin the build saw. Nothing else about the coin (its
- * nullifier, its spendability) is modelled.
  */
 
 import {
-  type AlignedValue,
   type ChargedState,
   type ContractAddress,
-  CostModel,
   createCircuitContext,
   dummyContractAddress,
-  type Effects,
-  type Op,
-  QueryContext,
-  type RunningCost,
   type StateValue,
 } from '@midnight-ntwrk/compact-runtime';
 import { CircuitContextManager } from '@openzeppelin/compact-simulator';
+import { setCaller } from '../c2c/caller.js';
+import {
+  type RecordedTranscript,
+  replayTranscript,
+  transcriptOf,
+} from './replayTranscript.js';
 import type {
   Attempt,
   Call,
@@ -44,19 +36,6 @@ import type {
   Pending,
   ReplayableContract,
 } from './types.js';
-
-/**
- * A transcript's gas field is a budget the program must not exceed, not a
- * measurement. Passing the cost the build actually reported fails with
- * `OutOfGas`, because verifying mode re-charges the whole program against it.
- * Nothing here is testing fees, so the budget is simply large.
- */
-const BUDGET: RunningCost = {
-  readTime: 2n ** 60n,
-  computeTime: 2n ** 60n,
-  bytesWritten: 2n ** 60n,
-  bytesDeleted: 2n ** 60n,
-};
 
 const DEFAULT_COIN_PUBLIC_KEY = '0'.repeat(64);
 
@@ -71,14 +50,7 @@ const messageOf = (error: unknown): string =>
 
 /** A built call, plus the snapshot it was built against. */
 interface DryPending<R> extends Pending<R> {
-  readonly transcript: Op<AlignedValue>[];
-  /**
-   * Declared effects. `run_transcript` ignores them today, but a transcript is
-   * the pair, so they are carried and passed rather than stubbed.
-   */
-  readonly effects: Effects;
-  /** Commitments the build received, in output order; see COINS above. */
-  readonly receives: readonly string[];
+  readonly transcript: RecordedTranscript;
   readonly builtOn: ChargedState;
 }
 
@@ -88,7 +60,6 @@ export class DryReplayHarness<P> implements ConcurrencyHarness<ChargedState> {
   private readonly privateState: P;
   private readonly address: ContractAddress;
   private readonly coinPublicKey: string;
-  private readonly costModel = CostModel.initialCostModel();
 
   private constructor(options: HarnessOptions<P>, deployed: ChargedState) {
     this.contracts = options.contracts;
@@ -131,6 +102,7 @@ export class DryReplayHarness<P> implements ConcurrencyHarness<ChargedState> {
       contractState: at,
       privateState: this.privateState,
     });
+    setCaller(context.callContext.currentQueryContext, call.caller);
     const results = await circuit(context, ...(call.args as never[]));
 
     // Runtime 0.18 moved proof data onto the context, as one entry per call in
@@ -142,13 +114,10 @@ export class DryReplayHarness<P> implements ConcurrencyHarness<ChargedState> {
       );
     }
 
-    const effects = results.context.callContext.currentQueryContext.effects;
     const pending: DryPending<R> = {
       call,
       result: results.result as R,
-      transcript: proofData.publicTranscript,
-      effects,
-      receives: [...effects.claimedShieldedReceives],
+      transcript: transcriptOf(proofData),
       builtOn: at,
     };
     return pending;
@@ -209,19 +178,7 @@ export class DryReplayHarness<P> implements ConcurrencyHarness<ChargedState> {
     pending: DryPending<unknown>,
     against: ChargedState,
   ): ChargedState {
-    const context = pending.receives.reduce(
-      (seeded, commitment, index) =>
-        seeded.insertCommitment(commitment, BigInt(index)),
-      new QueryContext(against, this.address),
-    );
-    return context.runTranscript(
-      {
-        gas: BUDGET,
-        effects: pending.effects,
-        program: pending.transcript,
-      },
-      this.costModel,
-    ).state;
+    return replayTranscript(pending.transcript, against, pending.call.caller);
   }
 
   /**
