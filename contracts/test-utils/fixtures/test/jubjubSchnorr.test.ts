@@ -9,7 +9,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { jubjub } from '@noble/curves/misc.js';
 import { describe, expect, it } from 'vitest';
 import {
