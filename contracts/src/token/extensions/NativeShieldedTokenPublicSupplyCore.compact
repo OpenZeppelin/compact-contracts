@@ -92,6 +92,12 @@ module NativeShieldedTokenPublicSupplyCore {
    * The guard also keeps the add and the `totalSupply` subtraction within
    * bounds, so no separate overflow/underflow check is needed.
    *
+   * @notice The write publishes `amount`. Leaving the call out does not make a
+   * burn amount-private on its own: whoever knows the spent coin's nonce
+   * recovers the amount by trial (see the privacy trade-off in
+   * `NativeShieldedTokenPublicSupply` and
+   * `NativeShieldedTokenFamilyPublicSupply`).
+   *
    * @constraints k=9, rows=216
    *
    * @param {Bytes<32>} domain - 32-byte token discriminator.
