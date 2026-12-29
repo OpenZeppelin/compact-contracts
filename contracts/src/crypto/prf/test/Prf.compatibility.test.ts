@@ -17,11 +17,10 @@
  * Never regenerate a value without deciding which of the three it is.
  *
  * PROVENANCE. The golden vectors were recorded from flat-preimage reference
- * circuits under compiler 0.36.0 (language 0.28.0, runtime 0.21.0), the CI
- * compiler.
+ * circuits under compiler 0.36.0 (language 0.28.0, runtime 0.21.0).
  */
 
-import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { degradeToTransient } from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PrfSimulator } from './simulators/PrfSimulator.js';
 

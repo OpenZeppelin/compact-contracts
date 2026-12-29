@@ -20,7 +20,7 @@ import {
   createCircuitContext,
   dummyContractAddress,
   type StateValue,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { CircuitContextManager } from '@openzeppelin/compact-simulator';
 import { setCaller } from '../c2c/caller.js';
 import {

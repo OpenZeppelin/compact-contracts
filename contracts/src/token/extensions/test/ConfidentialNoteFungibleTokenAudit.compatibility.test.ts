@@ -11,11 +11,11 @@
  * regenerate in the same commit; post-release it is a migration.
  *
  * PROVENANCE. Every value below was recorded under compiler 0.36.0 (language
- * 0.28.0, runtime 0.21.0), the CI compiler.
+ * 0.28.0, runtime 0.21.0).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { ecMulGenerator } from '@midnightntwrk/compact-runtime-v1';
 import { describe, expect, it } from 'vitest';
 import {
   type CircuitSurface,

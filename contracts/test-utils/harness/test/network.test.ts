@@ -1,4 +1,4 @@
-import { LocalTestConfiguration } from '@midnight-ntwrk/testkit-js';
+import { LocalTestConfiguration } from '@midnightntwrk/testkit-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { localEnv } from '../network.js';
 

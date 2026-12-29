@@ -1,4 +1,4 @@
-import { convertBigintToBytes } from '@midnight-ntwrk/compact-runtime';
+import { convertBigintToBytes } from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
 import {

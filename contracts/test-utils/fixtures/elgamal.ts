@@ -5,7 +5,7 @@ import {
   ecMulGenerator,
   type JubjubPoint,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 /** Mirrors Compact's `pad(32, s)`: UTF-8 bytes of `s`, zero-padded to 32 bytes. */
 export const padTag = (s: string): Uint8Array => {

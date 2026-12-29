@@ -19,7 +19,7 @@ import {
   type PublicAddress,
   queryLedgerState,
   StateValue,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import { contractCaller, userCaller } from '../../c2c/caller.js';

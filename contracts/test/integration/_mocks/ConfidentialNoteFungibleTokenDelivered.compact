@@ -11,7 +11,7 @@
 // Every private input is an argument, one seed per core or delivery call. The
 // caller's key is `derivePk(secretKey, _instanceSalt)`. `derivePk` is a test
 // helper, not a core circuit.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

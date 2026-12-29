@@ -2,7 +2,7 @@
 // exports no circuit. The constructor can skip `initialize` or call it twice,
 // so a spec reaches the unset state and the second-call guard. DO NOT deploy
 // this mock.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

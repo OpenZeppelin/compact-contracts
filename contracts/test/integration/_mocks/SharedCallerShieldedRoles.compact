@@ -11,7 +11,7 @@
 // and a role holder's account can be a public `_balances` key. Each circuit
 // that proves a role passes the caller's secret blinding factor, read from
 // `wit_Blinding`.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

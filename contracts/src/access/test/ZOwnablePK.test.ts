@@ -3,9 +3,10 @@ import {
   CompactTypeVector,
   convertBigintToBytes,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as utils from '#test-utils/fixtures/address.js';
+import { padTag } from '#test-utils/fixtures/elgamal.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
 import type { ZswapCoinPublicKey } from '../../../artifacts/access/test/mocks/MockZOwnablePK/contract/index.js';
 import { ZOwnablePKSimulator } from './simulators/ZOwnablePKSimulator.js';
@@ -41,6 +42,15 @@ const INIT_COUNTER = 1n;
 const isInit = true;
 let secretNonce: Uint8Array;
 let ownable: ZOwnablePKSimulator;
+
+// PROVENANCE. Recorded under compiler 0.36.0 (language 0.28.0, runtime 0.21.0).
+// A mismatch cuts every deployed owner from its commitment: revert, do not
+// regenerate.
+const RECORDED = {
+  ownerId: '7718798bd5a97d9464ea51aa351195f692b91c5d8cc06c77bfd8414fe63c076a',
+  ownerCommitment:
+    '71e4fe285bc5ca95153596ebf7a720d5210e8ea695a0d240612bc30396ae1947',
+};
 
 // Helpers
 const createIdHash = (
@@ -470,6 +480,17 @@ describe('ZOwnablePK', () => {
           expect(hashFromHelper1).toEqual(hashFromHelper2);
         },
       );
+
+      it('matches the recorded owner commitment', async () => {
+        const ownerCommitment = await ownable._computeOwnerCommitment(
+          padTag('id'),
+          7n,
+        );
+
+        expect(Buffer.from(ownerCommitment).toString('hex')).toBe(
+          RECORDED.ownerCommitment,
+        );
+      });
     });
 
     describe('_computeOwnerId', () => {
@@ -505,6 +526,19 @@ describe('ZOwnablePK', () => {
           expect(ownerId).toEqual(expId);
         },
       );
+
+      it('matches the recorded owner id', async () => {
+        const ownerId = await ownable._computeOwnerId(
+          {
+            is_left: true,
+            left: { bytes: padTag('pk') },
+            right: { bytes: new Uint8Array(32) },
+          },
+          padTag('nonce'),
+        );
+
+        expect(Buffer.from(ownerId).toString('hex')).toBe(RECORDED.ownerId);
+      });
 
       it('should fail to compute ContractAddress id', async () => {
         const eitherContract =

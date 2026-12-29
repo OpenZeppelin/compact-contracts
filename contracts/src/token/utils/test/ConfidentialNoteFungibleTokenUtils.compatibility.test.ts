@@ -17,8 +17,8 @@
  *
  * Never regenerate a value without deciding which of the three it is.
  *
- * PROVENANCE. Every value below was recorded under compiler 0.36.0 (CI,
- * language 0.28.0, runtime 0.21.0). They equal the vectors the core and preset
+ * PROVENANCE. Every value below was recorded under compiler 0.36.0
+ * (language 0.28.0, runtime 0.21.0). They equal the vectors the core and preset
  * compatibility suites pin through their own mocks, and the TypeScript
  * reference reproduces each.
  *
@@ -36,7 +36,7 @@ import {
   CompactTypeUnsignedInteger,
   persistentCommit,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   ConfidentialNoteFungibleTokenUtilsSimulator,
@@ -104,11 +104,19 @@ const GOLDEN = {
 // TypeScript reference
 // ---------------------------------------------------------------------------
 
+/** The raw encoding, which no hash or commitment reads. */
+const unused = (): never => {
+  throw new Error('unused');
+};
+
 /** A struct or tuple as Compact hashes it: its fields' encodings in order. */
 const fields = (...types: CompactType<unknown>[]): CompactType<unknown[]> => ({
   alignment: () => types.flatMap((type) => type.alignment()),
   toValue: (values) => types.flatMap((type, i) => type.toValue(values[i])),
   fromValue: (value) => types.map((type) => type.fromValue(value)),
+  rawSerializedSize: types.reduce((n, type) => n + type.rawSerializedSize, 0),
+  serializeRaw: unused,
+  deserializeRaw: unused,
 });
 
 const BYTES_32 = new CompactTypeBytes(32);

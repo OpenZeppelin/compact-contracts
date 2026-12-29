@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/presets/NativeShieldedTokenIssuer.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module NativeShieldedTokenIssuer
@@ -430,7 +430,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned coin info is the only copy available to the
    * recipient; deliver it out of band.
    *
-   * @constraints k=17, rows=126141
+   * @constraints k=17, rows=126147
    *
    * Requirements:
    *
@@ -478,7 +478,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned coin info is the contract's only record of the
    * holding; persist it for `burnFromSelf`.
    *
-   * @constraints k=17, rows=121920
+   * @constraints k=17, rows=121932
    *
    * Requirements:
    *
@@ -522,7 +522,7 @@ module NativeShieldedTokenIssuer<#t> {
    * @notice The returned refund coin info is the only copy available to
    * `refundTo`; deliver it out of band.
    *
-   * @constraints k=18, rows=152672
+   * @constraints k=18, rows=152714
    *
    * Requirements:
    *
@@ -579,7 +579,7 @@ module NativeShieldedTokenIssuer<#t> {
    * The digest binds `coin.nonce` and `coin.value`, so approvals authorize one
    * specific holding rather than an amount.
    *
-   * @constraints k=18, rows=141953
+   * @constraints k=18, rows=141977
    *
    * Requirements:
    *

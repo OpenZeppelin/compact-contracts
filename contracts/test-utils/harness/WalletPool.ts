@@ -1,4 +1,4 @@
-import type { MidnightWalletProvider } from '@midnight-ntwrk/testkit-js';
+import type { MidnightWalletProvider } from '@midnightntwrk/testkit-js';
 
 /**
  * The pooled test wallets for the live backend: build each seed once, publish
@@ -50,8 +50,8 @@ export const MAX_LIVE_WORKERS = 3;
  *     `MIDNIGHT_WALLET_SEED`.
  *   - `SIGNER1`–`SIGNER3` are derived seeds `0x..(0x10·w + slot)` (worker 1:
  *     `0x11`–`0x13`, worker 2: `0x21`–`0x23`, worker 3: `0x31`–`0x33`) — disjoint
- *     from the genesis seeds (`0x01`–`0x04`) and from other workers'. They start
- *     empty and are topped up from the worker's deployer at live setup (see
+ *     from the funded genesis seeds (`0x01`–`0x03`) and from other workers'. They
+ *     start empty and are topped up from the worker's deployer at live setup (see
  *     `funding.ts`); signers only pay fees, never spend shielded coins, so they
  *     need no genesis grant. They back distinct on-chain identities, so a
  *     multisig spec's `.as('SIGNER1')` submits from a wallet whose
