@@ -7,7 +7,7 @@
  * `src/utils/test/DryReplayHarness.contract.test.ts`, in the `unit` project.
  */
 
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { ContractState } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { describe, expect, it } from 'vitest';
 import { createConcurrencyHarness } from '../backend.js';

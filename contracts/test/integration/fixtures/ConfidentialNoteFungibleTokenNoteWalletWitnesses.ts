@@ -7,7 +7,7 @@ import { getRandomValues } from 'node:crypto';
 import type {
   MerkleTreePath,
   WitnessContext,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 /** A note as the circuits see it: value plus a field-typed nonce. */
 export type Note = { value: bigint; nonce: bigint };

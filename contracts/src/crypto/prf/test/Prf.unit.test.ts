@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { degradeToTransient } from '@midnight-ntwrk/compact-runtime';
+import { degradeToTransient } from '@midnightntwrk/compact-runtime-v1';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PrfSimulator } from './simulators/PrfSimulator.js';
 

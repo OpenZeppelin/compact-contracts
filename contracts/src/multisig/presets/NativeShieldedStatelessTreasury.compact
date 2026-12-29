@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (multisig/presets/NativeShieldedStatelessTreasury.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module NativeShieldedStatelessTreasury
@@ -472,7 +472,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * and takes that output's `mt_index`. Coin plus index is the
    * `QualifiedShieldedCoinInfo` `execute` spends.
    *
-   * @constraints k=16, rows=48653
+   * @constraints k=16, rows=48659
    *
    * @dev Constant shape:
    * One sealed read and one prepend, no branch on the ledger, so two deposits
@@ -609,7 +609,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * @notice `to` must be a `ShieldedUser`. A contract-addressed coin would be
    * unclaimable, making the transaction malformed.
    *
-   * @constraints k=18, rows=146786
+   * @constraints k=18, rows=146810
    *
    * Requirements:
    *

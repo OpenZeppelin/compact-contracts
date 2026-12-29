@@ -3,7 +3,7 @@
 // `type`/`string`. `EncodedRecipient` is exactly
 // `Either<ZswapCoinPublicKey, ContractAddress>`; its `.left` is the coin public
 // key (`EncodedCoinPublicKey`) that callers needing a bare key read directly.
-import type { EncodedRecipient } from '@midnight-ntwrk/compact-runtime';
+import type { EncodedRecipient } from '@midnightntwrk/compact-runtime-v1';
 import { eitherUserFromCoinPublicKey, toHexPadded } from './address.js';
 
 /**

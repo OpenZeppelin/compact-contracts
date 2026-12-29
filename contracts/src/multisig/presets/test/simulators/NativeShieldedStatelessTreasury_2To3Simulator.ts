@@ -1,7 +1,7 @@
 import type {
   JubjubPoint,
   Secp256k1Point,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   createSimulator,
   type SimulatorOptions,

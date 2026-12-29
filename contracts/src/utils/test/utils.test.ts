@@ -2,7 +2,7 @@ import {
   CompactTypeBytes,
   CompactTypeVector,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as contractUtils from '#test-utils/fixtures/address.js';
 import { UtilsSimulator } from './simulators/UtilsSimulator.js';

@@ -20,8 +20,8 @@
  *
  * Never regenerate a value without deciding which of the three it is.
  *
- * PROVENANCE. Every value below was recorded under compiler 0.36.0 (CI,
- * language 0.28.0, runtime 0.21.0). Digests, layout, and circuit surface alike.
+ * PROVENANCE. Every value below was recorded under compiler 0.36.0
+ * (language 0.28.0, runtime 0.21.0). Digests, layout, and circuit surface alike.
  *
  * Recorded, not asserted: a pinned `compiler-version` would fail on a toolchain
  * bump with nothing broken. The enforceable pin is

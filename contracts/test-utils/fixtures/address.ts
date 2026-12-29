@@ -3,7 +3,7 @@ import {
   type EncodedContractAddress,
   encodeCoinPublicKey,
   isContractAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { encodeContractAddress } from '@midnightntwrk/ledger-v9';
 
 type ZswapCoinPublicKey = { bytes: Uint8Array };

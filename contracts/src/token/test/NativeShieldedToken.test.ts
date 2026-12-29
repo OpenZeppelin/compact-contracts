@@ -46,6 +46,12 @@ const AMOUNT = 1_000n;
 const PARTIAL = 600n;
 const MAX_U64 = (1n << 64n) - 1n;
 
+// PROVENANCE. `DOMAIN` at `SELF_ADDRESS`, recorded under compiler 0.36.0
+// (language 0.28.0, runtime 0.21.0). A mismatch strands every minted coin:
+// revert, do not regenerate.
+const RECORDED_COLOR =
+  'd4165a616863b2057c3eb409d1741b70facbccf8497417473d789c1bd26c3406';
+
 // Dry deploy address. Non-zero, since `_mintToSelf` rejects the zero
 // `dummyContractAddress()` default as a recipient.
 const SELF_ADDRESS = utils.toHexPadded('SELF');
@@ -97,6 +103,11 @@ describe('NativeShieldedToken (Fungible profile)', () => {
       expect(color.length).toBe(32);
       // Stable across calls (same domain + same contract address).
       expect(await token.tokenColor()).toStrictEqual(color);
+    });
+
+    // The color depends on the address, which the live deploy picks.
+    it.skipIf(isLiveBackend())('matches the recorded color', async () => {
+      expect(bytesToHex(await token.tokenColor())).toBe(RECORDED_COLOR);
     });
   });
 

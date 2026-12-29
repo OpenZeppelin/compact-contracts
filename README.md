@@ -1,4 +1,4 @@
-[![Generic badge](https://img.shields.io/badge/Compact%20Compiler-0.36.0-1abc9c.svg)](https://docs.midnight.network/relnotes/compact/)
+[![Generic badge](https://img.shields.io/badge/Compact%20Compiler-0.38.0-1abc9c.svg)](https://docs.midnight.network/relnotes/compact/)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 This project is built on the Midnight Network.
@@ -36,7 +36,7 @@ Follow Midnight's [Compact Developer Tools installation guide](https://docs.midn
 ```bash
 $ compact compile --version
 
-0.36.0 (b5d9e4dfc 2026-11-03)
+0.38.0 (d542da7d7 2026-12-18)
 ```
 
 ### Installation
@@ -62,7 +62,7 @@ Import the modules through `./node_modules/@openzeppelin/compact-contracts/...`.
 ```typescript
 // MyContract.compact
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 
@@ -202,10 +202,8 @@ Compiling 14 circuits:
 Overall progress [====================] 14/14
 ```
 
-ZKIR v3: compiler 0.36.0 emits ZKIR v3 only, and `--feature-zkir-v3` is gone.
+The compiler emits ZKIR v3 for ledger 9, its default target.
 Every `@constraints` annotation in the library is a ZKIR v3 measurement.
-Key generation for a circuit that produces Jubjub points without taking a Jubjub
-scalar or point as an input still fails upstream; see [Known issues](CHANGELOG.md#known-issues).
 
 `@constraints` on a circuit that takes a `Caller` excludes authentication. A
 deployed circuit adds the cost of each `authenticate` call it makes.

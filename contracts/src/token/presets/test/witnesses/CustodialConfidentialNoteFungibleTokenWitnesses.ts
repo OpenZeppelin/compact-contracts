@@ -2,7 +2,7 @@
 // Drives the CustodialConfidentialNoteFungibleToken preset in off-chain tests.
 
 import { getRandomValues } from 'node:crypto';
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type { WitnessContext } from '@midnightntwrk/compact-runtime-v1';
 
 /** Compact's `pad(32, label)`. */
 const pad32 = (label: string): Uint8Array => {

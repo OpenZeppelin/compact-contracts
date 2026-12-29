@@ -23,8 +23,9 @@ import { readFileSync } from 'node:fs';
 /**
  * Every `type-name` the compiler emits.
  *
- * `List` and `Map` appear here as well as in {@link LedgerStorage} because a
- * `Map` slot's value may itself be a collection, written as a type descriptor.
+ * `Counter`, `List` and `Map` appear here as well as in {@link LedgerStorage}
+ * because a `Map` slot's value may itself be a ledger type, written as a type
+ * descriptor.
  *
  * The array is the single source: the type is derived from it and so is the
  * runtime check, so the two cannot drift. On an unrecognized name, add the
@@ -34,6 +35,7 @@ const COMPACT_TYPE_NAMES = [
   'Alias',
   'Boolean',
   'Bytes',
+  'Counter',
   'Enum',
   'Field',
   'JubjubPoint',
@@ -41,6 +43,8 @@ const COMPACT_TYPE_NAMES = [
   'List',
   'Map',
   'Opaque',
+  'Secp256k1Point',
+  'Secp256k1Scalar',
   'Struct',
   'Tuple',
   'Uint',
@@ -68,6 +72,16 @@ export interface JubjubPointTypeInfo {
 /** `JubjubScalar`, a curve scalar. A `bigint` at runtime. */
 export interface JubjubScalarTypeInfo {
   readonly 'type-name': 'JubjubScalar';
+}
+
+/** `Secp256k1Point`, a curve point. `{ x: bigint, y: bigint }` at runtime. */
+export interface Secp256k1PointTypeInfo {
+  readonly 'type-name': 'Secp256k1Point';
+}
+
+/** `Secp256k1Scalar`, a curve scalar. A `bigint` at runtime. */
+export interface Secp256k1ScalarTypeInfo {
+  readonly 'type-name': 'Secp256k1Scalar';
 }
 
 /** `Boolean`. A `boolean` at runtime. */
@@ -139,6 +153,11 @@ export interface AliasTypeInfo {
   readonly type: CompactTypeInfo;
 }
 
+/** A `Counter` in type position, i.e. as an inner `Map`'s value. */
+export interface CounterTypeInfo {
+  readonly 'type-name': 'Counter';
+}
+
 /** A `List` in type position, i.e. as a `Map` slot's value. */
 export interface ListTypeInfo {
   readonly 'type-name': 'List';
@@ -160,6 +179,7 @@ export type CompactTypeInfo =
   | AliasTypeInfo
   | BooleanTypeInfo
   | BytesTypeInfo
+  | CounterTypeInfo
   | EnumTypeInfo
   | FieldTypeInfo
   | JubjubPointTypeInfo
@@ -167,6 +187,8 @@ export type CompactTypeInfo =
   | ListTypeInfo
   | MapTypeInfo
   | OpaqueTypeInfo
+  | Secp256k1PointTypeInfo
+  | Secp256k1ScalarTypeInfo
   | StructTypeInfo
   | TupleTypeInfo
   | UintTypeInfo

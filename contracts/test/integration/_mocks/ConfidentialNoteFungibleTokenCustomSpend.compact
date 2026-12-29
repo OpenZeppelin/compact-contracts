@@ -10,7 +10,7 @@
 // conservation itself, which the core leaves to the composer. The caller's key
 // is `derivePseudonym("CNFT:pk", _instanceSalt, sk)`, and the secret key,
 // input note and Merkle path come from witnesses.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

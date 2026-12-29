@@ -20,8 +20,8 @@ import { getRandomValues } from 'node:crypto';
 import type {
   JubjubPoint,
   WitnessContext,
-} from '@midnight-ntwrk/compact-runtime';
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
+import { ecMulGenerator } from '@midnightntwrk/compact-runtime-v1';
 
 /**
  * @description Default deterministic randomness seed for tests. `wit_RandomnessSeed`

@@ -1,4 +1,4 @@
-import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
+import type { MerkleTreePathEntry } from '@midnightntwrk/compact-runtime-v1';
 import {
   createSimulator,
   type SimulatorOptions,

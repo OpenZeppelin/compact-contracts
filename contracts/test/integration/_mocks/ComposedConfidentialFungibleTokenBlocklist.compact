@@ -8,7 +8,7 @@
 // Top-level contract composing the production `ConfidentialFungibleToken`
 // module with `Blocklist` as a caller gate on `sweep` and `clearMemos`. The
 // `blocklistGate` spec drives it.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

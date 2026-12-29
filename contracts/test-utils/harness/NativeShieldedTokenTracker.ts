@@ -2,7 +2,7 @@ import {
   decodeShieldedCoinInfo,
   type EncodedQualifiedShieldedCoinInfo,
   type EncodedShieldedCoinInfo,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { coinCommitment, ZswapOutput } from '@midnightntwrk/ledger-v9';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { fetchCoinEvents, indexerHead } from './ledgerEvents.js';

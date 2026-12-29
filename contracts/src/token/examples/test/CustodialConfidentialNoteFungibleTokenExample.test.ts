@@ -1,4 +1,4 @@
-import type { MerkleTreePathEntry } from '@midnight-ntwrk/compact-runtime';
+import type { MerkleTreePathEntry } from '@midnightntwrk/compact-runtime-v1';
 import { createSimulator } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectRejection } from '#test-utils/assertions/rejection.js';

@@ -1,4 +1,4 @@
-import { LocalTestConfiguration } from '@midnight-ntwrk/testkit-js';
+import { LocalTestConfiguration } from '@midnightntwrk/testkit-js';
 
 /** Parse a port override, failing with the responsible env var name so a
  * malformed value (empty, non-numeric, out of range) is caught at load time

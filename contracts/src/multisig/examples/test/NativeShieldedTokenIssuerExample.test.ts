@@ -302,8 +302,8 @@ describe('NativeShieldedTokenIssuerExample', () => {
     },
   );
 
-  // TODO: unskip once compact-runtime commits coin values above Uint<64>.
-  it.skip('burns a holder coin above the per-mint cap through the wrapper', async () => {
+  // A mint is capped at Uint<64>, so live has no coin this large.
+  it.skipIf(isLiveBackend())('burns a holder coin above the cap', async () => {
     const c = ex.circuits.impure;
     const holder = shieldedTestKey().left;
     const coin = {
@@ -329,8 +329,8 @@ describe('NativeShieldedTokenIssuerExample', () => {
     expect(refund.value.value).toStrictEqual(2n ** 80n - 2n ** 64n);
   });
 
-  // TODO: unskip once compact-runtime commits coin values above Uint<64>.
-  it.skip('burns a held coin above the per-mint cap through the wrapper', async () => {
+  // A mint is capped at Uint<64>, so live has no coin this large.
+  it.skipIf(isLiveBackend())('burns a held coin above the cap', async () => {
     const c = ex.circuits.impure;
     const coin = {
       nonce: new Uint8Array(32),

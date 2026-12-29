@@ -28,12 +28,12 @@ import type {
   JubjubPoint,
   MerkleTreePathEntry,
   Op,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   bigIntToValue,
   dummyContractAddress,
   ecMulGenerator,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import {
   CircuitContextManager,
   isLiveBackend,

@@ -1,4 +1,4 @@
-import { ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { ecMulGenerator } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setBlockTime } from '#test-utils/fixtures/blockTime.js';
