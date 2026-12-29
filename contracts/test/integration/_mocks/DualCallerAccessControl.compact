@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// DO NOT deploy or use this contract in any production application.
+
+// Top-level contract composing the production AccessControl module with both
+// authenticators. Each guarded circuit has two entry points: the bare name
+// authenticates a key with AuthPrfPseudonym, the `AsContract` one the calling
+// contract with AuthContractCaller. The `dualCallerAccessControl` specs drive
+// it, alone and through `RoleHolderContract`.
+//
+// The module circuit behind each pair of entry points:
+// - `assertOnlyRole`: `AccessControl.assertOnlyRole`.
+// - `grantRole`: `AccessControl.assertOnlyRole` for the role's admin, then
+//   `AccessControl._unsafeGrantRole`, so that both paths accept a contract as
+//   the holder.
+// - `revokeRole`: `AccessControl.revokeRole`.
+// - `renounceRole`: `AccessControl.renounceRole`.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import { Caller } from "../../../src/identifier/Identifier";
+
+import "../../../src/crypto/authentication/AuthContractCaller" prefix AuthContractCaller_;
+import "../../../src/crypto/authentication/AuthPrfPseudonym" prefix AuthPrfPseudonym_;
+import "../../../src/access/AccessControl" prefix AccessControl_;
+
+export { ContractAddress, Either };
+
+export sealed ledger _callerSalt: Bytes<32>;
+
+witness wit_SecretKey(): Bytes<32>;
+
+/**
+ * @description `adminRole`, unless it is the default admin role, becomes the
+ * admin role of `managedRole`.
+ */
+constructor(
+  callerSalt: Bytes<32>,
+  admin: Either<Bytes<32>, ContractAddress>,
+  managedRole: Bytes<32>,
+  adminRole: Bytes<32>
+) {
+  _callerSalt = disclose(callerSalt);
+  AccessControl__unsafeGrantRole(AccessControl_DEFAULT_ADMIN_ROLE(), admin);
+  if (disclose(adminRole) != AccessControl_DEFAULT_ADMIN_ROLE()) {
+    AccessControl__setRoleAdmin(managedRole, adminRole);
+  }
+}
+
+export circuit hasRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): Boolean {
+  return AccessControl_hasRole(roleId, account);
+}
+
+export circuit assertOnlyRole(roleId: Bytes<32>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_assertOnlyRole(caller, roleId);
+}
+
+export circuit assertOnlyRoleAsContract(roleId: Bytes<32>): [] {
+  AccessControl_assertOnlyRole(AuthContractCaller_authenticate(), roleId);
+}
+
+export circuit grantRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  _grantRoleAs(caller, roleId, account);
+}
+
+export circuit grantRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  _grantRoleAs(AuthContractCaller_authenticate(), roleId, account);
+}
+
+/**
+ * @description Grants `roleId` to `account`, which may be a contract.
+ *
+ * Requirements:
+ *
+ * - `caller` must have `roleId`'s admin role.
+ * - `account` is not the zero account.
+ *
+ * @param {Caller} caller - The authenticated caller.
+ * @param {Bytes<32>} roleId - The role identifier.
+ * @param {Either<Bytes<32>, ContractAddress>} account - The new holder.
+ * @return {[]} - Empty tuple.
+ */
+circuit _grantRoleAs(
+          caller: Caller,
+          roleId: Bytes<32>,
+          account: Either<Bytes<32>, ContractAddress>
+          ): [] {
+  AccessControl_assertOnlyRole(caller, AccessControl_getRoleAdmin(roleId));
+  AccessControl__unsafeGrantRole(roleId, account);
+}
+
+export circuit revokeRole(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_revokeRole(caller, roleId, account);
+}
+
+export circuit revokeRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  AccessControl_revokeRole(AuthContractCaller_authenticate(), roleId, account);
+}
+
+export circuit renounceRole(roleId: Bytes<32>, callerConfirmation: Either<Bytes<32>, ContractAddress>): [] {
+  const caller = AuthPrfPseudonym_authenticate(_callerSalt, wit_SecretKey());
+  AccessControl_renounceRole(caller, roleId, callerConfirmation);
+}
+
+export circuit renounceRoleAsContract(
+                 roleId: Bytes<32>,
+                 callerConfirmation: Either<Bytes<32>, ContractAddress>
+                 ): [] {
+  AccessControl_renounceRole(AuthContractCaller_authenticate(), roleId, callerConfirmation);
+}

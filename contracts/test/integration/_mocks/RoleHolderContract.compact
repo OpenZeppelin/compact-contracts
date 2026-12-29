@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// Every forwarder is ungated: anyone who calls this contract acts with its
+// roles. DO NOT deploy or use this contract in any production application.
+
+// Calls `DualCallerAccessControl` from another contract, for the
+// `dualCallerAccessControl` specs. `callAssertOnlyRole` calls the entry point
+// for keys, which a contract cannot use.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+export { ContractAddress, Either };
+
+contract DualCallerAccessControl {
+  circuit assertOnlyRole(roleId: Bytes<32>): [];
+  circuit assertOnlyRoleAsContract(roleId: Bytes<32>): [];
+  circuit grantRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [];
+  circuit revokeRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [];
+  circuit renounceRoleAsContract(roleId: Bytes<32>, callerConfirmation: Either<Bytes<32>, ContractAddress>): [];
+}
+
+export sealed ledger _accessControl: DualCallerAccessControl;
+
+constructor(accessControl: DualCallerAccessControl) {
+  _accessControl = disclose(accessControl);
+}
+
+export circuit callAssertOnlyRole(roleId: Bytes<32>): [] {
+  _accessControl.assertOnlyRole(disclose(roleId));
+}
+
+export circuit callAssertOnlyRoleAsContract(roleId: Bytes<32>): [] {
+  _accessControl.assertOnlyRoleAsContract(disclose(roleId));
+}
+
+export circuit callGrantRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  _accessControl.grantRoleAsContract(disclose(roleId), disclose(account));
+}
+
+export circuit callRevokeRoleAsContract(roleId: Bytes<32>, account: Either<Bytes<32>, ContractAddress>): [] {
+  _accessControl.revokeRoleAsContract(disclose(roleId), disclose(account));
+}
+
+export circuit callRenounceRoleAsContract(roleId: Bytes<32>): [] {
+  _accessControl.renounceRoleAsContract(
+    disclose(roleId),
+    right<Bytes<32>, ContractAddress>(kernel.self())
+  );
+}
