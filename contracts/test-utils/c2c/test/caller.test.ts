@@ -3,7 +3,7 @@ import {
   type PublicAddress,
   QueryContext,
   StateValue,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { contractCaller, setCaller, userCaller } from '../caller.js';

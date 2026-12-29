@@ -1,7 +1,7 @@
 import type {
   CallProofData,
   PublicAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -113,8 +113,8 @@ describe.skipIf(isLiveBackend())('DualCallerOwnable: privacy', () => {
         const owner = readContractAccount(ownerContract.address);
         expect(pinnedReads(callee)).toStrictEqual(
           guarded.circuit === 'assertOnlyOwner'
-            ? [caller, READ_TRUE, owner]
-            : [caller, READ_TRUE, READ_TRUE, owner, READ_TRUE],
+            ? [...caller, READ_TRUE, owner]
+            : [...caller, READ_TRUE, READ_TRUE, owner, READ_TRUE],
         );
         expect(privateOutputs(callee)).toStrictEqual([]);
         expect(callee.finalQueryContext.effects).toStrictEqual(NO_EFFECTS);

@@ -13,7 +13,7 @@
 // It declares no witness of its own, so a witness that fails in a callee is
 // the module's. Roles are `Bytes<32>`: a nominal type does not match the
 // parameter that `KeyOnlyAccessCaller` declares.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

@@ -1,4 +1,4 @@
-import { ModuleResolutionError } from '@midnight-ntwrk/compact-runtime';
+import { ModuleResolutionError } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {

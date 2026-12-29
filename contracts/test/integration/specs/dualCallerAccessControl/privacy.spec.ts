@@ -1,7 +1,7 @@
 import type {
   CallProofData,
   PublicAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -140,7 +140,7 @@ describe.skipIf(isLiveBackend())('DualCallerAccessControl: privacy', () => {
         const callee = callTo(await callThroughAdmin(guarded), accessControl);
 
         expect(pinnedReads(callee)).toStrictEqual([
-          readCaller(ADMIN_CONTRACT),
+          ...readCaller(ADMIN_CONTRACT),
           ...READS_AFTER_CALLER[guarded.circuit],
         ]);
         expect(privateOutputs(callee)).toStrictEqual([]);
@@ -170,7 +170,7 @@ describe.skipIf(isLiveBackend())('DualCallerAccessControl: privacy', () => {
         ]);
 
         expect(pinnedReads(callTo(tree, accessControl))).toStrictEqual([
-          readCaller(ADMIN_CONTRACT),
+          ...readCaller(ADMIN_CONTRACT),
           ...readsAfterCaller,
         ]);
       },

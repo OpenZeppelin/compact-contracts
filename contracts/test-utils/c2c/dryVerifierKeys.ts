@@ -22,7 +22,7 @@ import {
   type ContractOperation,
   ContractState,
   verifierKeyHashOf,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 const standInKey = (address: ContractAddress, circuitId: CircuitId) =>
   new TextEncoder().encode(`dry-verifier-key:${address}:${circuitId}`);

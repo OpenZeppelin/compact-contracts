@@ -1,4 +1,4 @@
-import type { ContractAddress } from '@midnight-ntwrk/compact-runtime';
+import type { ContractAddress } from '@midnightntwrk/compact-runtime-v1';
 import {
   CrossContractWorld,
   type Deployed,

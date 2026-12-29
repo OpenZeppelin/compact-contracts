@@ -5,7 +5,7 @@
 // or use this contract in any production application.
 
 // Calls `KeyOnlyAccess` from another contract, for the `keyOnlyAccess` spec.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

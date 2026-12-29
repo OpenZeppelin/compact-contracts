@@ -3,7 +3,7 @@ import {
   CompactTypeVector,
   type ContractAddress,
   persistentHash,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import type {
   CrossContractWorld,
   Deployed,

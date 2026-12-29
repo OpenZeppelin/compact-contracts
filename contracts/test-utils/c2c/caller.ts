@@ -11,7 +11,7 @@ import type {
   PublicAddress,
   QueryContext,
   UserAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 
 /** A contract as the caller. */
 export function contractCaller(address: ContractAddress): PublicAddress {

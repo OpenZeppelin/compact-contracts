@@ -7,7 +7,7 @@ import {
   type Effects,
   encodeContractAddress,
   type PublicAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import type { Deployed } from '#test-utils/c2c/CrossContractWorld.js';
 import { contractCaller, userCaller } from '#test-utils/c2c/caller.js';
 import {
@@ -183,12 +183,13 @@ export const privateOutputsOfCalling = (callee: CallProofData): string[][] => {
 
 export const READ_TRUE = ['01'];
 export const READ_FALSE = [''];
-/** `kernel.caller()` read as the contract at `address`. */
+/**
+ * `kernel.caller()` read as the contract at `address`: that there is a
+ * caller, then which one.
+ */
 export const readCaller = (address: ContractAddress) => [
-  '01',
-  '01',
-  address,
-  '',
+  ['01'],
+  ['01', address, ''],
 ];
 /** A stored account read as the contract at `address`. */
 export const readContractAccount = (address: ContractAddress) => [

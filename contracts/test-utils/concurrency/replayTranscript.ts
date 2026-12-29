@@ -23,7 +23,7 @@ import {
   type PublicAddress,
   QueryContext,
   type RunningCost,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { setCaller } from '../c2c/caller.js';
 
 /**
@@ -31,12 +31,15 @@ import { setCaller } from '../c2c/caller.js';
  * measurement. Passing the cost the build actually reported fails with
  * `OutOfGas`, because verifying mode re-charges the whole program against it.
  * Nothing here is testing fees, so the budget is simply large.
+ *
+ * `bytesDeleted` is a floor, not a ceiling: a replay that deletes less than
+ * declared fails with `OutOfGas` too, so declare none.
  */
 const BUDGET: RunningCost = {
   readTime: 2n ** 60n,
   computeTime: 2n ** 60n,
   bytesWritten: 2n ** 60n,
-  bytesDeleted: 2n ** 60n,
+  bytesDeleted: 0n,
 };
 
 /** The public half of one call. */

@@ -17,7 +17,7 @@ import {
   type Effects,
   encodeContractAddress,
   type PublicAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -49,23 +49,30 @@ const NO_EFFECTS: Effects = {
   claimedUnshieldedSpends: new Map(),
 };
 
-/** `some(left(address))`, as `kernel.caller()` reads a contract. */
-const encodedCaller = (address: string): AlignedValue => {
+/**
+ * `some(left(address))`, as `kernel.caller()` reads a contract: that there is
+ * a caller, then which one.
+ */
+const encodedCaller = (address: string): AlignedValue[] => {
   const bytes32 = new CompactTypeBytes(32);
-  return {
-    value: [
-      ...CompactTypeBoolean.toValue(true),
-      ...CompactTypeBoolean.toValue(true),
-      ...bytes32.toValue(encodeContractAddress(address)),
-      ...bytes32.toValue(new Uint8Array(32)),
-    ],
-    alignment: [
-      ...CompactTypeBoolean.alignment(),
-      ...CompactTypeBoolean.alignment(),
-      ...bytes32.alignment(),
-      ...bytes32.alignment(),
-    ],
-  };
+  return [
+    {
+      value: CompactTypeBoolean.toValue(true),
+      alignment: CompactTypeBoolean.alignment(),
+    },
+    {
+      value: [
+        ...CompactTypeBoolean.toValue(true),
+        ...bytes32.toValue(encodeContractAddress(address)),
+        ...bytes32.toValue(new Uint8Array(32)),
+      ],
+      alignment: [
+        ...CompactTypeBoolean.alignment(),
+        ...bytes32.alignment(),
+        ...bytes32.alignment(),
+      ],
+    },
+  ];
 };
 
 /** The values a transcript pins, in order. */
@@ -89,8 +96,8 @@ describe.skipIf(isLiveBackend())('AuthContractCaller: privacy', () => {
     );
   });
 
-  it('publishes the calling contract as its only read', () => {
-    expect(pinnedReads(call)).toStrictEqual([encodedCaller(VAULT)]);
+  it('publishes the calling contract and no other read', () => {
+    expect(pinnedReads(call)).toStrictEqual(encodedCaller(VAULT));
   });
 
   it('records no private output and no effect', () => {

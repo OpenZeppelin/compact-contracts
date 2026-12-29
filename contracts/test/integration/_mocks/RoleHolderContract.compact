@@ -7,7 +7,7 @@
 // Calls `DualCallerAccessControl` from another contract, for the
 // `dualCallerAccessControl` specs. `callAssertOnlyRole` calls the entry point
 // for keys, which a contract cannot use.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

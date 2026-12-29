@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/authentication/AuthContractCaller.compact)
 
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 /**
  * @module AuthContractCaller
@@ -59,7 +59,7 @@ module AuthContractCaller {
    * @description Returns the calling contract as a `Caller`. The account is
    * canonical: the `left` arm is zero.
    *
-   * @constraints k=8, rows=134
+   * @constraints k=8, rows=130
    *
    * Requirements:
    *

@@ -9,7 +9,7 @@
 // AuthPrfPseudonym, the key passed as an argument. The `keyArgumentOwnable`
 // spec drives it alone and through `KeyArgumentOwnableCaller`, and asserts
 // that the key works through a contract that owns nothing.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

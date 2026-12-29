@@ -1,4 +1,4 @@
-import type { ContractAddress } from '@midnight-ntwrk/compact-runtime';
+import type { ContractAddress } from '@midnightntwrk/compact-runtime-v1';
 import { isLiveBackend } from '@openzeppelin/compact-simulator';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -137,7 +137,7 @@ describe.skipIf(isLiveBackend())('DualCallerOwnable: call tree', () => {
         MIDDLE,
         ROOT,
       ]);
-      expect(pinnedReads(callTo(tree, ownable))[0]).toStrictEqual(
+      expect(pinnedReads(callTo(tree, ownable)).slice(0, 2)).toStrictEqual(
         readCaller(MIDDLE),
       );
     });

@@ -6,7 +6,7 @@
 
 // Calls `KeyArgumentOwnable` from another contract, for the
 // `keyArgumentOwnable` spec. It is never the owner.
-pragma language_version >= 0.28.0;
+pragma language_version >= 0.30.0;
 
 import CompactStandardLibrary;
 

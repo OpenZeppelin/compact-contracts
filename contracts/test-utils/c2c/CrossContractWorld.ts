@@ -29,7 +29,7 @@ import {
   createConstructorContext,
   type Module,
   type PublicAddress,
-} from '@midnight-ntwrk/compact-runtime';
+} from '@midnightntwrk/compact-runtime-v1';
 import { setCaller } from './caller.js';
 import { dryExpectedVk, dryKeyedState } from './dryVerifierKeys.js';
 
