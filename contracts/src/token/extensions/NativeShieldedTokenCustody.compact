@@ -28,6 +28,14 @@ pragma language_version >= 0.28.0;
  * compact#270). The consuming contract MUST call the token module's
  * `assertInitialized` before every circuit of this module, as above.
  *
+ * @notice Constructor usage: do NOT call any circuit of this module during
+ * construction. The token module's `assertInitialized` passes once its
+ * `initialize` has run, so it does not stop a constructor from calling
+ * `initialize` and then a custody circuit in the same scope. In a constructor
+ * `kernel.self()` is not yet the contract's address, so the coin would carry a
+ * color the deployed contract can neither mint nor burn. These operations
+ * belong in post-deployment circuits.
+ *
  * @notice Like the token modules, this one carries no access control: the
  * consuming contract SHOULD gate every circuit.
  *
@@ -55,8 +63,8 @@ pragma language_version >= 0.28.0;
  *   commitment and, on a partial burn, the change commitment as a spend and a
  *   receive claim.
  * - `_burnRefundToSelf` publishes the paid-in coin's commitment as a receive
- *   claim, the burn-output commitment and, on a partial burn, the change
- *   commitment.
+ *   claim, its nullifier, the burn-output commitment and, on a partial burn,
+ *   the change commitment as a spend and a receive claim.
  */
 module NativeShieldedTokenCustody {
   import CompactStandardLibrary;
@@ -139,14 +147,17 @@ module NativeShieldedTokenCustody {
    *
    * @dev The coin is received by the contract and spent in the same
    * transaction, so the spend goes through `sendImmediateShielded` (the
-   * transient path). To route the change to a coin public key instead, use
-   * the token module's `_burn`. The change is the contract's holding, and its
-   * info is not otherwise recoverable.
+   * transient path). That send already addresses the change to this contract
+   * and claims it, so the change is returned as is; sending it to the contract
+   * again would spend it and create a replacement of the same value. To route
+   * the change to a coin public key instead, use the token module's `_burn`.
+   * The change is the contract's holding, and its info is not otherwise
+   * recoverable.
    *
    * @notice Does not check initialization: the consumer calls the token
    * module's `assertInitialized` first.
    *
-   * @constraints k=16, rows=44387
+   * @constraints k=15, rows=27231
    *
    * Requirements:
    *
@@ -170,14 +181,6 @@ module NativeShieldedTokenCustody {
     receiveShielded(disclose(coin));
     const sendRes = sendImmediateShielded(disclose(coin), shieldedBurnAddress(), disclose(amount));
 
-    if (disclose(sendRes.change.is_some)) {
-      const refundRes = sendImmediateShielded(
-        disclose(sendRes.change.value),
-        right<ZswapCoinPublicKey, ContractAddress>(kernel.self()),
-        disclose(sendRes.change.value.value)
-      );
-      return some<ShieldedCoinInfo>(refundRes.sent);
-    }
-    return none<ShieldedCoinInfo>();
+    return disclose(sendRes.change);
   }
 }

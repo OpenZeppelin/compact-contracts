@@ -5,6 +5,7 @@ import * as utils from '#test-utils/fixtures/address.js';
 import { shieldedTestKey } from '#test-utils/fixtures/shieldedKey.js';
 import {
   bytesToHex,
+  isNonceSpent,
   zswapDelta,
   zswapSnapshot,
 } from '#test-utils/fixtures/zswap.js';
@@ -222,6 +223,25 @@ describe('NativeShieldedTokenCustody (extension)', () => {
         const res = await custody._burnRefundToSelf(DOMAIN_A, coin, PARTIAL);
         expect(res.is_some).toBe(true);
         expect(outputsOf(before, res.value)).toHaveLength(1);
+      },
+    );
+
+    // `sendImmediateShielded` already addresses the change to the contract and
+    // claims it. Sending it to the contract again would spend it and create a
+    // replacement of the same value.
+    it.skipIf(isLiveBackend())(
+      'spends only the paid-in coin on a partial burn',
+      async () => {
+        const coin = await paidInCoin(AMOUNT, 'paid-single-spend');
+        const before = zswapSnapshot(custody);
+        const res = await custody._burnRefundToSelf(DOMAIN_A, coin, PARTIAL);
+        const { inputs, outputs } = zswapDelta(custody, before);
+
+        expect(inputs).toHaveLength(1);
+        expect(bytesToHex(inputs[0].nonce)).toBe(bytesToHex(coin.nonce));
+        expect(isNonceSpent(inputs, res.value.nonce)).toBe(false);
+        // The received coin, the burn output and the change.
+        expect(outputs).toHaveLength(3);
       },
     );
   });
