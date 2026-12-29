@@ -1264,7 +1264,7 @@ describe.skipIf(isLiveBackend())(
     }, 60_000);
 
     // Same seed, recipient and value, so the note is byte-identical: what moves
-    // is the gate's two reads of the owner.
+    // is the gate's read of the owner.
     it('should move only the owner reads between two issuers', async () => {
       await fc.assert(
         fc.asyncProperty(anySecret(), anySecret(), async (a, b) => {
@@ -1273,7 +1273,7 @@ describe.skipIf(isLiveBackend())(
           const moved = drift(await mintTrace(a), await mintTrace(b));
           const owner = encoded(preset.deriveIdentifier(ISSUER_SALT, a).left);
 
-          expect(moved).toStrictEqual([owner, owner]);
+          expect(moved).toStrictEqual([owner]);
         }),
         { numRuns: 10 },
       );
@@ -1314,7 +1314,6 @@ describe.skipIf(isLiveBackend())(
             const owner = encoded(preset.deriveIdentifier(ISSUER_SALT, a).left);
 
             expect(moved).toStrictEqual([
-              owner,
               owner,
               encoded(preset.deriveIdentifier(ISSUER_SALT, nextA).left),
             ]);

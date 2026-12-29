@@ -28,6 +28,10 @@ constructor(initialOwner: Either<Bytes<32>, ContractAddress>, isInit: Boolean) {
   }
 }
 
+export circuit initialize(initialOwner: Either<Bytes<32>, ContractAddress>): [] {
+  return Ownable_initialize(initialOwner);
+}
+
 export circuit owner(): Either<Bytes<32>, ContractAddress> {
   return Ownable_owner();
 }
