@@ -140,6 +140,18 @@ pragma language_version >= 0.28.0;
  * - `block` stops a spend only once it has landed. A spend ordered before it
  *   still goes through, so check `_nullifiers` once the `block` lands: `seize`
  *   rejects a note already spent.
+ * - `disallow` publishes the account's leaf, `block` and `seize` the note's
+ *   nullifier. A holder that sees its own in a call not yet landed can move
+ *   every note it owns to a listed account first.
+ * - To restrict a holder, `disallow` it first: once that lands the account
+ *   spends nothing, whichever notes it owns. Then get its notes from the
+ *   auditors and `seize` each one absent from `_nullifiers`. For a note
+ *   already spent, the transaction that published its nullifier recorded the
+ *   notes it created, to the auditor key it shows: repeat on their owners.
+ * - `block` holds one note of an account that stays listed. Ahead of a
+ *   `disallow` it only publishes a nullifier the holder recognizes.
+ * - A note moved ahead of a `disallow` is owned by a listed account, and an
+ *   auditor holds its owner, value and nonce.
  *
  * @notice Concurrency:
  * - Every issuer circuit (`mint`, `seize`, `allow`, `disallow`, `block`,
@@ -174,7 +186,7 @@ pragma language_version >= 0.28.0;
  *   again before the call lands: its record then joins the new, empty list.
  * - A delivery reads and pins nothing, so it adds no conflict.
  * - `seize` and the owner's spend of one note race, and the first to land
- *   wins. `block` the note first to settle it.
+ *   wins. `disallow` the owner or `block` the note first to settle it.
  *
  * @dev Performance:
  * `CustodialConfidentialNoteFungibleTokenExample` fixes `depth` at 32. The
