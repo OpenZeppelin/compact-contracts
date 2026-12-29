@@ -42,8 +42,11 @@ let custody: NativeShieldedTokenCustodySimulator;
 const colorOf = (domain: Uint8Array): string =>
   rawTokenType(domain, custody._backend.contractAddress);
 
-// Dry only: the live backend keeps no Zswap local state to read.
-const outputsOf = (
+// The outputs since `snapshot` that carry `coin` and are addressed to the
+// contract itself. Dry only: the live backend keeps no Zswap local state to
+// read, and the dry backend lets a contract spend a coin it does not hold, so
+// the recipient is what tells a held coin from one paid to a wallet.
+const outputsToSelf = (
   snapshot: ReturnType<typeof zswapSnapshot>,
   coin: { nonce: Uint8Array; color: Uint8Array; value: bigint },
 ) =>
@@ -51,7 +54,9 @@ const outputsOf = (
     (o) =>
       o.coinInfo.value === coin.value &&
       bytesToHex(o.coinInfo.nonce) === bytesToHex(coin.nonce) &&
-      bytesToHex(o.coinInfo.color) === bytesToHex(coin.color),
+      bytesToHex(o.coinInfo.color) === bytesToHex(coin.color) &&
+      !o.recipient.is_left &&
+      bytesToHex(o.recipient.right.bytes) === custody._backend.contractAddress,
   );
 
 // A coin the contract holds, with the `mt_index` needed to spend it.
@@ -88,7 +93,7 @@ describe('NativeShieldedTokenCustody (extension)', () => {
           AMOUNT,
           b32('self-once'),
         );
-        expect(outputsOf(before, coin)).toHaveLength(1);
+        expect(outputsToSelf(before, coin)).toHaveLength(1);
       },
     );
 
@@ -222,7 +227,7 @@ describe('NativeShieldedTokenCustody (extension)', () => {
         const before = zswapSnapshot(custody);
         const res = await custody._burnRefundToSelf(DOMAIN_A, coin, PARTIAL);
         expect(res.is_some).toBe(true);
-        expect(outputsOf(before, res.value)).toHaveLength(1);
+        expect(outputsToSelf(before, res.value)).toHaveLength(1);
       },
     );
 
