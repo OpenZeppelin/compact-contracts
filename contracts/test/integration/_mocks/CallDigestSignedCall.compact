@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// DO NOT deploy or use this contract in any production application.
+
+// Top-level contract that gates two circuits on a secp256k1 signature over a
+// `CallDigest.digestForThisContract` digest, the composition the module's
+// header example shows. `withdraw` and `refund` take arguments of the same
+// shape and differ only in the operation tag. Both consume one `Counter`
+// nonce. `digest` exposes `CallDigest.digest` at the same types. The
+// `callDigestSignedCall` spec signs digests off chain and asserts that a
+// signature passes for one call on one deployment.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/CallDigest" prefix CallDigest_;
+import "../../../src/crypto/Ecdsa" prefix Ecdsa_;
+
+export ledger _owner: Secp256k1Point;
+export ledger _nonce: Counter;
+
+constructor(owner: Secp256k1Point) {
+  _owner = disclose(owner);
+}
+
+export circuit withdraw(
+  to: Bytes<32>,
+  amount: Uint<128>,
+  signature: Secp256k1EcdsaSignature
+): [] {
+  const msgHash = CallDigest_digestForThisContract<Uint<64>, [Bytes<32>, Uint<128>]>(
+                    pad(32, "CallDigestSignedCall:withdraw"), _nonce, [to, amount]
+                  );
+  assert(Ecdsa_secp256k1EcdsaVerifyLowS(msgHash, signature, _owner),
+         "CallDigestSignedCall: invalid signature");
+  _nonce.increment(1);
+}
+
+export circuit refund(
+  to: Bytes<32>,
+  amount: Uint<128>,
+  signature: Secp256k1EcdsaSignature
+): [] {
+  const msgHash = CallDigest_digestForThisContract<Uint<64>, [Bytes<32>, Uint<128>]>(
+                    pad(32, "CallDigestSignedCall:refund"), _nonce, [to, amount]
+                  );
+  assert(Ecdsa_secp256k1EcdsaVerifyLowS(msgHash, signature, _owner),
+         "CallDigestSignedCall: invalid signature");
+  _nonce.increment(1);
+}
+
+export pure circuit digest(
+  operation: Bytes<32>,
+  salt: Bytes<32>,
+  nonce: Uint<64>,
+  args: [Bytes<32>, Uint<128>]
+): Bytes<32> {
+  return CallDigest_digest<Uint<64>, [Bytes<32>, Uint<128>]>(operation, salt, nonce, args);
+}

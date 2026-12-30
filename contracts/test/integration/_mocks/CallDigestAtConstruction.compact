@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+
+// WARNING: FOR TESTING PURPOSES ONLY.
+// DO NOT deploy or use this contract in any production application.
+
+// Top-level contract that takes `CallDigest.digestForThisContract` once in its
+// constructor and once in a circuit, over the same operation, nonce and
+// argument. The `callDigestAtConstruction` spec asserts what the module's
+// warning states: `kernel.self()` is all zeros during construction, so the
+// constructor's digest is the zero-salt one on every deployment, while the
+// circuit's covers the address.
+pragma language_version >= 0.28.0;
+
+import CompactStandardLibrary;
+
+import "../../../src/crypto/CallDigest" prefix CallDigest_;
+
+export ledger _digestAtConstruction: Bytes<32>;
+export ledger _digestAtCall: Bytes<32>;
+
+constructor() {
+  _digestAtConstruction = CallDigest_digestForThisContract<Uint<64>, Bytes<32>>(
+                            pad(32, "CallDigestAtConstruction:op"),
+                            7,
+                            pad(32, "argument")
+                          );
+}
+
+export circuit record(): [] {
+  _digestAtCall = CallDigest_digestForThisContract<Uint<64>, Bytes<32>>(
+                    pad(32, "CallDigestAtConstruction:op"),
+                    7,
+                    pad(32, "argument")
+                  );
+}

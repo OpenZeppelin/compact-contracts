@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/CallDigest.compact)
+
+pragma language_version >= 0.28.0;
+
+/**
+ * @module CallDigest
+ * @description The digest a signer approves for one call to one contract. It
+ * fixes the order of what a signature over a call covers: the operation, the
+ * deployment, a single-use value and the arguments. A signature verifier
+ * that takes a 32-byte message hash, such as `Ecdsa`, takes the result as
+ * that hash. A verifier that hashes its own domain and message, such as
+ * `JubjubSchnorr`, takes the parts directly: passing it this digest hashes
+ * the call twice.
+ *
+ * ```compact
+ * import "../crypto/CallDigest" prefix CallDigest_;
+ * import "../crypto/Ecdsa" prefix Ecdsa_;
+ *
+ * export ledger _nonce: Counter;
+ *
+ * export circuit withdraw(
+ *   to: Bytes<32>,
+ *   amount: Uint<128>,
+ *   signature: Secp256k1EcdsaSignature
+ * ): [] {
+ *   const msgHash = CallDigest_digestForThisContract<Uint<64>, [Bytes<32>, Uint<128>]>(
+ *                     pad(32, "MyVault:withdraw"), _nonce, [to, amount]
+ *                   );
+ *   assert(Ecdsa_secp256k1EcdsaVerifyLowS(msgHash, signature, _owner),
+ *          "MyVault: invalid signature");
+ *   _nonce.increment(1);
+ *   ...
+ * }
+ * ```
+ *
+ * @dev Notation:
+ * - `digest = H(tag || operation || salt || nonce || args)`, where `H` is
+ *   `persistentHash` (SHA-256) over the Compact encoding of those values,
+ *   in that order. Every Compact type has a fixed width.
+ * - `tag` is `"CallDigest:digest"` padded to 32 bytes.
+ * - `operation` is `pad(32, "<Contract>:<operation>")`.
+ * - The tag and the layout are wire format: changing either voids every
+ *   signature made against it.
+ *
+ * @dev Parts:
+ * - `tag` separates these digests from every other hash in the library.
+ * - `operation` separates the circuits of one contract. Two circuits whose
+ *   arguments have the same shape differ only by it.
+ * - `salt` separates deployments that know the same signer.
+ * - `nonce` makes the signature single use, once the circuit consumes it.
+ * - `args` are what the signer approves. Whoever submits the transaction
+ *   supplies the circuit's arguments and runs its witnesses, so an argument
+ *   or a witness value left out is theirs to choose.
+ *
+ * @notice Salt:
+ * - `digestForThisContract` takes this contract's address as the salt. No
+ *   two deployments on one network share an address, so the contract stores
+ *   nothing and the deployer chooses nothing.
+ * - `digest` takes any 32 bytes. A contract whose signers approve a call
+ *   before the deploy transaction is built stores a salt at construction and
+ *   passes it in.
+ *
+ * @warning Other networks:
+ * A deploy is not bound to a network. A published deploy can be submitted
+ * on another network, where it creates a contract at the same address with
+ * the same initial state. Whoever holds a signature made for one can use it
+ * on the other. A salt stored at construction does not separate them: it is
+ * copied with the deploy.
+ *
+ * @warning Not enforced:
+ * This module cannot see the circuit that calls it. It does not check that
+ * `args` holds every argument and witness value the circuit acts on, that
+ * the nonce is consumed, that the salt is unique to the deployment, or that
+ * the operation tag is unique in the contract.
+ *
+ * @warning Not a commitment:
+ * The digest has no blinding of its own. Written to the ledger, it lets an
+ * observer test candidate arguments offline wherever the nonce is public or
+ * guessable. A contract that keeps its arguments private keeps the digest
+ * off the ledger.
+ *
+ * @dev Types:
+ * `N` is the nonce type, `Uint<64>` for a counter or `Bytes<32>` for a
+ * random value. `A` is a tuple or a struct of the arguments. A struct and a
+ * tuple with the same field types in the same order give the same digest, so
+ * the type is not a separator: the operation tag is.
+ *
+ * @dev Expiry and revocation:
+ * `N` can be a struct that carries more than the single-use value. A contract
+ * whose signed calls expire, or are revoked together, adds:
+ * - a deadline, which the circuit checks with `blockTimeLt`. A held signature
+ *   stops working at that time.
+ * - a generation, read from a `Counter` the contract keeps. Advancing the
+ *   counter voids every signature made against the old value. A call prepared
+ *   before an advance is rejected and has to be signed again.
+ *
+ * @dev No ledger state, no witnesses, no asserts.
+ */
+module CallDigest {
+  import CompactStandardLibrary;
+
+  /**
+   * @description `persistentHash([tag, operation, salt, nonce, args])`. Pure,
+   * so a signer computes it off-chain with no proof.
+   *
+   * @constraints depends on N and A:
+   * - `N = Uint<64>`, `A = Bytes<32>`: k=13, rows=5975
+   * - `N = Uint<64>`, `A = [Bytes<32>, Uint<128>]`: k=13, rows=6038
+   * - `N = Bytes<32>`, `A = [Bytes<32>, Bytes<32>, Uint<128>]`: k=13,
+   *   rows=8055
+   *
+   * @warning Shared salt:
+   * Two deployments with the same salt and a common signer accept each
+   * other's signatures wherever the nonce and the arguments match. A fresh
+   * deployment starts its nonces over, so every signature the first one has
+   * consumed can be submitted to the second. Use a random value per
+   * deployment.
+   *
+   * @param {Bytes<32>} operation - The operation tag,
+   * `pad(32, "<Contract>:<operation>")`.
+   * @param {Bytes<32>} salt - The per-deployment salt.
+   * @param {N} nonce - The single-use value the circuit consumes.
+   * @param {A} args - Every argument and witness value the circuit acts
+   * on.
+   * @return {Bytes<32>} - The digest to sign.
+   */
+  export pure circuit digest<N, A>(
+                        operation: Bytes<32>,
+                        salt: Bytes<32>,
+                        nonce: N,
+                        args: A
+                        ): Bytes<32> {
+    return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, N, A]>(
+             [pad(32, "CallDigest:digest"), operation, salt, nonce, args]
+           );
+  }
+
+  /**
+   * @description `digest` with this contract's address, `kernel.self()`, as
+   * the salt. Needs no ledger state and no initialization argument.
+   *
+   * @constraints depends on N and A:
+   * - `N = Uint<64>`, `A = Bytes<32>`: k=13, rows=5889
+   * - `N = Uint<64>`, `A = [Bytes<32>, Uint<128>]`: k=13, rows=5952
+   * - `N = Bytes<32>`, `A = [Bytes<32>, Bytes<32>, Uint<128>]`: k=13,
+   *   rows=7969
+   *
+   * @warning Not for calls signed before deployment:
+   * The address does not exist while the deploy transaction is built, so a
+   * signature made before then cannot cover it. Called from a constructor,
+   * this circuit hashes a zero salt: `kernel.self()` is all zeros there, so
+   * the digest is the same on every deployment. Such a contract calls
+   * `digest` with a stored salt.
+   *
+   * @param {Bytes<32>} operation - The operation tag,
+   * `pad(32, "<Contract>:<operation>")`.
+   * @param {N} nonce - The single-use value the circuit consumes.
+   * @param {A} args - Every argument and witness value the circuit acts
+   * on.
+   * @return {Bytes<32>} - The digest to sign.
+   */
+  export circuit digestForThisContract<N, A>(
+                   operation: Bytes<32>,
+                   nonce: N,
+                   args: A
+                   ): Bytes<32> {
+    return digest<N, A>(operation, kernel.self().bytes, nonce, args);
+  }
+}
