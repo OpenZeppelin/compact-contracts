@@ -8,7 +8,10 @@ pragma language_version >= 0.28.0;
  * @description The digest a signer approves for one call to one contract. It
  * fixes the order of what a signature over a call covers: the operation, the
  * deployment, a single-use value and the arguments. A signature verifier
- * takes the result as its message hash.
+ * that takes a 32-byte message hash, such as `Ecdsa`, takes the result as
+ * that hash. A verifier that hashes its own domain and message, such as
+ * `JubjubSchnorr`, takes the parts directly: passing it this digest hashes
+ * the call twice.
  *
  * ```compact
  * import "../utils/CallDigest" prefix CallDigest_;
