@@ -6,7 +6,7 @@ import {
   sign,
   signerFromLabel,
 } from '#test-utils/fixtures/ecdsa.js';
-import { pureCircuits } from '../../../artifacts/crypto/test/mocks/MockCallDigest/contract/index.js';
+import { pureCircuits } from '../../../artifacts/integration/CallDigestSignedCall/contract/index.js';
 import { CallDigestSignedCallSimulator } from '../fixtures/callDigestSignedCall.js';
 
 /**

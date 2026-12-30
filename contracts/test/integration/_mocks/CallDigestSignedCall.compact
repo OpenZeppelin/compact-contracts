@@ -7,8 +7,9 @@
 // `CallDigest.digestForThisContract` digest, the composition the module's
 // header example shows. `withdraw` and `refund` take arguments of the same
 // shape and differ only in the operation tag. Both consume one `Counter`
-// nonce. The `callDigestSignedCall` spec signs digests off chain and asserts
-// that a signature passes for one call on one deployment.
+// nonce. `digest` exposes `CallDigest.digest` at the same types. The
+// `callDigestSignedCall` spec signs digests off chain and asserts that a
+// signature passes for one call on one deployment.
 pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
@@ -47,4 +48,13 @@ export circuit refund(
   assert(Ecdsa_secp256k1EcdsaVerifyLowS(msgHash, signature, _owner),
          "CallDigestSignedCall: invalid signature");
   _nonce.increment(1);
+}
+
+export pure circuit digest(
+  operation: Bytes<32>,
+  salt: Bytes<32>,
+  nonce: Uint<64>,
+  args: [Bytes<32>, Uint<128>]
+): Bytes<32> {
+  return CallDigest_digest<Uint<64>, [Bytes<32>, Uint<128>]>(operation, salt, nonce, args);
 }
