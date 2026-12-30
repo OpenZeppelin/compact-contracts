@@ -7,6 +7,7 @@ import {
   circuitSurface,
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
+import { codeLines } from '#test-utils/compiler/sourceLines.js';
 import { pureCircuits } from '../../../artifacts/utils/test/mocks/MockCallDigest/contract/index.js';
 import {
   type CallArgs,
@@ -93,18 +94,6 @@ const SOURCE = readFileSync(
   new URL('../CallDigest.compact', import.meta.url),
   'utf8',
 );
-
-/** Source lines with doc and line comments dropped. */
-const codeLines = (source: string): string[] =>
-  source
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(
-      (line) =>
-        !line.startsWith('*') &&
-        !line.startsWith('/*') &&
-        !line.startsWith('//'),
-    );
 
 const selfAddress = (sim: CallDigestSimulator): Uint8Array =>
   Uint8Array.from(Buffer.from(sim.contractAddress, 'hex'));
