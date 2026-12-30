@@ -13,7 +13,7 @@ pragma language_version >= 0.28.0;
 
 import CompactStandardLibrary;
 
-import "../../../src/utils/CallDigest" prefix CallDigest_;
+import "../../../src/crypto/CallDigest" prefix CallDigest_;
 
 export ledger _digestAtConstruction: Bytes<32>;
 export ledger _digestAtCall: Bytes<32>;

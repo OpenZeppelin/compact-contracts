@@ -8,7 +8,7 @@ import {
   readContractInfo,
 } from '#test-utils/compiler/contractInfo.js';
 import { codeLines } from '#test-utils/compiler/sourceLines.js';
-import { pureCircuits } from '../../../artifacts/utils/test/mocks/MockCallDigest/contract/index.js';
+import { pureCircuits } from '../../../artifacts/crypto/test/mocks/MockCallDigest/contract/index.js';
 import {
   type CallArgs,
   CallDigestSimulator,
@@ -88,7 +88,7 @@ const STRUCT_NONCE: ExpiringNonce = {
 };
 const STRUCT_ARGS: Withdrawal = { to: ARGS[0], amount: ARGS[1] };
 
-const ARTIFACT = 'utils/test/mocks/MockCallDigest';
+const ARTIFACT = 'crypto/test/mocks/MockCallDigest';
 
 const SOURCE = readFileSync(
   new URL('../CallDigest.compact', import.meta.url),

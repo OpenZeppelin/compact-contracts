@@ -5,7 +5,7 @@ import {
 import {
   ledger,
   Contract as MockCallDigest,
-} from '../../../../artifacts/utils/test/mocks/MockCallDigest/contract/index.js';
+} from '../../../../artifacts/crypto/test/mocks/MockCallDigest/contract/index.js';
 
 /** The mock's argument tuple: `[Bytes<32>, Uint<128>]`. */
 export type CallArgs = [Uint8Array, bigint];

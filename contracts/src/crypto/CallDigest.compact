@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (utils/CallDigest.compact)
+// OpenZeppelin Compact Contracts v0.5.0-alpha.3 (crypto/CallDigest.compact)
 
 pragma language_version >= 0.28.0;
 
@@ -14,7 +14,7 @@ pragma language_version >= 0.28.0;
  * the call twice.
  *
  * ```compact
- * import "../utils/CallDigest" prefix CallDigest_;
+ * import "../crypto/CallDigest" prefix CallDigest_;
  * import "../crypto/Ecdsa" prefix Ecdsa_;
  *
  * export ledger _nonce: Counter;
