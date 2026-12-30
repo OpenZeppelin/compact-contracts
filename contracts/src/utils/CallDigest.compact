@@ -71,6 +71,12 @@ pragma language_version >= 0.28.0;
  * the nonce is consumed, that the salt is unique to the deployment, or that
  * the operation tag is unique in the contract.
  *
+ * @warning Not a commitment:
+ * The digest has no blinding of its own. Written to the ledger, it lets an
+ * observer test candidate arguments offline wherever the nonce is public or
+ * guessable. A contract that keeps its arguments private keeps the digest
+ * off the ledger.
+ *
  * @dev Types:
  * `N` is the nonce type, `Uint<64>` for a counter or `Bytes<32>` for a
  * random value. `A` is a tuple or a struct of the arguments. A struct and a
