@@ -225,9 +225,10 @@ pragma language_version >= 0.28.0;
  * - Chain fork: on each branch, rotate to a fresh random epoch, different per
  *   branch, and submit the rotation yourselves. Sign new operations only
  *   once the two `_epoch` values differ.
- * - Coin tracking: scan `_deposits` from the length last seen, open each
- *   entry with `readDeposit`, and keep it iff its commitment appears among
- *   this contract's `ZswapOutput` events; the event gives the `mt_index` that
+ * - Coin tracking: `_deposits` is newest first, so the entries added since
+ *   the last scan are the first `length - lastLength`. Open each with
+ *   `readDeposit`, and keep it iff its commitment appears among this
+ *   contract's `ZswapOutput` events; the event gives the `mt_index` that
  *   completes the `QualifiedShieldedCoinInfo` `execute` takes.
  * - Change coin: persist the one `execute` returns. `sendShielded` emits it
  *   as a fresh self-owned output, and it replaces the spent coin as the

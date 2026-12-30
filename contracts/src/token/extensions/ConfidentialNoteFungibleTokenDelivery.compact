@@ -90,9 +90,10 @@ pragma language_version >= 0.28.0;
  * - Keys: `encPk = g^ekScalar`. Derive `ekScalar` from the wallet seed under a
  *   module-specific domain (`ElGamal.secretToScalar` is the library's
  *   derivation) and share `(pk, encPk)` together.
- * - Scan: read `_deliveries` from the length last seen, newest first. For each
- *   entry, `read(entry, ekScalar)`; drop `value >= 2^128`, a wrong key
- *   with overwhelming probability; keep the note iff
+ * - Scan: `_deliveries` is newest first, so the entries added since the last
+ *   scan are the first `length - lastLength`. For each,
+ *   `read(entry, ekScalar)`; drop `value >= 2^128`, a wrong key with
+ *   overwhelming probability; keep the note iff
  *   `commitOf({ value, nonce }, pk)` is a leaf, and record the leaf index;
  *   `nullifierOf(note)` in `_nullifiers` means spent. One scalar
  *   multiplication per entry, no proof.
