@@ -104,6 +104,12 @@ module CallDigest {
    * @description `persistentHash([tag, operation, salt, nonce, args])`. Pure,
    * so a signer computes it off-chain with no proof.
    *
+   * @constraints depends on N and A:
+   * - `N = Uint<64>`, `A = Bytes<32>`: k=13, rows=5975
+   * - `N = Uint<64>`, `A = [Bytes<32>, Uint<128>]`: k=13, rows=6038
+   * - `N = Bytes<32>`, `A = [Bytes<32>, Bytes<32>, Uint<128>]`: k=13,
+   *   rows=8055
+   *
    * @warning Shared salt:
    * Two deployments with the same salt and a common signer accept each
    * other's signatures wherever the nonce and the arguments match. A fresh
@@ -133,6 +139,12 @@ module CallDigest {
   /**
    * @description `digest` with this contract's address, `kernel.self()`, as
    * the salt. Needs no ledger state and no initialization argument.
+   *
+   * @constraints depends on N and A:
+   * - `N = Uint<64>`, `A = Bytes<32>`: k=13, rows=5889
+   * - `N = Uint<64>`, `A = [Bytes<32>, Uint<128>]`: k=13, rows=5952
+   * - `N = Bytes<32>`, `A = [Bytes<32>, Bytes<32>, Uint<128>]`: k=13,
+   *   rows=7969
    *
    * @warning Not for calls signed before deployment:
    * The address does not exist while the deploy transaction is built, so a
