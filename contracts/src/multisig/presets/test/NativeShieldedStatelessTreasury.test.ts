@@ -442,11 +442,11 @@ describe('NativeShieldedStatelessTreasury', () => {
           expect(read(head.value, DEPOSIT_SCALAR)).toStrictEqual(coin);
         });
 
-        it('round-trips an all-zero coin', async () => {
+        it('round-trips an all-zero nonce and color with the smallest accepted value', async () => {
           const coin = {
             nonce: new Uint8Array(32),
             color: new Uint8Array(32),
-            value: 0n,
+            value: 1n,
           };
           await multisig.deposit(coin, seedOf('zero'));
 
@@ -530,6 +530,26 @@ describe('NativeShieldedStatelessTreasury', () => {
           multisig.deposit(makeCoin(COLOR, AMOUNT), new Uint8Array(32)),
         ).rejects.toThrow('NativeShieldedStatelessTreasury: zero seed');
         expect(await multisig.getDeposits()).toStrictEqual([]);
+      });
+
+      it('rejects a zero-value coin on an empty log', async () => {
+        await expect(
+          multisig.deposit(makeCoin(COLOR, 0n), seedOf('zero-value')),
+        ).rejects.toThrow('NativeShieldedStatelessTreasury: zero value');
+        expect(await multisig.getDeposits()).toStrictEqual([]);
+      });
+
+      it('rejects a zero-value coin and keeps the earlier entry', async () => {
+        const coin = makeCoin(COLOR, AMOUNT, ramp(5));
+        await multisig.deposit(coin, seedOf('held'));
+
+        await expect(
+          multisig.deposit(makeCoin(COLOR, 0n, ramp(6)), seedOf('zero-value')),
+        ).rejects.toThrow('NativeShieldedStatelessTreasury: zero value');
+        const entries = await multisig.getDeposits();
+        expect(
+          entries.map((entry) => read(entry, DEPOSIT_SCALAR)),
+        ).toStrictEqual([coin]);
       });
 
       it('readDeposit rejects an identity ephemeral', async () => {
