@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- `NativeShieldedStatelessTreasury.deposit` rejects a zero-value coin with `NativeShieldedStatelessTreasury: zero value`. `deposit` grows from 48,653 to 48,657 rows and stays at k=16. (#PR_NUMBER)
+
 ## 0.5.0-rc.1 (2026-12-11)
 
 ### Added

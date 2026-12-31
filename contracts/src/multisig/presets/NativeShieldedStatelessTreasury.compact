@@ -169,7 +169,8 @@ pragma language_version >= 0.28.0;
  *   zero key, the shielded burn address. A contract-addressed coin would be
  *   unclaimable, making the transaction malformed.
  * - Open deposits: `deposit` has no access control, by design. Only
- *   `execute` moves value out.
+ *   `execute` moves value out. A zero-value coin is rejected; a coin of any
+ *   other value, in any color, still adds a permanent `_deposits` entry.
  * - Deposit key: fixed at `initialize`, with no rotation circuit. A leaked
  *   `d` exposes every deposit's coin data, past and future.
  * - Deposit log: the pads are malleable and nothing binds an entry to a
@@ -472,7 +473,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * and takes that output's `mt_index`. Coin plus index is the
    * `QualifiedShieldedCoinInfo` `execute` spends.
    *
-   * @constraints k=16, rows=48653
+   * @constraints k=16, rows=48657
    *
    * @dev Constant shape:
    * One sealed read and one prepend, no branch on the ledger, so two deposits
@@ -481,6 +482,7 @@ module NativeShieldedStatelessTreasury<#t> {
    * Requirements:
    *
    * - `secretSeed` is not zero.
+   * - `coin.value` is not zero.
    *
    * @param {ShieldedCoinInfo} coin - The incoming shielded coin.
    * @param {Bytes<32>} secretSeed - The ephemeral seed: 32 bytes from a
@@ -489,6 +491,7 @@ module NativeShieldedStatelessTreasury<#t> {
   export circuit deposit(coin: ShieldedCoinInfo, secretSeed: Bytes<32>): [] {
     assert(secretSeed != default<Bytes<32>>,
            "NativeShieldedStatelessTreasury: zero seed");
+    assert(coin.value != 0, "NativeShieldedStatelessTreasury: zero value");
     Treasury__deposit(coin);
 
     const depositKey = _depositKey;
